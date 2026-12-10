@@ -686,8 +686,9 @@ pub fn right_click(host: &mut dyn Host, pos: [i32; 3], face: [i32; 3]) -> Flow {
     if face != [0, 1, 0] {
         return Flow::Continue;
     }
-    // Once a click: the off hand's turn would take back what the first put down.
-    if !crate::util::first_click(host, uuid, pos) {
+    // Once a press: the off hand's turn, and the repeats of a held button (every four ticks, with
+    // the hand now empty), would take back what the press put down (play-test 2026-12-08).
+    if crate::util::held_click(host, uuid, pos) || !crate::util::first_click(host, uuid, pos) {
         return Flow::Cancel;
     }
 

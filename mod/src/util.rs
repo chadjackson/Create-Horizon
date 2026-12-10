@@ -233,6 +233,21 @@ pub fn first_click(host: &dyn Host, who: u128, pos: Pos) -> bool {
     true
 }
 
+/// Every click a block that answers one press once has heard, per player, acted on or not.
+static HEARD_CLICKS: std::sync::Mutex<BTreeMap<u128, create_kinetics::rules::click::Click>> =
+    std::sync::Mutex::new(BTreeMap::new());
+
+/// Whether this click of `who` on `pos` is the use button still held since the last one heard
+/// there (`rules::click::is_held`); the handler then answers `Flow::Cancel` without acting.
+/// Records the click either way, so a chain of held repeats stays one press.
+pub fn held_click(host: &dyn Host, who: u128, pos: Pos) -> bool {
+    let click = create_kinetics::rules::click::Click { tick: game_time(host), pos };
+    let mut heard = HEARD_CLICKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let held = create_kinetics::rules::click::is_held(heard.get(&who).copied(), click.tick, pos);
+    heard.insert(who, click);
+    held
+}
+
 /// Drops `stack` as an item entity at `at` moving at `motion` (blocks a tick).
 pub fn spawn_item(
     host: &mut dyn Host,
