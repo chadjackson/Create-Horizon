@@ -38,6 +38,18 @@ fn within(taken: i64, now: i64) -> bool {
     (0..=WINDOW).contains(&(now - taken))
 }
 
+/// Most ticks between two calls of a use button held down on one block. The client repeats a held
+/// use every four ticks (`Minecraft.rightClickDelay`); one more for the packets straddling a tick.
+pub const HELD_GAP: i64 = 5;
+
+/// Whether a click at `tick` on `pos` is the use button still held since `last`, the last click
+/// this player's button made on a block (heard, whether it acted or not). A depot answers one
+/// press once: without this a held button takes back, every other repeat, what the press put down
+/// (play-test 2026-12-08). Create's own depot flips on a held button too; that's left out here.
+pub fn is_held(last: Option<Click>, tick: i64, pos: Pos) -> bool {
+    last.is_some_and(|last| last.pos == pos && (0..=HELD_GAP).contains(&(tick - last.tick)))
+}
+
 /// Whether the held item's own `useOn` (`ItemPart::use_on`) runs the old `use_item_on` hook for a click.
 /// A sneaking player's held item skips the block's `useItemOn`, so it always does. For a click that isn't
 /// sneaking, a block of Create's own already heard it through its block part (running it again would
@@ -105,6 +117,35 @@ mod tests {
         let last = taken(100);
         assert!(is_repeat(last, 101, AT));
         assert!(!is_repeat(last, 102, AT));
+    }
+
+    fn heard(tick: i64) -> Option<Click> {
+        Some(Click { tick, pos: AT })
+    }
+
+    #[test]
+    fn a_held_buttons_repeats_are_held() {
+        // Play-test 2026-12-08: down at 7174, repeats at 7178 and 7182. Each is held against the
+        // call before it, so the glue keeps the chain going by remembering every call it hears.
+        assert!(is_held(heard(7174), 7178, AT));
+        assert!(is_held(heard(7178), 7182, AT));
+        // The packets of a repeat may land a tick late, or with the press's off-hand call.
+        assert!(is_held(heard(100), 105, AT));
+        assert!(is_held(heard(100), 100, AT));
+    }
+
+    #[test]
+    fn a_new_press_is_not_held() {
+        assert!(!is_held(None, 100, AT));
+        assert!(!is_held(heard(100), 106, AT));
+        assert!(!is_held(heard(100), 140, AT));
+    }
+
+    #[test]
+    fn holding_onto_another_block_or_after_time_went_back_is_not_held() {
+        assert!(!is_held(heard(100), 104, [4, 70, -2]));
+        assert!(!is_held(heard(100), 99, AT));
+        assert!(!is_held(heard(100), 0, AT));
     }
 
     #[test]
