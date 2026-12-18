@@ -2,8 +2,9 @@
 
 Create's own art isn't copied: `mod/horizon-mod.toml`'s `[[jar]]` layers `assets/create` from the player's own jar, and
 the package's files win over the jar's at the same path. So only what the port changes or makes from Create's files is
-written here (refitted block states, the wheels' wood models, Ponder's scenes, the goggles' words); the rest is checked to
-be in the jar and left to the layer."""
+written here (refitted block states, the wheels' wood models, Ponder's scenes); the rest is checked to be in the jar and
+left to the layer. `prune_jar_copies` then removes whatever the build wrote that the jar already has unchanged, and every
+language entry whose text is the jar's, so the package carries none of Create's own files or text."""
 
 import argparse
 import hashlib
@@ -15,7 +16,6 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from gen_content import ROOT, generate, write
-from goggles_assets import import_goggles
 from gui_assets import import_gui
 from ponder_assets import import_ponder
 from wheel_woods import WHEEL_WOODS, textures as wheel_textures
@@ -76,13 +76,6 @@ def import_assets(jar: ZipFile, content: Path, c, ponder_models=()):
         if PREFIX + name not in entries:
             raise SystemExit(f"Create's jar has no {PREFIX}{name}")
         return jar.read(PREFIX + name)
-
-    def staged(name):
-        """`name` as the game will see it: the package's own file when this wrote one, else the jar's."""
-        path = content / PREFIX / name
-        if path.is_file():
-            return path.read_bytes()
-        return jar.read(PREFIX + name) if PREFIX + name in entries else None
 
     models = {"block/shaft_half", "block/hand_crank/handle", "block/water_wheel/wheel",
               "block/mechanical_press/head", *BELT_MODELS,
@@ -168,33 +161,17 @@ def import_assets(jar: ZipFile, content: Path, c, ponder_models=()):
                 if isinstance(sprite, str) and sprite.startswith("create:")
             )
 
-    # Create draws a placed wheel in its material, spruce until changed, by swapping the oak
-    # template sprites at runtime (WaterWheelRenderer.generateModel, material SPRUCE_PLANKS).
-    # Horizon has no such swap, so the wheel model names spruce itself, as Create's item does.
-    wheel = content / PREFIX / "models/block/water_wheel/wheel.json"
-    model = json.loads(staged("models/block/water_wheel/wheel.json"))
-    model["textures"] = {"log": "block/spruce_log", "planks": "block/spruce_planks"}
-    write(wheel, model)
-    # The Large Water Wheel's models likewise (its item model, `large_water_wheel/item`, names spruce
-    # for `log`, `planks` and `log_top`).
-    for part in ("block", "block_extension"):
-        large = content / PREFIX / f"models/block/large_water_wheel/{part}.json"
-        if (raw := staged(f"models/block/large_water_wheel/{part}.json")) is not None:
-            model = json.loads(raw)
-            model["textures"] = {"log": "block/spruce_log", "planks": "block/spruce_planks",
-                                 "log_top": "block/spruce_log_top"}
-            write(large, model)
-
-    # A model of each wheel for every other wood (`rules::wheel_material`): the wheel draws the one its `Material` names.
+    # Create draws a placed wheel in its material, spruce until changed, by swapping the oak template sprites at runtime
+    # (WaterWheelRenderer.generateModel, material SPRUCE_PLANKS). Horizon has no such swap: a model of each wheel for every
+    # wood (`rules::wheel_material`) names Create's model as its parent and only that wood's sprites, so the geometry stays
+    # in Create's jar. The wheel draws the one its `Material` names.
     for base, large in (("water_wheel/wheel", False), ("large_water_wheel/block", True),
                         ("large_water_wheel/block_extension", True)):
         source = content / PREFIX / f"models/block/{base}.json"
-        if (raw := staged(f"models/block/{base}.json")) is None:
-            continue
-        template = json.loads(raw)
+        copy(f"models/block/{base}.json")  # Create's: the parent must be in the jar
         for wood, *_ in WHEEL_WOODS:
-            if wood != "spruce":
-                write(source.with_name(f"{source.stem}_{wood}.json"), {**template, "textures": wheel_textures(wood, large)})
+            write(source.with_name(f"{source.stem}_{wood}.json"),
+                  {"parent": f"create:block/{base}", "textures": wheel_textures(wood, large)})
 
     # Create's sound events (`AllSoundEvents`) and the `.ogg` files they name, so a module may play
     # `create:whistle` and the rest. Events that name vanilla sounds need no file.
@@ -211,6 +188,44 @@ def import_assets(jar: ZipFile, content: Path, c, ponder_models=()):
         copy(name)
         if PREFIX + name + ".mcmeta" in entries:
             copy(name + ".mcmeta")
+
+
+def same_json(a: bytes, b: bytes) -> bool:
+    """Whether two files hold the same JSON value (formatting aside); a file that isn't JSON compares by its bytes."""
+    try:
+        return json.loads(a) == json.loads(b)
+    except ValueError:
+        return a == b
+
+
+def prune_jar_copies(jar: ZipFile, dest: Path):
+    """Removes from `dest/assets/create` every file Create's jar has with the same content, and from each language file
+    every entry whose text is the jar's: the `[[jar]]` layer supplies them, and the game merges language files entry by
+    entry across packs (Horizon `Language::load`). Returns (files removed, entries removed)."""
+    entries = set(jar.namelist())
+    root = dest / "assets" / "create"
+    files = strings = 0
+    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        name = PREFIX + path.relative_to(root).as_posix()
+        if name not in entries:
+            continue
+        ours, theirs = path.read_bytes(), jar.read(name)
+        if path.parent.name == "lang" and path.suffix == ".json":
+            mine, create = json.loads(ours), json.loads(theirs)
+            kept = {key: text for key, text in mine.items() if create.get(key) != text}
+            strings += len(mine) - len(kept)
+            if kept:
+                write(path, kept)
+            else:
+                path.unlink()
+                files += 1
+        elif same_json(ours, theirs):
+            path.unlink()
+            files += 1
+    for folder in sorted((p for p in root.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
+        if not any(folder.iterdir()):
+            folder.rmdir()
+    return files, strings
 
 
 def stage(create_jar: Path, dest: Path, owner=None):
@@ -230,9 +245,10 @@ def stage(create_jar: Path, dest: Path, owner=None):
             shutil.copytree(generated / "assets", dest / "assets")
             shutil.copytree(generated / "data", dest / "data")
             models = import_ponder(jar, dest)
-            import_goggles(jar, dest)
             import_gui(jar, dest)
             import_assets(jar, dest, collected, models)
+            files, strings = prune_jar_copies(jar, dest)
+            print(f"Left to the [[jar]] layer: {files} files and {strings} language entries identical to Create's")
 
 
 def main():

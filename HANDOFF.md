@@ -476,7 +476,7 @@ contraption, the mode value box, Controller Rail comparator, furnace cart.
   `coupling::couple` couples the carts (no item), `Heading::step_coupled` follows the pair; disassembly needs the partner on a disassembling
   assembler (`cart_assembler::cart_on_disassembler`) and `coupling::decouple`s. The coupling item was already ported (`machines/coupling.rs`).
 - **Mode box**: `Slot::CartAssembler` in `rules/value_box.rs`, `CART_ASSEMBLER` in `rules/value_box_blocks.rs`; saved as `ScrollValue`
-  (an earlier `Mode` key is still read); its lang keys come from `tools/goggles_assets.py`.
+  (an earlier `Mode` key is still read); its lang keys are looked up at run time (`ClientHost::translate`).
 - **Controller Rail**: comparator reads `power` (`has_analog_output` / `analog_output`).
 - **Furnace cart**: `rules::FurnaceFuel` + `actor::take_one` take coal and charcoal from the structure's storage and
   `rules::furnace_push` pushes the cart's velocity. Horizon can't write a minecart's NBT, so `Fuel`, `PushX` and `PushZ` are not set.

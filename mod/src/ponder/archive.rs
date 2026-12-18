@@ -213,7 +213,17 @@ impl Catalog {
         let bytes = host
             .client_resources()
             .read(&format!("{ASSETS}catalog.json"))?;
-        Self::from_json(&serde_json::from_slice::<Value>(&bytes).ok()?)
+        let mut catalog = Self::from_json(&serde_json::from_slice::<Value>(&bytes).ok()?)?;
+        // The titles are Create's language keys: its text comes from the `[[jar]]` layer, not the package.
+        let lang = crate::machines::goggles::lang(host);
+        for tag in &mut catalog.tags {
+            tag.title = worded(&lang, &tag.title);
+            tag.description = worded(&lang, &tag.description);
+        }
+        for scene in &mut catalog.scenes {
+            scene.title = worded(&lang, &scene.title);
+        }
+        Some(catalog)
     }
 
     pub fn for_item(&self, item: &str) -> Option<usize> {
@@ -221,6 +231,11 @@ impl Catalog {
             .iter()
             .position(|scene| scene.items.iter().any(|id| id == item))
     }
+}
+
+/// A language key's text, or the key itself when the language lacks it (as Minecraft shows one).
+fn worded(lang: &create_kinetics::rules::goggles::Lang<'_>, key: &str) -> String {
+    lang.get(key).unwrap_or_else(|| key.to_owned())
 }
 
 type Properties = BTreeMap<String, String>;
@@ -637,7 +652,16 @@ impl Scene {
         let bytes = host
             .client_resources()
             .read(&format!("{ASSETS}{}", entry.file))?;
-        let file = SceneFile::from_json(&serde_json::from_slice::<Value>(&bytes).ok()?)?;
+        let mut file = SceneFile::from_json(&serde_json::from_slice::<Value>(&bytes).ok()?)?;
+        // A caption names Create's language key (`create.ponder.<scene>.text_<n>`): worded here, from the jar's text.
+        let lang = crate::machines::goggles::lang(host);
+        for row in &mut file.events {
+            if row.get(1).and_then(Value::as_str) == Some("caption") {
+                if let Some(Value::String(key)) = row.get_mut(2) {
+                    *key = worded(&lang, key);
+                }
+            }
+        }
         Some(Self::prepare(host, file))
     }
 

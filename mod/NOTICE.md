@@ -13,13 +13,17 @@ Create is by the Create Team / the Creators of Create. Its licence is in two par
   repository: models, textures, sounds, block states and language text. This package doesn't carry them. The
   launcher layers them from the player's own copy of Create's jar (`create-1.21.1-6.0.10.jar`, fetched from
   Modrinth by its exact hash), as `[[jar]]` in `horizon-mod.toml` asks.
-- **Files made from Create's assets** that this package still carries are Copyright (c) The Create Team / The
-  Creators of Create, All Rights Reserved:
-  - the block states and models the port refits for Horizon;
-  - Ponder's scenes (`assets/create/ponder/`, converted from Create's scene files and English text);
-  - the goggles' words (`assets/create/goggles/lang.json`, from Create's English text).
-
-  Don't copy or redistribute them separately from this mod.
+- **What the package still has under `assets/create/`** is only what the port must change for Horizon, and none of
+  Create's text: the content build drops every file the jar has unchanged and every language entry whose text is the
+  jar's (`tools/build_content.py`, `prune_jar_copies`). Create's words (names, the goggles' overlay, Ponder's titles and
+  captions) are read from the jar's language file by key at run time.
+  - The block states the port refits (fewer state properties than Create's, for Horizon's block declarations). They
+    are edited from Create's files, so they are Copyright (c) The Create Team / The Creators of Create, All Rights
+    Reserved; don't copy or redistribute them separately from this mod.
+  - The Water Wheels' wood models name Create's model as their parent and only vanilla's wood sprites.
+  - Ponder's scenes (`assets/create/ponder/`): the steps of Create's scenes (its MIT code) with language keys for the text,
+    and each scene's blocks converted from Create's scene file. The blocks are Copyright (c) The Create Team / The
+    Creators of Create, All Rights Reserved.
 
 Create's data files (recipes, loot tables, tags) are under its MIT code licence.
 

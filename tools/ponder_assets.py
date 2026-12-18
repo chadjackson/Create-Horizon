@@ -313,12 +313,13 @@ def import_ponder(jar, content):
     models = set()
     for tag in catalogue["tags"]:
         prefix = f'create.ponder.tag.{tag["id"]}'
-        tag["title"] = lang[prefix]
-        tag["description"] = lang[f"{prefix}.description"]
+        # Create's language keys, not its text: the mod words them from the `[[jar]]` layer (archive.rs `worded`).
+        tag["title"] = prefix if prefix in lang else tag["id"]
+        tag["description"] = f"{prefix}.description"
     for index, scene in enumerate(catalogue["scenes"]):
         key, path = scene.pop("key"), scene.pop("path")
         prefix = f"create.ponder.{key}."
-        scene["title"] = lang[prefix + "header"]
+        scene["title"] = prefix + "header"
         scene["file"] = f"scene_{index}.json"
         size, palette, blocks, speeds = structure(jar.read(f"assets/create/ponder/{path}.nbt"))
         schedule = {op[2] for op in scene["ops"] if op[1] == "caption"}
@@ -327,7 +328,6 @@ def import_ponder(jar, content):
             if op == "caption":
                 if values[0] not in lang:
                     continue
-                values[0] = lang[values[0]]
             events.append([tick, op, *values])
         palette_states = palette + [(values[1], values[2]) for _, op, *values in events if op == "block"]
         fallback = []
@@ -342,7 +342,7 @@ def import_ponder(jar, content):
         for text_key in sorted((k for k in lang if k.startswith(prefix + "text_")),
                                key=lambda k: int(k.rsplit("_", 1)[1])):
             if text_key not in schedule:
-                events.append([end, "caption", lang[text_key], 100])
+                events.append([end, "caption", text_key, 100])
                 end += 100
         arms = arm_points(jar.read(f"assets/create/ponder/{path}.nbt"))
         tanks = tank_data(jar.read(f"assets/create/ponder/{path}.nbt"))

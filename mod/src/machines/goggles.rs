@@ -6,7 +6,7 @@
 //! update tag, `Host::mod_block_entity` on a client), turns that into the plain values of
 //! `create_kinetics::rules::goggles_overlay::Subject`, asks the rules for the lines and draws
 //! them as `create_kinetics::rules::goggles` lays them out. The words are Create's language
-//! file, which the content build puts in the package (`tools/goggles_assets.py`), never typed here.
+//! file, read by key at run time (`ClientHost::translate`, from the `[[jar]]` layer), never typed here.
 //!
 //! The item itself (`create:goggles`, worn in the head slot, drawn on the head by the item
 //! definition's `head` display context) is `tools/content/goggles.py`.
@@ -21,9 +21,7 @@
 //!   `BlazeBurnerBlockEntity` is not an `IHaveGoggleInformation`).
 //! - The goggles' icon is always the goggles (`IHaveCustomOverlayIcon` isn't used).
 
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
 
 use create_kinetics::rules::chute::item_motion;
 use create_kinetics::rules::deployer::Mode as DeployerMode;
@@ -38,7 +36,6 @@ use create_kinetics::rules::{item_drain, spout};
 use create_kinetics::Dir;
 use crate::compat::{
     Compound, EquipmentSlot, Hooks, Host, HudEvent, ModBlockEntity, NativeScreenKind, Tag,
-    serde_json,
 };
 
 use super::large_water_wheel;
@@ -50,12 +47,6 @@ type Pos = [i32; 3];
 const GOGGLES: &str = "create:goggles";
 /// How far the crosshair reaches (`Player.blockInteractionRange`, creative's).
 const REACH: f32 = 5.0;
-/// Where the language comes from: Create's, put in the package by the content build, and
-/// vanilla's for the names of items and fluids.
-const CREATE_LANG: &str = "assets/create/goggles/lang.json";
-/// The names of Create's own blocks, items and fluids (`NAMES` of the content plugins).
-const CREATE_NAMES: &str = "assets/create/lang/en_us.json";
-const VANILLA_LANG: &str = "assets/minecraft/lang/en_us.json";
 
 const POLE: &str = "create:piston_extension_pole";
 const PISTONS: [&str; 2] = ["create:mechanical_piston", "create:sticky_mechanical_piston"];
@@ -69,37 +60,13 @@ pub fn hooks() -> Box<dyn Hooks> {
 /// `GoggleOverlayRenderer.hoverTicks`: the frames the overlay has been up, for its slide in.
 static FRAMES: AtomicU32 = AtomicU32::new(0);
 
-/// The language, read once per resource reload (`block_sprites_version`).
-static LANG: Mutex<Option<(u64, Arc<Lang>)>> = Mutex::new(None);
-
-fn read_lang(host: &dyn Host, path: &str, into: &mut BTreeMap<String, String>) {
-    let Some(bytes) = host.client_resources().read(path) else {
-        return;
-    };
-    if let Ok(entries) = serde_json::from_slice::<BTreeMap<String, serde_json::Value>>(&bytes) {
-        for (key, value) in entries {
-            if let serde_json::Value::String(text) = value {
-                into.insert(key, text);
-            }
-        }
+/// The client's language for this hook call (`ClientHost::translate`): Create's text from the `[[jar]]` layer, the
+/// package's own and vanilla's, as the game merged them. Empty on the server, where nothing is worded.
+pub(crate) fn lang(host: &dyn Host) -> Lang<'_> {
+    match host.new_client() {
+        Some(client) => Lang::with_lookup(move |key| client.translate(key)),
+        None => Lang::default(),
     }
-}
-
-pub(crate) fn lang(host: &dyn Host) -> Arc<Lang> {
-    let version = host.block_sprites_version();
-    let mut cached = LANG.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((had, lang)) = cached.as_ref() {
-        if *had == version && !lang.is_empty() {
-            return Arc::clone(lang);
-        }
-    }
-    let mut entries = BTreeMap::new();
-    read_lang(host, VANILLA_LANG, &mut entries);
-    read_lang(host, CREATE_NAMES, &mut entries);
-    read_lang(host, CREATE_LANG, &mut entries);
-    let lang = Arc::new(Lang::new(entries));
-    *cached = Some((version, Arc::clone(&lang)));
-    lang
 }
 
 // --- reading the block ----------------------------------------------------------------------------

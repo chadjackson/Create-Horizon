@@ -248,7 +248,7 @@ fn fluid_name(lang: &create_kinetics::rules::goggles::Lang, id: &str) -> String 
     let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
     [format!("block.{namespace}.{path}"), format!("fluid.{namespace}.{path}")]
         .iter()
-        .find_map(|key| lang.get(key).map(str::to_owned))
+        .find_map(|key| lang.get(key))
         .unwrap_or_else(|| path.replace('_', " "))
 }
 

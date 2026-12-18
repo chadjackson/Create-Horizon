@@ -236,7 +236,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    fn lang() -> Lang {
+    fn lang() -> Lang<'static> {
         let pairs = [
             ("create.gui.goggles.kinetic_stats", "Kinetic Stats:"),
             ("create.gui.goggles.generator_stats", "Generator Stats:"),
