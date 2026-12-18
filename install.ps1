@@ -1,7 +1,7 @@
 # Installs a beta build of Create for Horizon into an instance of its own, then builds it.
 #
 #   powershell -ExecutionPolicy Bypass -File install.ps1
-#   powershell -ExecutionPolicy Bypass -File install.ps1 -Instance my-create -Release v0.1.0-beta3
+#   powershell -ExecutionPolicy Bypass -File install.ps1 -Instance my-create -Release v0.1.0-beta4
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -File C:\path\to\create_rs.hmod  (a local copy instead)
 #
 # Needs the Horizon Launcher (https://playhorizon.dev), signed in with an account that owns Minecraft: Java Edition.
@@ -9,7 +9,7 @@
 # 20 to 30 minutes and a few GB; later ones are quicker.
 param(
     [string]$Instance = "create-test",
-    [string]$Release = "v0.1.0-beta3",
+    [string]$Release = "v0.1.0-beta4",
     [string]$File = ""
 )
 
@@ -125,7 +125,7 @@ $took = (Get-Date) - $started
 
 Write-Host ""
 Write-Host ("Done in {0:mm\:ss}. Play it from the launcher (instance '{1}'), or with:" -f $took, $Instance) -ForegroundColor Green
-Write-Host "  & `"$launcher`" play --instance $Instance --world create-test --creative"
+Write-Host "  & `"$launcher`" play --instance $Instance --world create-test --creative --allow-jar-downloads"
 Write-Host ""
 Write-Host "Found a bug? Report it at $Repo/issues/new/choose"
 Write-Host "Your log is in $(Join-Path $home_ 'logs\latest.log')"
