@@ -1,4 +1,8 @@
-"""Build the local Ponder scene pack from Create's schematic and language assets."""
+"""Build the local Ponder scene pack: each scene's storyboard and the path of its structure in Create's jar.
+
+The package carries none of Create's structure files or anything taken from them: the mod reads `<path>.nbt` from the
+player's jar at run time (`mod/src/ponder/structure.rs`). The structure readers here (`structure`, `expand_properties`,
+`model_resolver`...) serve `ponder_storyboards.py`, which reads Create's source and jar when the storyboards are made."""
 
 import gzip
 from io import BytesIO
@@ -296,6 +300,7 @@ def import_ponder(jar, content):
     manifest = Path(__file__).with_name("ponder_storyboards.json")
     catalogue = json.loads(manifest.read_text(encoding="utf-8"))
     lang = json.loads(jar.read("assets/create/lang/en_us.json"))
+    names = set(jar.namelist())
     output = content / "assets/create/ponder"
     output.mkdir(parents=True, exist_ok=True)
     ponder_path = next(name for name in jar.namelist()
@@ -309,8 +314,6 @@ def import_ponder(jar, content):
             key: value for key, value in json.loads(ponder.read("assets/ponder/lang/en_us.json")).items()
             if key.startswith("ponder.ui.")
         }
-    models_for = model_resolver(jar)
-    models = set()
     for tag in catalogue["tags"]:
         prefix = f'create.ponder.tag.{tag["id"]}'
         # Create's language keys, not its text: the mod words them from the `[[jar]]` layer (archive.rs `worded`).
@@ -318,23 +321,15 @@ def import_ponder(jar, content):
         tag["description"] = f"{prefix}.description"
     for index, scene in enumerate(catalogue["scenes"]):
         key, path = scene.pop("key"), scene.pop("path")
+        if f"assets/create/ponder/{path}.nbt" not in names:
+            raise SystemExit(f"Create's jar has no assets/create/ponder/{path}.nbt")
         prefix = f"create.ponder.{key}."
         scene["title"] = prefix + "header"
         scene["file"] = f"scene_{index}.json"
-        size, palette, blocks, speeds = structure(jar.read(f"assets/create/ponder/{path}.nbt"))
         schedule = {op[2] for op in scene["ops"] if op[1] == "caption"}
-        events = []
-        for tick, op, *values in expand_properties(jar, palette, blocks, scene.pop("ops")):
-            if op == "caption":
-                if values[0] not in lang:
-                    continue
-            events.append([tick, op, *values])
-        palette_states = palette + [(values[1], values[2]) for _, op, *values in events if op == "block"]
-        fallback = []
-        for id, props in palette_states:
-            if parts := models_for(id, tuple(sorted(props.items()))):
-                fallback.append(((id, props), parts))
-                models.update(name for name, _, _ in parts)
+        # The storyboard only: the blocks come from Create's structure file at run time (`ponder/structure.rs`), which
+        # also resolves the `update` and `properties` rows against them.
+        events = [op for op in scene.pop("ops") if op[1] != "caption" or op[2] in lang]
         # Preserve captions a helper or conditional emitted in the Java
         # storyboard even if its timing could not be translated.
         end = scene.pop("duration")
@@ -344,12 +339,7 @@ def import_ponder(jar, content):
             if text_key not in schedule:
                 events.append([end, "caption", text_key, 100])
                 end += 100
-        arms = arm_points(jar.read(f"assets/create/ponder/{path}.nbt"))
-        tanks = tank_data(jar.read(f"assets/create/ponder/{path}.nbt"))
-        boards = board_data(jar.read(f"assets/create/ponder/{path}.nbt"))
-        stations = station_data(jar.read(f"assets/create/ponder/{path}.nbt"))
-        timeline = dict(size=size, palette=palette, blocks=blocks, speeds=speeds, events=events, models=fallback, arms=arms, tanks=tanks, boards=boards, stations=stations, duration=max(80, end),
+        timeline = dict(structure=path, events=events, duration=max(80, end),
                         bounds=scene.pop("bounds"), scale=scene.pop("scale"), offset=scene.pop("offset"))
         (output / scene["file"]).write_text(json.dumps(timeline, separators=(",", ":")), encoding="utf-8")
     (output / "catalog.json").write_text(json.dumps(catalogue, separators=(",", ":")), encoding="utf-8")
-    return models

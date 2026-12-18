@@ -244,9 +244,9 @@ def stage(create_jar: Path, dest: Path, owner=None):
             shutil.rmtree(dest / "data", ignore_errors=True)
             shutil.copytree(generated / "assets", dest / "assets")
             shutil.copytree(generated / "data", dest / "data")
-            models = import_ponder(jar, dest)
+            import_ponder(jar, dest)
             import_gui(jar, dest)
-            import_assets(jar, dest, collected, models)
+            import_assets(jar, dest, collected)
             files, strings = prune_jar_copies(jar, dest)
             print(f"Left to the [[jar]] layer: {files} files and {strings} language entries identical to Create's")
 

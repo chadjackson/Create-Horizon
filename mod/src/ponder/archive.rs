@@ -241,8 +241,11 @@ fn worded(lang: &create_kinetics::rules::goggles::Lang<'_>, key: &str) -> String
 type Properties = BTreeMap<String, String>;
 type State = (String, Properties);
 
-// Scene files use variable-length rows, which are decoded once on selection.
+// Scene files use variable-length rows, which are decoded once on selection. A scene file holds the storyboard and the
+// path of Create's structure file; the blocks and their saved data are read from that file (`structure.rs`).
 struct SceneFile {
+    /// Create's structure file, `assets/create/ponder/<structure>.nbt`.
+    structure: String,
     size: Pos,
     bounds: Pos,
     palette: Vec<State>,
@@ -266,17 +269,18 @@ struct SceneFile {
 impl FromJson for SceneFile {
     fn from_json(value: &Value) -> Option<Self> {
         Some(Self {
-            size: field(value, "size")?,
+            structure: field(value, "structure")?,
+            size: [0; 3],
             bounds: field(value, "bounds")?,
-            palette: field(value, "palette")?,
-            blocks: field(value, "blocks")?,
-            speeds: field_or(value, "speeds"),
+            palette: Vec::new(),
+            blocks: Vec::new(),
+            speeds: Vec::new(),
             events: field(value, "events")?,
-            models: field_or(value, "models"),
-            arms: field_or(value, "arms"),
-            tanks: field_or(value, "tanks"),
-            boards: field_or(value, "boards"),
-            stations: field_or(value, "stations"),
+            models: Vec::new(),
+            arms: Vec::new(),
+            tanks: Vec::new(),
+            boards: Vec::new(),
+            stations: Vec::new(),
             duration: field(value, "duration")?,
             scale: field(value, "scale")?,
             offset: field(value, "offset")?,
@@ -284,19 +288,40 @@ impl FromJson for SceneFile {
     }
 }
 
-/// `[pos, controller, width, height, window, fluid, amount]`: a Fluid Tank block as the structure file saves it.
-impl FromJson for SavedTank {
-    fn from_json(value: &Value) -> Option<Self> {
-        let items = value.as_array()?;
-        Some(Self {
-            pos: read(items, 0)?,
-            controller: read(items, 1)?,
-            width: read(items, 2)?,
-            height: read(items, 3)?,
-            window: read::<i32>(items, 4)? != 0,
-            fluid: read(items, 5)?,
-            amount: read(items, 6)?,
-        })
+impl SceneFile {
+    /// The blocks from Create's structure file, the storyboard's block edits resolved against them, and the models of
+    /// every block state the scene shows (`ponder_assets.py` did this when building, before the package stopped
+    /// carrying Create's structures).
+    fn read_structure(&mut self, host: &dyn Host) -> Option<()> {
+        let structure = super::structure::load(host, &self.structure)?;
+        let files = super::structure::BlockFiles::new(host);
+        self.events = super::structure::expand(&structure, &files, std::mem::take(&mut self.events));
+        let mut states = structure.palette.clone();
+        for row in &self.events {
+            if row.get(1).and_then(Value::as_str) == Some("block")
+                && let (Some(id), Some(props)) = (read::<String>(row, 3), read::<Properties>(row, 4))
+            {
+                states.push((id, props));
+            }
+        }
+        for state in states {
+            if self.models.iter().any(|(known, _)| *known == state) {
+                continue;
+            }
+            let parts = files.models(&state);
+            if !parts.is_empty() {
+                self.models.push((state, parts.into_iter().map(|(name, x, y)| Model(name, x, y)).collect()));
+            }
+        }
+        self.size = structure.size;
+        self.palette = structure.palette;
+        self.blocks = structure.blocks;
+        self.speeds = structure.speeds;
+        self.arms = structure.arms;
+        self.tanks = structure.tanks;
+        self.boards = structure.boards;
+        self.stations = structure.stations;
+        Some(())
     }
 }
 
@@ -653,6 +678,7 @@ impl Scene {
             .client_resources()
             .read(&format!("{ASSETS}{}", entry.file))?;
         let mut file = SceneFile::from_json(&serde_json::from_slice::<Value>(&bytes).ok()?)?;
+        file.read_structure(host)?;
         // A caption names Create's language key (`create.ponder.<scene>.text_<n>`): worded here, from the jar's text.
         let lang = crate::machines::goggles::lang(host);
         for row in &mut file.events {
