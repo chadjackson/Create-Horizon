@@ -253,8 +253,9 @@ failed lookup (`cc09448`). The mod's `eprintln!` warnings don't reach `latest.lo
   other mods' tank block entities (`b67432a`; cauldrons stay unconnected, as in Create 6.0.10);
 - the Boiler's particle flood (Port Board `boiler-particles`): needs an in-game look first.
 
-Testers get Create's art in the release files (`v0.1.0-test4`), so the
-old plan of a pack built from each tester's own jar is dropped.
+Testers got Create's art in the release files up to `v0.1.0-beta3`. Since then the package carries none: `[[jar]]` in
+the manifest has the launcher layer `assets/create` from the tester's own Create jar, downloaded from Modrinth by its
+exact hash the first time (horizon docs: reference/manifest.md, "Original Java jar layers").
 
 ## Sounds
 
@@ -331,8 +332,8 @@ Branch `worktree-agent-a3e3d5a62f060ad5d` (type-checked and unit-tested only, **
 
 ## Building and testing
 
-- **Build:** `powershell -File tools/native_build.ps1`. It stages the package (Create's art comes from the user's
-  jar), builds against the nightly and installs into the `create-new` instance.
+- **Build:** `powershell -File tools/native_build.ps1`. It stages the package (checked against the user's Create jar;
+  the art itself comes from the `[[jar]]` layer at run time), builds against the nightly and installs into the `create-new` instance.
   - It takes about 20 to 25 minutes, so run it in a visible window. It writes `target\native-build.exit`, and the
     launcher's log is `%APPDATA%\horizon-launcher\native\build.log`.
   - The old home-built developer version and SDK (`developer-6888…`, a local `horizon-sdk` folder rebuilt by
@@ -380,7 +381,8 @@ column; elsewhere, put a checkout beside the repository or set the variable.
   (`AGENTS.md`, "Commits").
 - **Long jobs** (10 minutes or more) run in a visible PowerShell window. Don't poll them; the user reports back.
 - **No unprompted browser or preview checks.**
-- **Create's art is never committed.** It's imported from the user's own jar at build time.
+- **Create's art is never committed or packaged.** The `[[jar]]` layer supplies it from the player's own jar; the
+  package carries only what the port changes or derives (see `mod/NOTICE.md`).
 - **Thin glue:** every decision, number and table goes in `mod/src/kinetics/src/rules/` with unit tests. Glue only
   reads the world, calls the rules and applies the result.
 - **Agents:** Sonnet on medium effort, each in its own worktree (`.claude/worktrees/<name>`). In-game tests go to an

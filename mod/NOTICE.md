@@ -10,11 +10,38 @@ Create is by the Create Team / the Creators of Create. Its licence is in two par
 - **Code: MIT.** Create's gameplay rules are ported from its MIT-licensed source. This mod's code is MIT as well,
   under `LICENSE` beside this file, which keeps Create's copyright line.
 - **Assets: All Rights Reserved.** Create's own assets are the files under `src/main/resources/assets/` in Create's
-  repository: models, textures, sounds, block states and language text. The copies under `assets/create/` in this
-  package are Copyright (c) The Create Team / The Creators of Create, All Rights Reserved. Don't copy or
-  redistribute them separately from this mod.
+  repository: models, textures, sounds, block states and language text. This package doesn't carry them. The
+  launcher layers them from the player's own copy of Create's jar (`create-1.21.1-6.0.10.jar`, fetched from
+  Modrinth by its exact hash), as `[[jar]]` in `horizon-mod.toml` asks.
+- **Files made from Create's assets** that this package still carries are Copyright (c) The Create Team / The
+  Creators of Create, All Rights Reserved:
+  - the block states and models the port refits for Horizon;
+  - Ponder's scenes (`assets/create/ponder/`, converted from Create's scene files and English text);
+  - the goggles' words (`assets/create/goggles/lang.json`, from Create's English text).
+
+  Don't copy or redistribute them separately from this mod.
 
 Create's data files (recipes, loot tables, tags) are under its MIT code licence.
+
+## Ponder
+
+Ponder's interface sheets (`assets/create/textures/gui/ponder/logo.png` and `widgets.png`) come from
+[Ponder](https://github.com/Creators-of-Create/Ponder) 1.0.82, which is under the MIT licence:
+
+Copyright (c) 2022 The Create Team
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## Libraries
 

@@ -18,7 +18,10 @@ It finds the launcher's program by itself (on the PATH, or inside the app in App
 it with `--launcher PATH`.
 
 It makes an instance of its own (`create-test`) on the Horizon nightly the build is for, installs the mod and has the
-launcher compile it. The mod is Rust source, so it's compiled on your computer: the first build downloads Rust and
+launcher compile it. The first time you play, the launcher asks to download Create's original jar
+(`create-1.21.1-6.0.10.jar`, about 19 MB) from Modrinth: say yes. Create's models, textures and sounds come from that
+jar, since they are All Rights Reserved and the mod doesn't carry them. From the command line, `play` takes
+`--allow-jar-downloads` for the same. The mod is Rust source, so it's compiled on your computer: the first build downloads Rust and
 takes about 20 to 30 minutes. It's a native mod, unsandboxed and not reviewed by the Horizon registry; the source is
 this repository.
 

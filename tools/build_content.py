@@ -1,4 +1,9 @@
-"""Build a local Horizon content mod using assets from the original Create JAR."""
+"""Stage the package's content: the generated declarations, plus the files it derives from Create's jar.
+
+Create's own art isn't copied: `mod/horizon-mod.toml`'s `[[jar]]` layers `assets/create` from the player's own jar, and
+the package's files win over the jar's at the same path. So only what the port changes or makes from Create's files is
+written here (refitted block states, the wheels' wood models, Ponder's scenes, the goggles' words); the rest is checked to
+be in the jar and left to the layer."""
 
 import argparse
 import hashlib
@@ -62,17 +67,22 @@ def fit_blockstate(state, declared):
 
 
 def import_assets(jar: ZipFile, content: Path, c, ponder_models=()):
-    """Copies what the declarations in `c` (gen_content.collect) draw with from Create's jar."""
+    """Checks that Create's jar has everything the declarations in `c` (gen_content.collect) draw with, and writes the
+    files the port changes. The jar's own files reach the game through the `[[jar]]` layer, not the package."""
     entries = set(jar.namelist())
 
     def copy(name):
+        """Create's file `name`, which must be in the jar. It isn't written: the `[[jar]]` layer supplies it."""
         if PREFIX + name not in entries:
             raise SystemExit(f"Create's jar has no {PREFIX}{name}")
-        data = jar.read(PREFIX + name)
+        return jar.read(PREFIX + name)
+
+    def staged(name):
+        """`name` as the game will see it: the package's own file when this wrote one, else the jar's."""
         path = content / PREFIX / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-        return data
+        if path.is_file():
+            return path.read_bytes()
+        return jar.read(PREFIX + name) if PREFIX + name in entries else None
 
     models = {"block/shaft_half", "block/hand_crank/handle", "block/water_wheel/wheel",
               "block/mechanical_press/head", *BELT_MODELS,
@@ -162,15 +172,15 @@ def import_assets(jar: ZipFile, content: Path, c, ponder_models=()):
     # template sprites at runtime (WaterWheelRenderer.generateModel, material SPRUCE_PLANKS).
     # Horizon has no such swap, so the wheel model names spruce itself, as Create's item does.
     wheel = content / PREFIX / "models/block/water_wheel/wheel.json"
-    model = json.loads(wheel.read_text(encoding="utf-8"))
+    model = json.loads(staged("models/block/water_wheel/wheel.json"))
     model["textures"] = {"log": "block/spruce_log", "planks": "block/spruce_planks"}
     write(wheel, model)
     # The Large Water Wheel's models likewise (its item model, `large_water_wheel/item`, names spruce
     # for `log`, `planks` and `log_top`).
     for part in ("block", "block_extension"):
         large = content / PREFIX / f"models/block/large_water_wheel/{part}.json"
-        if large.is_file():
-            model = json.loads(large.read_text(encoding="utf-8"))
+        if (raw := staged(f"models/block/large_water_wheel/{part}.json")) is not None:
+            model = json.loads(raw)
             model["textures"] = {"log": "block/spruce_log", "planks": "block/spruce_planks",
                                  "log_top": "block/spruce_log_top"}
             write(large, model)
@@ -179,9 +189,9 @@ def import_assets(jar: ZipFile, content: Path, c, ponder_models=()):
     for base, large in (("water_wheel/wheel", False), ("large_water_wheel/block", True),
                         ("large_water_wheel/block_extension", True)):
         source = content / PREFIX / f"models/block/{base}.json"
-        if not source.is_file():
+        if (raw := staged(f"models/block/{base}.json")) is None:
             continue
-        template = json.loads(source.read_text(encoding="utf-8"))
+        template = json.loads(raw)
         for wood, *_ in WHEEL_WOODS:
             if wood != "spruce":
                 write(source.with_name(f"{source.stem}_{wood}.json"), {**template, "textures": wheel_textures(wood, large)})
@@ -204,9 +214,9 @@ def import_assets(jar: ZipFile, content: Path, c, ponder_models=()):
 
 
 def stage(create_jar: Path, dest: Path, owner=None):
-    """Assembles the content's `assets/` and `data/` under `dest`, art included: the generated declarations plus
-    what is imported from Create's own jar. Used by tools/stage_package.py to build the package; `dest` is never
-    committed (the art must not be)."""
+    """Assembles the content's `assets/` and `data/` under `dest`: the generated declarations plus what the port derives
+    from Create's own jar. Create's art itself stays in the jar (`[[jar]]` in the manifest). Used by
+    tools/stage_package.py to build the package; `dest` is never committed."""
     with create_jar.open("rb") as source:
         if hashlib.file_digest(source, "sha256").hexdigest() != CREATE_SHA256:
             raise SystemExit("Expected the original Create 6.0.10 for Minecraft 1.21.1 (NeoForge) JAR.")
