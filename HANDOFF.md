@@ -36,10 +36,10 @@ trains, minecart contraptions (blocked on Horizon) and a few list fields.
   mod API. Older glue goes through the compatibility layer in `mod/src/compat`; new code is written on the new API
   directly.
 
-**The mod API migration is done.** The mod builds on the official `nightly-2026-11-22-f1bb66f` (Horizon `f1bb66f`, moved from
-`0b14f8a` on 2026-11-24 when the 2026-11-18 nightly was re-published as `dd67b76` and `0b14f8a` stopped being
-downloadable) and its published SDK. The pin is exact: move `[native] horizon`, the installers, the README and
-`tools/native_build.ps1` together, and check out `horizon-latest` at the same commit.
+**The mod API migration is done.** The mod builds on `nightly-2026-12-06-11cd443` (Horizon `11cd443`, moved from
+`f1bb66f` on 2026-12-09; before that from `0b14f8a` on 2026-11-24) and its published SDK (`sdk-11cd443…` on
+`dl.playhorizon.dev`, so `HORIZON_SDK_BASE=https://dl.playhorizon.dev`). The pin is exact: it moves in a pull request
+of its own (`AGENTS.md`, "The Horizon pin"), and `horizon-latest` is checked out at the same commit.
 
 **The launcher must be 0.2.82 or newer.** Older launchers fail the game patch's crate (`horizon_patched`) with
 E0603 on `TryIntoApi` (fixed in horizon-rust/horizon#18509; the report this session filed, #21119, was a false alarm
@@ -253,8 +253,9 @@ failed lookup (`cc09448`). The mod's `eprintln!` warnings don't reach `latest.lo
   other mods' tank block entities (`b67432a`; cauldrons stay unconnected, as in Create 6.0.10);
 - the Boiler's particle flood (Port Board `boiler-particles`): needs an in-game look first.
 
-Testers get Create's art in the release files (`v0.1.0-test4`), so the
-old plan of a pack built from each tester's own jar is dropped.
+Testers got Create's art in the release files up to `v0.1.0-beta3`. Since then the package carries none: `[[jar]]` in
+the manifest has the launcher layer `assets/create` from the tester's own Create jar, downloaded from Modrinth by its
+exact hash the first time (horizon docs: reference/manifest.md, "Original Java jar layers").
 
 ## Sounds
 
@@ -331,48 +332,57 @@ Branch `worktree-agent-a3e3d5a62f060ad5d` (type-checked and unit-tested only, **
 
 ## Building and testing
 
-- **Build:** `powershell -File tools/native_build.ps1`. It stages the package (Create's art comes from the user's
-  jar), builds against the nightly and installs into the `create-new` instance.
+- **Build:** `powershell -File tools/native_build.ps1`. It stages the package (checked against the user's Create jar;
+  the art itself comes from the `[[jar]]` layer at run time), builds against the nightly and installs into the `create-new` instance.
   - It takes about 20 to 25 minutes, so run it in a visible window. It writes `target\native-build.exit`, and the
     launcher's log is `%APPDATA%\horizon-launcher\native\build.log`.
-  - The old home-built developer version and SDK (`developer-6888…`, `C:\Users\latif\Claude\Projects\horizon-sdk`,
-    rebuilt by `tools/dev_horizon_build.ps1`) are a fallback through `-Version` and `-Sdk`.
-- **Check:** `bash tools/check_module.sh all` runs the rules tests and type-checks the whole mod against
-  `C:\Users\latif\Claude\Projects\horizon-latest` (checked out at `f1bb66f`). It takes about 20 seconds when warm.
+  - The old home-built developer version and SDK (`developer-6888…`, a local `horizon-sdk` folder rebuilt by
+    `tools/dev_horizon_build.ps1`) are a fallback through `-Version` and `-Sdk`.
+  - `-Instance <name>` picks the instance; the default, `create-new`, is the main machine's.
+- **Check:** `bash tools/check_module.sh all` runs the rules tests (the oracle's parity tests included) and the whole
+  mod's glue tests against a Horizon checkout at the pin (`11cd443`): see "Where things are" for how it's found. It
+  takes about 20 seconds when warm; the first run compiles the mod API (several minutes).
 - **Lock file:** `mod/Cargo.lock` is committed. Remake it with the launcher's `native-lock`, then
   `python tools/pin_lock.py`.
 - **Game patches:** `[[native.mixin]]` rows in `mod/horizon-mod.toml`, with helpers in `mod/src/mixins/`. Today's
   only one is `local_player_solid`, a HEAD patch on `Game::remote_send_state` that collides the local player with
   moving structures.
-- **Launch for testing:** use the horizon MCP `play` tool on `create-new` with control on, then `game_wait_ready`.
+- **Launch for testing:** use the horizon MCP `play` tool on your test instance (`create-new` on the main machine)
+  with control on, then `game_wait_ready`. Without the MCP: `horizon-launcher play --instance <name>` with
+  `--arg --control-socket --arg <file>`, and drive it with the build's `horizon-ctl`.
   The user often plays in the same window. Before driving the player, count down in chat (`tellraw`, 5 seconds), and
   say in chat when they can move again.
 
 ## Where things are
 
-| What | Path |
-|---|---|
-| This project | `C:\Projects\Create-Horizon` (moved here 2026-11-22; `origin`: `github.com/leanwrldd/Create-Horizon`; branches in `AGENTS.md`) |
-| Create's Java source (sparse, `mc1.21.1/dev`) | `C:\Users\latif\Claude\Projects\create-java-src` |
-| Create's jar (models, textures, lang; never committed) | `%APPDATA%\horizon\horizon-mods\create-resources\create-1.21.1-6.0.10.jar` |
-| Horizon source we build against (`f1bb66f`, read-only) | `C:\Users\latif\Claude\Projects\horizon-latest` |
-| Ola's port (MIT, design ideas; uses Parts) | `C:\Users\latif\Claude\Projects\create-horizon-ola` |
-| Delete228's port (MIT, reference) | `C:\Users\latif\Claude\Projects\create-horizon-ref` |
-| Launcher (not on PATH) | `%LOCALAPPDATA%\Programs\Horizon Launcher\horizon-launcher.exe` |
-| Test instance | `%APPDATA%\horizon\instances\create-new` (log: `logs\latest.log`) |
-| Play-test screenshots (not committed) | `target/smoke/` |
-| Port Board (task list; rows in its database) | `https://claude.ai/artifact/YGFoFYxhHFMELsUzYxt35D` |
+The tools find what they need the same way on every machine. Paths on the main machine (leanwrldd's) are in the last
+column; elsewhere, put a checkout beside the repository or set the variable.
+
+| What | How the tools find it | On the main machine |
+|---|---|---|
+| This project | — (`origin`: `github.com/leanwrldd/Create-Horizon`; branches in `AGENTS.md`) | `C:\Projects\Create-Horizon` |
+| Horizon source at the pin (`11cd443`, read-only) | a `horizon-latest` folder in any folder above the repository, else `$HORIZON_LATEST`, else `~/Claude/Projects/horizon-latest`; or the script's argument. Any checkout or worktree at the pin will do. | `C:\Users\latif\Claude\Projects\horizon-latest` |
+| `cargo-horizon-mod` (for `check_content.py`) | `horizon-latest/target/debug`, else PATH (`cargo install --locked --path crates/cargo-horizon-mod` in the pin's checkout, as CI does) | the checkout's debug build |
+| Create's jar (models, textures, lang; never committed) | `stage_package.py`'s argument, else `$CREATE_JAR`, else the launcher's `horizon-mods\create-resources\create-1.21.1-6.0.10.jar`. Modrinth, sha512 in `mod/horizon-mod.toml` `[[jar]]` and in CI's `CREATE_JAR_SHA512`. | `%APPDATA%\horizon\horizon-mods\create-resources\` |
+| Create's Java source (sparse, `mc1.21.1/dev`) | the generators' argument | `C:\Users\latif\Claude\Projects\create-java-src` |
+| Ola's port (MIT, design ideas; uses Parts) | — | `C:\Users\latif\Claude\Projects\create-horizon-ola` |
+| Delete228's port (MIT, reference) | — | `C:\Users\latif\Claude\Projects\create-horizon-ref` |
+| Launcher (not on PATH) | `native_build.ps1` | `%LOCALAPPDATA%\Programs\Horizon Launcher\horizon-launcher.exe` |
+| Test instance | `native_build.ps1 -Instance` | `%APPDATA%\horizon\instances\create-new` (log: `logs\latest.log`) |
+| Play-test screenshots (not committed) | — | `target/smoke/` |
+| Port Board (task list; rows in its database) | — | `https://claude.ai/artifact/YGFoFYxhHFMELsUzYxt35D` |
 
 ## Rules
 
-- **Never build or test in the `horizon` instance or `create-dev`.** `horizon` holds the user's real worlds and
-  Delete228's `create` mod. Use `create-new`.
+- **Never build or test in an instance that holds real worlds.** On the main machine that is `horizon` (the user's
+  worlds and Delete228's `create` mod) and `create-dev`; use `create-new` there, and a disposable instance elsewhere.
 - **Don't quit or kill a game you didn't launch,** and don't native-build into an instance the user is playing in.
 - **Commits** are authored by the person running the agent, with no Co-Authored-By or other AI attribution lines
   (`AGENTS.md`, "Commits").
 - **Long jobs** (10 minutes or more) run in a visible PowerShell window. Don't poll them; the user reports back.
 - **No unprompted browser or preview checks.**
-- **Create's art is never committed.** It's imported from the user's own jar at build time.
+- **Create's art is never committed or packaged.** The `[[jar]]` layer supplies it from the player's own jar; the
+  package carries only what the port changes or derives (see `mod/NOTICE.md`).
 - **Thin glue:** every decision, number and table goes in `mod/src/kinetics/src/rules/` with unit tests. Glue only
   reads the world, calls the rules and applies the result.
 - **Agents:** Sonnet on medium effort, each in its own worktree (`.claude/worktrees/<name>`). In-game tests go to an
@@ -466,7 +476,7 @@ contraption, the mode value box, Controller Rail comparator, furnace cart.
   `coupling::couple` couples the carts (no item), `Heading::step_coupled` follows the pair; disassembly needs the partner on a disassembling
   assembler (`cart_assembler::cart_on_disassembler`) and `coupling::decouple`s. The coupling item was already ported (`machines/coupling.rs`).
 - **Mode box**: `Slot::CartAssembler` in `rules/value_box.rs`, `CART_ASSEMBLER` in `rules/value_box_blocks.rs`; saved as `ScrollValue`
-  (an earlier `Mode` key is still read); its lang keys come from `tools/goggles_assets.py`.
+  (an earlier `Mode` key is still read); its lang keys are looked up at run time (`ClientHost::translate`).
 - **Controller Rail**: comparator reads `power` (`has_analog_output` / `analog_output`).
 - **Furnace cart**: `rules::FurnaceFuel` + `actor::take_one` take coal and charcoal from the structure's storage and
   `rules::furnace_push` pushes the cart's velocity. Horizon can't write a minecart's NBT, so `Fuel`, `PushX` and `PushZ` are not set.

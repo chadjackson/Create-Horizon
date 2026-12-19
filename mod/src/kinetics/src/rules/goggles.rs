@@ -17,6 +17,7 @@
 //!   Java's `BreakIterator` is stood in for by breaking after spaces and after a hyphen between
 //!   letters.
 
+use std::rc::Rc;
 use std::collections::BTreeMap;
 
 // --- ChatFormatting's colours -----------------------------------------------------------------
@@ -110,7 +111,7 @@ impl Builder {
         let Some(format) = lang.get(&format!("create.{key}")) else {
             return self.text(format!("create.{key}"));
         };
-        for (text, arg) in format_parts(format, &plain) {
+        for (text, arg) in format_parts(&format, &plain) {
             let color = arg.and_then(|i| args[i].1);
             self.parts.push(Part { text, color, strike: false });
         }
@@ -175,29 +176,45 @@ pub fn blank() -> Line {
 
 // --- the language -----------------------------------------------------------------------------
 
-/// Create's language file (`assets/create/lang/en_us.json`), with vanilla's names beside it.
-#[derive(Clone, Debug, Default)]
-pub struct Lang {
+/// The game's language: a fixed table (tests), or the client's own lookup (`ClientHost::translate`), which holds
+/// Create's text from the `[[jar]]` layer and the package's and vanilla's beside it.
+#[derive(Clone, Default)]
+pub struct Lang<'a> {
     entries: BTreeMap<String, String>,
+    lookup: Option<Rc<dyn Fn(&str) -> Option<String> + 'a>>,
 }
 
-impl Lang {
+impl std::fmt::Debug for Lang<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Lang").field("entries", &self.entries.len()).field("lookup", &self.lookup.is_some()).finish()
+    }
+}
+
+impl<'a> Lang<'a> {
     pub fn new(entries: BTreeMap<String, String>) -> Self {
-        Self { entries }
+        Self { entries, lookup: None }
+    }
+
+    /// A language that asks `lookup` for every key: the client's translation table, borrowed for one hook call.
+    pub fn with_lookup(lookup: impl Fn(&str) -> Option<String> + 'a) -> Self {
+        Self { entries: BTreeMap::new(), lookup: Some(Rc::new(lookup)) }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.entries.is_empty() && self.lookup.is_none()
     }
 
-    pub fn get(&self, key: &str) -> Option<&str> {
-        self.entries.get(key).map(String::as_str)
+    pub fn get(&self, key: &str) -> Option<String> {
+        if let Some(text) = self.entries.get(key) {
+            return Some(text.clone());
+        }
+        self.lookup.as_ref().and_then(|lookup| lookup(key))
     }
 
     /// `Component.translatable(key, args)` as a string: a key the language lacks is shown as it is.
     pub fn translate(&self, key: &str, args: &[String]) -> String {
         match self.get(key) {
-            Some(format) => format_args(format, args),
+            Some(format) => format_args(&format, args),
             None => key.to_owned(),
         }
     }
@@ -213,7 +230,7 @@ impl Lang {
         let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
         for kind in ["item", "block"] {
             if let Some(name) = self.get(&format!("{kind}.{namespace}.{path}")) {
-                return name.to_owned();
+                return name;
             }
         }
         title_case(path)
@@ -224,12 +241,12 @@ impl Lang {
         // A potion fluid is named by its potion (`PotionFluidType.getDescriptionId`).
         if let Some(potion) = super::potion_fluid::parse(id) {
             let key = super::potion_fluid::name_key(&potion);
-            return self.get(&key).map_or_else(|| "Potion".to_owned(), str::to_owned);
+            return self.get(&key).unwrap_or_else(|| "Potion".to_owned());
         }
         let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
         for kind in ["fluid_type", "block", "fluid"] {
             if let Some(name) = self.get(&format!("{kind}.{namespace}.{path}")) {
-                return name.to_owned();
+                return name;
             }
         }
         title_case(path)
@@ -238,8 +255,7 @@ impl Lang {
     /// `Block.getName` for a block id.
     pub fn block_name(&self, id: &str) -> String {
         let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
-        self.get(&format!("block.{namespace}.{path}"))
-            .map_or_else(|| title_case(path), str::to_owned)
+        self.get(&format!("block.{namespace}.{path}")).unwrap_or_else(|| title_case(path))
     }
 }
 
@@ -584,7 +600,7 @@ pub fn gradient(top: u32, bottom: u32, row: usize, rows: usize) -> u32 {
 mod tests {
     use super::*;
 
-    fn lang() -> Lang {
+    fn lang() -> Lang<'static> {
         Lang::new(BTreeMap::from([
             ("create.gui.goggles.kinetic_stats".to_owned(), "Kinetic Stats:".to_owned()),
             ("create.tooltip.analogStrength".to_owned(), "Analog Strength: %1$s/15".to_owned()),

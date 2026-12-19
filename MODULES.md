@@ -21,8 +21,8 @@ in `native/api/src/lib.rs` (`Core`), `belt.rs`, `depot.rs`, `press.rs`, `draw.rs
 ## Rules for the port
 
 - **Every number, recipe and rule comes from Create's source**, not from memory and not from the
-  reference port alone: `C:\Users\latif\Claude\Projects\create-java-src` (Create `mc1.21.1/dev` at
-  `4148fd8`: Java under `src/main/java/com/simibubi/create`, datagen output under
+  reference port alone: Create's source at `mc1.21.1/dev` (on the main machine
+  `C:\Users\latif\Claude\Projects\create-java-src`; `4148fd8`: Java under `src/main/java/com/simibubi/create`, datagen output under
   `src/generated/resources`). Name the Create class or file in a comment beside what you port.
 - **Create's ids, state property names and NBT key names are kept** (`create:millstone`, `Timer`).
 - **No Create artwork in the tree.** Models, blockstates and textures are read from the player's own

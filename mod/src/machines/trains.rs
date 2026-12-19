@@ -1583,14 +1583,33 @@ mod tests {
 
     #[test]
     fn a_tree_survives_the_tag() {
-        let tree = Value::Compound(vec![
-            ("Id".into(), Value::IntArray(vec![1, 2, 3, 4])),
-            ("Speed".into(), Value::Double(0.25)),
-            ("Name".into(), Value::Str("Express".into())),
-            ("Data".into(), Value::ByteArray(vec![1, -2, 3])),
-            ("List".into(), Value::List(vec![Value::Int(1), Value::Int(2)])),
+        // A tag compound keeps its keys sorted (the mod API's `Compound` is a BTreeMap; Java's CompoundTag keeps no
+        // order either), so the tree comes back in key order. Readers find fields by key, not by place.
+        fn tree(fields: &[(&str, Value)]) -> Value {
+            Value::Compound(fields.iter().map(|(k, v)| (k.to_string(), v.clone())).collect())
+        }
+        let id = Value::IntArray(vec![1, 2, 3, 4]);
+        let speed = Value::Double(0.25);
+        let name = Value::Str("Express".into());
+        let data = Value::ByteArray(vec![1, -2, 3]);
+        let list = Value::List(vec![Value::Int(1), Value::Int(2)]);
+        let written = tree(&[
+            ("Id", id.clone()),
+            ("Speed", speed.clone()),
+            ("Name", name.clone()),
+            ("Data", data.clone()),
+            ("List", list.clone()),
+            ("Nested", tree(&[("b", Value::Int(2)), ("a", Value::Int(1))])),
         ]);
-        assert_eq!(from_tag(&to_tag(&tree)), Some(tree));
+        let read = tree(&[
+            ("Data", data),
+            ("Id", id),
+            ("List", list),
+            ("Name", name),
+            ("Nested", tree(&[("a", Value::Int(1)), ("b", Value::Int(2))])),
+            ("Speed", speed),
+        ]);
+        assert_eq!(from_tag(&to_tag(&written)), Some(read));
     }
 
     #[test]

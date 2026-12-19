@@ -3,8 +3,8 @@
 
 pub const COPPER: &str = "create:copper_backtank";
 pub const NETHERITE: &str = "create:netherite_backtank";
-/// `AllDataComponents.BACKTANK_AIR`.
-pub const COMPONENT: &str = "create:backtank_air";
+/// `AllDataComponents.BACKTANK_AIR`, registered as `banktank_air` (sic).
+pub const COMPONENT: &str = "create:banktank_air";
 /// `CEquipment.airInBacktank`: seconds of air in a full tank.
 pub const AIR_IN_BACKTANK: i32 = 900;
 /// `CEquipment.enchantedBacktankCapacity`: what a level of the Capacity enchantment adds.

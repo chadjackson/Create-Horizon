@@ -18,21 +18,24 @@ It finds the launcher's program by itself (on the PATH, or inside the app in App
 it with `--launcher PATH`.
 
 It makes an instance of its own (`create-test`) on the Horizon nightly the build is for, installs the mod and has the
-launcher compile it. The mod is Rust source, so it's compiled on your computer: the first build downloads Rust and
+launcher compile it. The first time you play, the launcher asks to download Create's original jar
+(`create-1.21.1-6.0.10.jar`, about 19 MB) from Modrinth: say yes. Create's models, textures and sounds come from that
+jar, since they are All Rights Reserved and the mod doesn't carry them. From the command line, `play` takes
+`--allow-jar-downloads` for the same. The mod is Rust source, so it's compiled on your computer: the first build downloads Rust and
 takes about 20 to 30 minutes. It's a native mod, unsandboxed and not reviewed by the Horizon registry; the source is
 this repository.
 
 Or by hand. The mod changes some of the game's own code, so it builds only on the exact Horizon it was made for
-(`nightly-2026-11-22-f1bb66f` for the current test builds): an instance on another version leaves it out ("works on another
+(`nightly-2026-12-06-11cd443` for the current test builds): an instance on another version leaves it out ("works on another
 version only"). Put an instance on that nightly first:
 
 ```sh
-horizon-launcher install nightly-2026-11-22-f1bb66f
-horizon-launcher prepare --version nightly-2026-11-22-f1bb66f
+horizon-launcher install nightly-2026-12-06-11cd443
+horizon-launcher prepare --version nightly-2026-12-06-11cd443
 horizon-launcher instance create create-test
-horizon-launcher instance version create-test nightly-2026-11-22-f1bb66f
+horizon-launcher instance version create-test nightly-2026-12-06-11cd443
 horizon-launcher mods add-github https://github.com/leanwrldd/Create-Horizon/releases/tag/<tag> --instance create-test --trust-native-code
-horizon-launcher native-build --instance create-test --version nightly-2026-11-22-f1bb66f --trust-native-code
+horizon-launcher native-build --instance create-test --version nightly-2026-12-06-11cd443 --trust-native-code
 ```
 
 **The mod's id is `create_rs` since 0.1.6 (beta3).** It was `create` up to beta2. The id changed because Horizon's registry

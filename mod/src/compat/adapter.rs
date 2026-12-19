@@ -150,6 +150,9 @@ impl Host for Adapter<'_> {
             Adapter::None => panic!("compat: no host at registration time"),
         }
     }
+    fn new_client(&self) -> Option<&dyn ClientHost> {
+        self.client_host()
+    }
     fn new_server(&mut self) -> &mut dyn ServerHost {
         match self {
             Adapter::Server(host) => &mut **host,

@@ -127,6 +127,7 @@ pub mod ponder_grind;
 pub mod ponder_particles;
 pub mod ponder_stabilize;
 pub mod ponder_station;
+pub mod ponder_structure;
 pub mod ponder_timeline;
 pub mod portable_interface;
 pub mod potato_cannon;

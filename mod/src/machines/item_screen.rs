@@ -56,15 +56,15 @@ fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Blocks a Package Filter in the hand is used on by their own hooks, not opened over.
+/// Blocks a Package Filter in the hand is used on by their own hooks, not opened over. The Post Box is a family
+/// (`create:white_postbox` …, `create:package_postbox`) and the Frogport an entity (`create:package_frogport`), never
+/// named `create:postbox` or `create:frogport`; both open their own screens.
 const PACKAGE_TAKERS: &[&str] = &[
     "create:packager",
     "create:repackager",
-    "create:postbox",
     "create:stock_link",
     "create:redstone_requester",
     "create:factory_gauge",
-    "create:frogport",
 ];
 
 // --- reading and writing the items ------------------------------------------------------------------------------

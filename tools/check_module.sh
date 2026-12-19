@@ -7,7 +7,7 @@
 # files are left out of a private copy under target/check-<owner>/, the module lists are regenerated
 # there, and then it runs
 #   cargo test    on mod/src/kinetics (the rules)
-#   cargo check   on the package against the checkout's mod API (the hooks)
+#   cargo test    on the package against the checkout's mod API (the hooks: their glue tests, and so a type-check)
 # With an owner of `all`, nothing is left out: the whole tree as it stands.
 #
 # The launcher takes only `horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }`, which a plain
@@ -26,7 +26,7 @@ else
     dir="$(dirname "$dir")"
     [ -d "$dir/horizon-latest" ] && horizon="$dir/horizon-latest"
   done
-  # then $HORIZON_LATEST, then where it lived before the repository moved (~/Claude/Projects)
+  # then $HORIZON_LATEST (any checkout at the pin), then where it lived before the repository moved (~/Claude/Projects)
   [ -n "$horizon" ] || { [ -n "${HORIZON_LATEST:-}" ] && [ -d "$HORIZON_LATEST" ] && horizon="$HORIZON_LATEST"; }
   [ -n "$horizon" ] || { [ -d "$HOME/Claude/Projects/horizon-latest" ] && horizon="$HOME/Claude/Projects/horizon-latest"; }
   [ -n "$horizon" ] || { echo "no horizon-latest checkout found; pass it as the second argument or set HORIZON_LATEST" >&2; exit 1; }
@@ -36,6 +36,11 @@ work="$root/target/check-$owner"
 rm -rf "$work/mod"
 mkdir -p "$work"
 cp -r "$root/mod" "$work/mod"
+# The rules' parity tests include the oracle's files by a path relative to the crate (../../../../oracle).
+rm -rf "$work/oracle"
+mkdir -p "$work/oracle/results"
+cp "$root/oracle/scenarios.tsv" "$work/oracle/"
+cp "$root/oracle/results/"*.tsv "$work/oracle/results/"
 find "$work/mod" -name Cargo.lock -delete
 find "$work/mod" -name target -type d -prune -exec rm -rf {} +
 if [ "$owner" != all ] && [ -f "$root/tools/wip.txt" ]; then
@@ -59,5 +64,5 @@ rm -f "$work/mod/src/kinetics/Cargo.lock"
 sed -i "s#path = \".horizon/sdk/api/crates/horizon-mod-api\"#path = \"$horizon/crates/horizon-mod-api\"#" "$work/mod/Cargo.toml"
 cp "$horizon/Cargo.lock" "$work/mod/Cargo.lock"
 cd "$work/mod"
-echo "== cargo check: the package =="
-cargo check --tests
+echo "== cargo test: the package's glue =="
+cargo test --lib

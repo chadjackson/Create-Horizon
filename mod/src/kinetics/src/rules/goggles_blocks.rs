@@ -425,7 +425,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    fn lang() -> Lang {
+    fn lang() -> Lang<'static> {
         let pairs = [
             ("create.generic.unit.millibuckets", "mB"),
             ("create.generic.unit.stress", "su"),

@@ -1,0 +1,187 @@
+# Pull requests and pushes to develop and main:
+# - the rules crate's tests;
+# - the mod against its pinned Horizon SDK (`cargo horizon-mod check`), and its glue's tests;
+# - the staged package, checked and packed as the launcher takes it;
+# - the tools' tests;
+# - the generated module lists in step with the code.
+# The pin is read from mod/horizon-mod.toml and the Rust toolchain from that build's sdk.json, so moving the pin changes
+# nothing here. rustfmt and clippy aren't checked yet: they come after the whole-tree format commit (AGENTS.md).
+# A commit is checked once: a push to a branch with an open pull request is left to the pull request's run.
+name: ci
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Horizon's own host for SDKs; the checks against the release signature are the same as from GitHub.
+  HORIZON_SDK_BASE: https://dl.playhorizon.dev
+  # Create 6.0.10 for Minecraft 1.21.1 (NeoForge), found on Modrinth by this hash. Staging reads it to check and derive
+  # files; it is never stored or uploaded.
+  CREATE_JAR_SHA512: 11cc8fc049d2f67f6548c7abfada6b82a3adb5c7ca410a742de04bbca76e03862c518721b88d806f6e6d768a4d68531fdb903a85859b25d1484d550cc7bafd4b
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Whether this run checks anything (not a push to a branch an open pull request is from), and the pinned build:
+  # its Horizon commit and the Rust toolchain its SDK names.
+  setup:
+    name: pin and gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      horizon: ${{ steps.pin.outputs.horizon }}
+      rust: ${{ steps.pin.outputs.rust }}
+    steps:
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          open=0
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            open=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --state open --json number --jq length)
+          fi
+          if [ "$open" = 0 ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "An open pull request from $GITHUB_REF_NAME checks this commit."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: mod/horizon-mod.toml
+          sparse-checkout-cone-mode: false
+      - id: pin
+        run: |
+          horizon=$(python3 -c 'import tomllib; print(tomllib.load(open("mod/horizon-mod.toml", "rb"))["native"]["horizon"])')
+          rust=$(curl -sfL "$HORIZON_SDK_BASE/sdk-$horizon/sdk.json" | python3 -c 'import json, sys; print(json.load(sys.stdin)["toolchain"]["rust"])')
+          echo "Horizon $horizon, Rust $rust"
+          echo "horizon=$horizon" >> "$GITHUB_OUTPUT"
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+
+  rules:
+    name: rules crate tests
+    needs: setup
+    if: needs.setup.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mod/src/kinetics
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust ${{ needs.setup.outputs.rust }}
+        run: |
+          rustup toolchain install "${{ needs.setup.outputs.rust }}" --profile minimal
+          rustup default "${{ needs.setup.outputs.rust }}"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mod/src/kinetics
+      - run: cargo test
+
+  mod:
+    name: mod and package against the pinned SDK
+    needs: setup
+    if: needs.setup.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    env:
+      HORIZON_REV: ${{ needs.setup.outputs.horizon }}
+      RUST: ${{ needs.setup.outputs.rust }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust ${{ env.RUST }}
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --target wasm32-unknown-unknown
+          rustup default "$RUST"
+      - name: cargo-horizon-mod cache
+        id: tool
+        uses: actions/cache@v4
+        with:
+          path: ~/tool
+          key: cargo-horizon-mod-${{ env.HORIZON_REV }}-${{ env.RUST }}
+      - name: Build cargo-horizon-mod at the pin
+        if: steps.tool.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/horizon-src
+          curl -sfL "https://gitlab.com/horizon-rust/horizon/-/archive/$HORIZON_REV/horizon-$HORIZON_REV.tar.gz" | tar -xz -C ~/horizon-src --strip-components=1
+          cargo install --locked --root ~/tool --path ~/horizon-src/crates/cargo-horizon-mod
+      - run: echo "$HOME/tool/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mod
+      - name: cargo horizon-mod check (the mod's crate against the SDK, and the package rules)
+        working-directory: mod
+        run: cargo horizon-mod check
+      - name: Glue tests (mod/src outside the rules crate)
+        working-directory: mod
+        run: |
+          cargo test --lib
+          # The check adds the SDK's own graph to Cargo.lock, which the tests build with; the package carries the
+          # committed registry lock.
+          git checkout -- Cargo.lock
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Create's jar, from Modrinth by its SHA-512
+        run: |
+          url=$(curl -sfL -A "${GITHUB_REPOSITORY} ci" "https://api.modrinth.com/v2/version_file/$CREATE_JAR_SHA512?algorithm=sha512" \
+            | python3 -c 'import json, sys; print(next(f["url"] for f in json.load(sys.stdin)["files"] if f["hashes"]["sha512"] == sys.argv[1]))' "$CREATE_JAR_SHA512")
+          curl -sfL -o "$RUNNER_TEMP/create.jar" "$url"
+          echo "$CREATE_JAR_SHA512  $RUNNER_TEMP/create.jar" | sha512sum -c -
+      - name: Stage the package
+        run: python tools/stage_package.py "$RUNNER_TEMP/create.jar"
+      - name: cargo horizon-mod check and build on the staged package
+        working-directory: target/package
+        run: |
+          # The SDK the mod's check fetched, so it isn't fetched again.
+          cp -r ../../mod/.horizon .
+          cargo horizon-mod check
+          cargo horizon-mod build
+          ls -l target/horizon-mod/
+
+  tools:
+    name: tools' tests and generated files
+    needs: setup
+    if: needs.setup.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # tools/test_ponder.py parses Java with tree-sitter.
+      - run: pip install tree_sitter tree_sitter_java
+      - run: python -m unittest discover -s tools -p "test_*.py"
+      - name: Create IDs match the 6.0.10 inventory
+        run: python tools/check_ids.py
+      - name: Generated module lists, Parts and the migration table match the code
+        # gen_forward.py needs a Horizon checkout's generated API, so it isn't run here.
+        run: |
+          python tools/gen_modules.py
+          python tools/gen_parts.py
+          python tools/gen_migration.py
+          git diff --exit-code || { echo "::error::Generated files are out of date: run the generators (AGENTS.md, Pull requests) and commit the result."; exit 1; }
+
+  oracle-probe:
+    name: oracle probe builds
+    needs: setup
+    if: needs.setup.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: oracle/probe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew && ./gradlew build

@@ -13,6 +13,8 @@ else
     dir="$(dirname "$dir")"
     [ -d "$dir/horizon-latest" ] && horizon="$dir/horizon-latest"
   done
+  # then $HORIZON_LATEST (any checkout at the pin), as tools/check_module.sh
+  [ -n "$horizon" ] || { [ -n "${HORIZON_LATEST:-}" ] && [ -d "$HORIZON_LATEST" ] && horizon="$HORIZON_LATEST"; }
   # The checkouts live beside the other projects, not above this one, on the main machine.
   if [ -z "$horizon" ] && [ -n "${USERPROFILE:-}" ]; then
     home="$USERPROFILE"; command -v cygpath >/dev/null 2>&1 && home="$(cygpath -u "$home")"

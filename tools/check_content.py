@@ -3,9 +3,11 @@ minute native-build refusal.
 
     python tools/stage_package.py && python tools/check_content.py
 
-Runs the checkout's `cargo-horizon-mod horizon-mod check` in target/package (the registry's checks, the same reader
-the launcher uses; about 6 seconds).
+Runs `cargo-horizon-mod horizon-mod check` in target/package (the registry's checks, the same reader the launcher
+uses; about 6 seconds). The tool is the one built in a `horizon-latest` checkout above the repository, else the one on
+PATH (`cargo install` puts it in ~/.cargo/bin; CI builds it at the pin).
 """
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -19,7 +21,9 @@ for parent in ROOT.parents:
         tool = candidate
         break
 if tool is None:
-    sys.exit("cargo-horizon-mod was not found beside the repository (horizon-latest/target/debug)")
+    tool = shutil.which("cargo-horizon-mod")
+if tool is None:
+    sys.exit("cargo-horizon-mod was found neither beside the repository (horizon-latest/target/debug) nor on PATH")
 
 # `check` reads the project in the current folder: the staged package.
 result = subprocess.run([str(tool), "horizon-mod", "check"], cwd=package, capture_output=True, text=True)

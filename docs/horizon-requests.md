@@ -6,6 +6,27 @@ Create for Horizon ports Create 6.0.10 to Horizon's native mod API. Nearly all o
 features it still lacks, checked against `main` at `db4cb1df96` (2026-12-08). Each says what Create does, what the port does
 for now, and what would let it do it properly. Most important first.
 
+**Where they're filed (2026-12-10).** First as one GitLab issue (21436, while Horizon was on GitLab). Horizon moved back
+to GitHub, whose contributing guide wants one `mod API: ...` issue per ask, so they were re-checked against `main` at
+`508368f` and re-filed one by one:
+
+| Ask | GitHub |
+| --- | --- |
+| 1. Drawable mod entities (narrowed: `register_entity_renderers` exists, but doesn't draw general entities) | [#21564](https://github.com/horizon-rust/horizon/issues/21564) |
+| 2. See-through world drawing | [#21565](https://github.com/horizon-rust/horizon/issues/21565) |
+| 3. Mod fluid textures | Not filed: a content mod's `fluid/` declaration takes `sprite` and `tint` now |
+| 4. Connected textures | [#21566](https://github.com/horizon-rust/horizon/issues/21566) |
+| 5. Real item slots in mod screens | Not filed: mod menu types (`data/<id>/horizon/menu/`) with real slots and a mod `screen` exist now |
+| 6. Moving a playing sound | Not filed: `sound_set_position`, `sound_set_pitch` and `sound_fade` exist now |
+| 7. Moving colliders | Commented on the existing [#18408](https://github.com/horizon-rust/horizon/issues/18408#issuecomment-7598711303) |
+| 8. Explosions | [#21567](https://github.com/horizon-rust/horizon/issues/21567) |
+| 8. Map decorations with text | [#21568](https://github.com/horizon-rust/horizon/issues/21568) |
+| 8. Another block's slots | Not filed: item capabilities (`level.capability(host, &ITEMS, ..)`) reach other blocks and hoppers |
+| 8. Mod log output | Not filed: a mod logs with the `log` crate (`log::warn!`), as the modding book does |
+| 8. `/give` with mod components | Not filed: not re-checked on `main` |
+
+The sections below are the original list from 2026-12-08.
+
 ## 1. Drawable mod entities
 
 **Create:** contraptions, trains, seats, packages, Super Glue and Potato Cannon shots are all entities with their own renderer.
@@ -97,4 +118,5 @@ collide with.
 - `draw_scene_with_quads` (new on `main`): Ponder scenes can draw sprites.
 - `entity_tick_each` (new on `main`).
 
-The port is pinned to `nightly-2026-11-22-f1bb66f`. `main` is 1,506 commits ahead, so moving the pin comes first.
+The port is pinned to `nightly-2026-12-06-11cd443` (moved from `nightly-2026-11-22-f1bb66f` on 2026-12-09), the newest
+build with a published SDK at the time. Features that are only on `main` wait for a later build with an SDK.

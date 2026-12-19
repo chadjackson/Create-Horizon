@@ -1,0 +1,50 @@
+// The oracle's probe: a NeoForge 1.21.1 mod that runs beside Create 6.0.10 on a test server and writes
+// what Create registers. It contains no code or assets of Create and needs none to compile.
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.147'
+}
+
+version = mod_version
+group = 'dev.horizoncreate.probe'
+
+// The repository root is also the Horizon mod's package folder, whose packer refuses any `.toml` outside `src/`
+// and skips folders named `target`. So the build goes to `target/`, and the metadata template is a `.toml.in`.
+layout.buildDirectory = file('target')
+
+base {
+    archivesName = mod_id
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+neoForge {
+    version = project.neo_version
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
+    var replaceProperties = [
+            minecraft_version_range: minecraft_version_range,
+            neo_version            : neo_version,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_version            : mod_version,
+    ]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from "src/main/templates"
+    into "target/generated/sources/modMetadata"
+    rename(/(.+)\.in$/, '$1')
+}
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}

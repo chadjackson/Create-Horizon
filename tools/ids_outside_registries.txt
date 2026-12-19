@@ -1,0 +1,73 @@
+# `create:` ids the code names that are neither a registry entry nor a tag of Create 6.0.10, so the oracle's
+# inventory can't vouch for them. tools/check_ids.py accepts exactly these, and fails on one no code names any more.
+# One id per line; a `#` starts a comment.
+
+# Create's own names outside Minecraft's registries: enum values, which the inventory can't list.
+create:andesite              # TrackMaterial.ANDESITE
+create:standard              # TrackMaterial.TrackType.STANDARD
+create:small                 # BogeySizes.SMALL
+create:large                 # BogeySizes.LARGE
+create:signal                # EdgePointType.SIGNAL
+create:observer              # EdgePointType.OBSERVER
+create:traditional           # TrainIconType
+create:electric              # TrainIconType
+create:modern                # TrainIconType
+
+# The port's own names, which Create doesn't have: network channels between the client and the server, where Create
+# sends its own packets; data components and entity/block data ids the port carries itself.
+create:net
+create:belt_push
+create:cart_contraption
+create:clipboard_edit
+create:clipboard_open
+create:curve_break
+create:curve_click
+create:curve_destroy
+create:display_link_edit
+create:display_link_open
+create:fan_push
+create:item_screen_close
+create:item_screen_edit
+create:item_screen_open
+create:item_screen_view
+create:non_breakable
+create:relocation
+create:relocation_hover
+create:relocation_preview
+create:requester_edit
+create:requester_inventory
+create:requester_open
+create:schedule_edit
+create:schedule_open
+create:schematic_edit
+create:schematic_msg
+create:schematic_open
+create:schematic_view
+create:sequencer_edit
+create:sequencer_open
+create:shaper_size
+create:slimy_logs
+create:solid_crops
+create:station_edit
+create:station_open
+create:station_view
+create:stock_down
+create:stock_up
+create:toolbox_dispose
+create:toolbox_equip
+create:toolbox_links
+create:toolbox_menu
+create:toolbox_request
+create:train_controls
+create:train_hats
+create:train_honk
+create:value_box
+create:carriage_anchor
+create:carriage_pose
+create:structure_click
+create:symmetry_mirrors
+create:track_targeting_item_selection
+# A linked item's network frequency. Create keeps it in the item's block entity data; phase 1 decides whether to.
+create:logistics_frequency
+# The items vanilla makes fire resistant, as a tag the Encased Fan reads; the port has to declare it.
+create:fan_fire_resistant

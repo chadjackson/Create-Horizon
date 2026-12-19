@@ -3,8 +3,9 @@
 //!
 //! Create draws a wheel by swapping the oak template sprites of its model for those of the plank block it is made of (and of
 //! that wood's log). Horizon cannot swap a model's sprites, so the content build writes one model of each wheel for every
-//! vanilla wood (`tools/build_content.py`, its list the same as [`WOODS`]) and the wheel draws the one its `Material` names. A
-//! wheel with no material is spruce, as Create's is, and any plank block that isn't a vanilla one draws as that too.
+//! vanilla wood (`tools/build_content.py`, its list the same as [`WOODS`]): Create's model as its parent, with only that wood's
+//! sprites, so the geometry comes from Create's own jar. The wheel draws the one its `Material` names. A wheel with no material
+//! is spruce, as Create's is, and any plank block that isn't a vanilla one draws as that too.
 
 /// The woods that have a wheel model of their own (all of vanilla's `minecraft:<wood>_planks`, spruce being the default).
 pub const WOODS: [&str; 12] =
@@ -17,18 +18,15 @@ pub fn wood_of(planks: &str) -> Option<&'static str> {
     WOODS.into_iter().find(|known| *known == wood)
 }
 
-/// The model to draw: `base` itself for a spruce or unknown material, `<base>_<wood>` otherwise (`create:block/water_wheel/wheel`
-/// becomes `create:block/water_wheel/wheel_crimson`).
+/// The model to draw: `<base>_<wood>`, spruce for no material or an unknown one (`create:block/water_wheel/wheel` becomes
+/// `create:block/water_wheel/wheel_crimson`, or `..._spruce`).
 pub fn model(base: &str, material: Option<&str>) -> String {
-    match material.and_then(wood_of) {
-        Some(wood) if wood != "spruce" => format!("{base}_{wood}"),
-        _ => base.to_owned(),
-    }
+    format!("{base}_{}", material.and_then(wood_of).unwrap_or("spruce"))
 }
 
-/// Every model name a wheel model `base` can be drawn as: its own and one for each wood but spruce.
+/// Every model a wheel model `base` loads: Create's own (the parent, which the block states name) and one for each wood.
 pub fn models(base: &str) -> Vec<String> {
-    std::iter::once(base.to_owned()).chain(WOODS.into_iter().filter(|wood| *wood != "spruce").map(|wood| format!("{base}_{wood}"))).collect()
+    std::iter::once(base.to_owned()).chain(WOODS.into_iter().map(|wood| format!("{base}_{wood}"))).collect()
 }
 
 #[cfg(test)]
@@ -47,9 +45,9 @@ mod tests {
 
     #[test]
     fn a_wheel_without_a_material_is_spruce() {
-        assert_eq!(model("create:block/water_wheel/wheel", None), "create:block/water_wheel/wheel");
-        assert_eq!(model("create:block/water_wheel/wheel", Some("minecraft:spruce_planks")), "create:block/water_wheel/wheel");
-        assert_eq!(model("create:block/water_wheel/wheel", Some("minecraft:stone")), "create:block/water_wheel/wheel");
+        assert_eq!(model("create:block/water_wheel/wheel", None), "create:block/water_wheel/wheel_spruce");
+        assert_eq!(model("create:block/water_wheel/wheel", Some("minecraft:spruce_planks")), "create:block/water_wheel/wheel_spruce");
+        assert_eq!(model("create:block/water_wheel/wheel", Some("minecraft:stone")), "create:block/water_wheel/wheel_spruce");
     }
 
     #[test]
@@ -61,7 +59,7 @@ mod tests {
     #[test]
     fn every_model_that_can_be_drawn_is_listed_for_loading() {
         let all = models("create:block/water_wheel/wheel");
-        assert_eq!(all.len(), WOODS.len());
+        assert_eq!(all.len(), WOODS.len() + 1);
         for wood in WOODS {
             assert!(all.contains(&model("create:block/water_wheel/wheel", Some(&format!("minecraft:{wood}_planks")))));
         }

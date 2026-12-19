@@ -1,0 +1,222 @@
+# The oracle's kinetic scenarios, shared by oracle/run.py (which builds them in Create) and
+# src/kinetics/tests/oracle_scenarios.rs (which solves them with our rules).
+#
+# Each row places one block, in order, at a position relative to the scenario's origin. A scenario's steps
+# run one after another in the same place: after each step the oracle waits for Create to settle and records
+# every Create block the scenario names. `minecraft:` blocks are supports (redstone power) and aren't recorded.
+# A block's NBT follows its state: a Creative Motor's speed is its `ScrollValue`.
+#
+# Blocks go in one at a time, a few ticks apart, as a player places them: Create settles each placement as it
+# comes, and which block breaks depends on that order (the one placed into a conflict). A generator starts
+# turning on its first tick, so one that meets a network is placed a step before the block that joins them.
+#
+# scenario	step	x	y	z	block
+line_16	0	0	0	0	create:creative_motor[facing=east]{ScrollValue:16}
+line_16	0	1	0	0	create:shaft[axis=x]
+line_16	0	2	0	0	create:shaft[axis=x]
+line_16	0	3	0	0	create:shaft[axis=x]
+line_16	0	4	0	0	create:mechanical_drill[facing=east]
+line_64	0	0	0	0	create:creative_motor[facing=east]{ScrollValue:64}
+line_64	0	1	0	0	create:shaft[axis=x]
+line_64	0	2	0	0	create:shaft[axis=x]
+line_64	0	3	0	0	create:shaft[axis=x]
+line_64	0	4	0	0	create:mechanical_drill[facing=east]
+# Small cogwheels side by side, a small one meshing a large one across a corner, and two large ones at right
+# angles; shafts read the speeds out.
+cogs	0	0	0	0	create:creative_motor[facing=east]{ScrollValue:32}
+cogs	0	1	0	0	create:shaft[axis=x]
+cogs	0	2	0	0	create:cogwheel[axis=x]
+cogs	0	2	1	0	create:cogwheel[axis=x]
+cogs	0	2	2	1	create:large_cogwheel[axis=x]
+cogs	0	2	1	2	create:cogwheel[axis=x]
+cogs	0	3	2	1	create:shaft[axis=x]
+cogs	0	1	3	1	create:large_cogwheel[axis=y]
+cogs	0	1	4	1	create:shaft[axis=y]
+cogs	0	3	1	2	create:shaft[axis=x]
+cogs	0	1	1	0	create:shaft[axis=x]
+cogs	0	2	0	-1	create:cogwheel[axis=x]
+cogs	0	2	-1	0	create:cogwheel[axis=x]
+# A horizontal gearbox and a vertical one, with a shaft out of every face.
+gearbox	0	0	0	0	create:creative_motor[facing=east]{ScrollValue:16}
+gearbox	0	1	0	0	create:shaft[axis=x]
+gearbox	0	2	0	0	create:gearbox[axis=y]
+gearbox	0	3	0	0	create:shaft[axis=x]
+gearbox	0	2	0	-1	create:shaft[axis=z]
+gearbox	0	2	0	1	create:shaft[axis=z]
+gearbox	0	2	0	2	create:gearbox[axis=x]
+gearbox	0	2	1	2	create:shaft[axis=y]
+gearbox	0	2	-1	2	create:shaft[axis=y]
+gearbox	0	2	0	3	create:shaft[axis=z]
+# A powered gearshift reverses, an unpowered clutch passes rotation on, a powered one doesn't.
+shifts	0	2	1	0	minecraft:redstone_block
+shifts	0	6	1	0	minecraft:redstone_block
+shifts	0	0	0	0	create:creative_motor[facing=east]{ScrollValue:32}
+shifts	0	1	0	0	create:shaft[axis=x]
+shifts	0	2	0	0	create:gearshift[axis=x,powered=true]
+shifts	0	3	0	0	create:shaft[axis=x]
+shifts	0	4	0	0	create:clutch[axis=x,powered=false]
+shifts	0	5	0	0	create:shaft[axis=x]
+shifts	0	6	0	0	create:clutch[axis=x,powered=true]
+shifts	0	7	0	0	create:shaft[axis=x]
+# Encased shafts, and encased cogwheels meshing with each other and with an open cogwheel.
+encased	0	0	0	0	create:creative_motor[facing=east]{ScrollValue:16}
+encased	0	1	0	0	create:andesite_encased_shaft[axis=x]
+encased	0	2	0	0	create:brass_encased_shaft[axis=x]
+encased	0	3	0	0	create:andesite_encased_cogwheel[axis=x,top_shaft=false,bottom_shaft=true]
+encased	0	3	1	0	create:brass_encased_cogwheel[axis=x,top_shaft=true,bottom_shaft=false]
+encased	0	4	1	0	create:shaft[axis=x]
+encased	0	3	0	1	create:cogwheel[axis=x]
+encased	0	3	-1	1	create:andesite_encased_large_cogwheel[axis=x,top_shaft=true,bottom_shaft=false]
+encased	0	4	-1	1	create:shaft[axis=x]
+# A motor at 1 RPM geared up 256 times through eight large-to-small meshes, then nine gearboxes driving 18
+# drills at 256 RPM: 18 x 4 x 256 = 18432 stress against 16384 x 1 capacity. Step 1 takes two drills away:
+# 16384 against 16384, which isn't overstressed.
+overstress	0	-2	0	0	create:creative_motor[facing=east]{ScrollValue:1}
+overstress	0	-1	0	0	create:shaft[axis=x]
+overstress	0	0	0	0	create:large_cogwheel[axis=x]
+overstress	0	0	1	1	create:cogwheel[axis=x]
+overstress	0	1	1	1	create:large_cogwheel[axis=x]
+overstress	0	1	0	2	create:cogwheel[axis=x]
+overstress	0	2	0	2	create:large_cogwheel[axis=x]
+overstress	0	2	1	3	create:cogwheel[axis=x]
+overstress	0	3	1	3	create:large_cogwheel[axis=x]
+overstress	0	3	0	4	create:cogwheel[axis=x]
+overstress	0	4	0	4	create:large_cogwheel[axis=x]
+overstress	0	4	1	5	create:cogwheel[axis=x]
+overstress	0	5	1	5	create:large_cogwheel[axis=x]
+overstress	0	5	0	6	create:cogwheel[axis=x]
+overstress	0	6	0	6	create:large_cogwheel[axis=x]
+overstress	0	6	1	7	create:cogwheel[axis=x]
+overstress	0	7	1	7	create:large_cogwheel[axis=x]
+overstress	0	7	0	8	create:cogwheel[axis=x]
+overstress	0	8	0	8	create:shaft[axis=x]
+overstress	0	9	0	8	create:gearbox[axis=y]
+overstress	0	10	0	8	create:gearbox[axis=y]
+overstress	0	11	0	8	create:gearbox[axis=y]
+overstress	0	12	0	8	create:gearbox[axis=y]
+overstress	0	13	0	8	create:gearbox[axis=y]
+overstress	0	14	0	8	create:gearbox[axis=y]
+overstress	0	15	0	8	create:gearbox[axis=y]
+overstress	0	16	0	8	create:gearbox[axis=y]
+overstress	0	17	0	8	create:gearbox[axis=y]
+overstress	0	9	0	7	create:mechanical_drill[facing=north]
+overstress	0	10	0	7	create:mechanical_drill[facing=north]
+overstress	0	11	0	7	create:mechanical_drill[facing=north]
+overstress	0	12	0	7	create:mechanical_drill[facing=north]
+overstress	0	13	0	7	create:mechanical_drill[facing=north]
+overstress	0	14	0	7	create:mechanical_drill[facing=north]
+overstress	0	15	0	7	create:mechanical_drill[facing=north]
+overstress	0	16	0	7	create:mechanical_drill[facing=north]
+overstress	0	17	0	7	create:mechanical_drill[facing=north]
+overstress	0	9	0	9	create:mechanical_drill[facing=south]
+overstress	0	10	0	9	create:mechanical_drill[facing=south]
+overstress	0	11	0	9	create:mechanical_drill[facing=south]
+overstress	0	12	0	9	create:mechanical_drill[facing=south]
+overstress	0	13	0	9	create:mechanical_drill[facing=south]
+overstress	0	14	0	9	create:mechanical_drill[facing=south]
+overstress	0	15	0	9	create:mechanical_drill[facing=south]
+overstress	0	16	0	9	create:mechanical_drill[facing=south]
+overstress	0	17	0	9	create:mechanical_drill[facing=south]
+overstress	1	17	0	7	minecraft:air
+overstress	1	17	0	9	minecraft:air
+# Two motors on one shaft line, the second already turning before the last shaft joins them. Same direction:
+# the faster one drives the whole line, and both give their capacity. Opposite directions: the joining shaft
+# can't turn both ways and breaks. (A Creative Motor facing west turns the other way round for the same value.)
+overpower	0	0	0	0	create:creative_motor[facing=east]{ScrollValue:16}
+overpower	0	1	0	0	create:shaft[axis=x]
+overpower	0	2	0	0	create:shaft[axis=x]
+overpower	0	4	0	0	create:creative_motor[facing=west]{ScrollValue:-32}
+overpower	1	3	0	0	create:shaft[axis=x]
+conflict	0	0	0	0	create:creative_motor[facing=east]{ScrollValue:16}
+conflict	0	1	0	0	create:shaft[axis=x]
+conflict	0	2	0	0	create:shaft[axis=x]
+conflict	0	4	0	0	create:creative_motor[facing=west]{ScrollValue:32}
+conflict	1	3	0	0	create:shaft[axis=x]
+# 256 RPM geared up past Create's maximum: the small cogwheel, placed last, breaks.
+too_fast	0	0	0	0	create:creative_motor[facing=east]{ScrollValue:256}
+too_fast	0	1	0	0	create:shaft[axis=x]
+too_fast	0	2	0	0	create:large_cogwheel[axis=x]
+too_fast	0	2	1	1	create:cogwheel[axis=x]
+too_fast	0	3	1	1	create:shaft[axis=x]
+# A network split in two by taking a shaft out, then joined again.
+split	0	0	0	0	create:creative_motor[facing=east]{ScrollValue:16}
+split	0	1	0	0	create:shaft[axis=x]
+split	0	2	0	0	create:shaft[axis=x]
+split	0	3	0	0	create:shaft[axis=x]
+split	0	4	0	0	create:mechanical_drill[facing=east]
+split	1	2	0	0	minecraft:air
+split	2	2	0	0	create:shaft[axis=x]
+# Encased chain drives in a row along z, each placed in the part it ends up in (a drive placed beside
+# another updates that one's part, not its own); shafts read the speeds out.
+chain	0	0	0	0	create:creative_motor[facing=east]{ScrollValue:16}
+chain	0	1	0	0	create:shaft[axis=x]
+chain	0	2	0	0	create:encased_chain_drive[axis=x,axis_along_first=false,part=start]
+chain	0	2	0	1	create:encased_chain_drive[axis=x,axis_along_first=false,part=middle]
+chain	0	2	0	2	create:encased_chain_drive[axis=x,axis_along_first=false,part=end]
+chain	0	3	0	1	create:shaft[axis=x]
+chain	0	3	0	2	create:shaft[axis=x]
+# An adjustable chain gearshift at full signal (a redstone block: 15) drives a chain drive at twice its
+# speed, and a chain drive drives one at half its own. A drill on the fast side costs 4 x 32.
+chain_gearshift	0	2	-1	0	minecraft:redstone_block
+chain_gearshift	0	2	-1	4	minecraft:redstone_block
+chain_gearshift	0	0	0	0	create:creative_motor[facing=east]{ScrollValue:16}
+chain_gearshift	0	1	0	0	create:shaft[axis=x]
+chain_gearshift	0	2	0	0	create:adjustable_chain_gearshift[axis=x,axis_along_first=false,part=start,powered=true]{Signal:15}
+chain_gearshift	0	2	0	1	create:encased_chain_drive[axis=x,axis_along_first=false,part=end]
+chain_gearshift	0	3	0	1	create:shaft[axis=x]
+chain_gearshift	0	4	0	1	create:mechanical_drill[facing=east]
+chain_gearshift	0	0	0	3	create:creative_motor[facing=east]{ScrollValue:16}
+chain_gearshift	0	1	0	3	create:shaft[axis=x]
+chain_gearshift	0	2	0	3	create:encased_chain_drive[axis=x,axis_along_first=false,part=start]
+chain_gearshift	0	2	0	4	create:adjustable_chain_gearshift[axis=x,axis_along_first=false,part=end,powered=true]{Signal:15}
+chain_gearshift	0	3	0	4	create:shaft[axis=x]
+# Signal 13 down three blocks of redstone dust from a redstone block: a ratio of 1 + 14/16.
+chain_signal	0	2	-1	-1	minecraft:stone
+chain_signal	0	2	-1	-2	minecraft:stone
+chain_signal	0	2	-1	-3	minecraft:stone
+chain_signal	0	2	0	-4	minecraft:redstone_block
+chain_signal	0	2	0	-3	minecraft:redstone_wire[north=side,south=side]
+chain_signal	0	2	0	-2	minecraft:redstone_wire[north=side,south=side]
+chain_signal	0	2	0	-1	minecraft:redstone_wire[north=side,south=side]
+chain_signal	0	0	0	0	create:creative_motor[facing=east]{ScrollValue:16}
+chain_signal	0	1	0	0	create:shaft[axis=x]
+chain_signal	0	2	0	0	create:adjustable_chain_gearshift[axis=x,axis_along_first=false,part=start,powered=true]{Signal:13}
+chain_signal	0	2	0	1	create:encased_chain_drive[axis=x,axis_along_first=false,part=end]
+chain_signal	0	3	0	1	create:shaft[axis=x]
+# Sequenced gearshifts placed running their first instruction (a turn too long to end while the oracle
+# watches) at twice and minus once the input speed, and an idle one, whose output stands still. A running one
+# counts its instruction's duration when its speed comes (-1 until then: it doesn't end before it turns).
+sequenced	0	0	0	0	create:creative_motor[facing=east]{ScrollValue:16}
+sequenced	0	1	0	0	create:shaft[axis=x]
+sequenced	0	2	0	0	create:sequenced_gearshift[axis=x,vertical=false,state=1]{InstructionIndex:0,InstructionDuration:-1,Instructions:[{Type:"TURN_ANGLE",Modifier:"FORWARD_FAST",Value:100000}]}
+sequenced	0	3	0	0	create:shaft[axis=x]
+sequenced	0	0	0	3	create:creative_motor[facing=east]{ScrollValue:16}
+sequenced	0	1	0	3	create:shaft[axis=x]
+sequenced	0	2	0	3	create:sequenced_gearshift[axis=x,vertical=false,state=1]{InstructionIndex:0,InstructionDuration:-1,Instructions:[{Type:"TURN_ANGLE",Modifier:"BACK",Value:100000}]}
+sequenced	0	3	0	3	create:shaft[axis=x]
+sequenced	0	0	0	6	create:creative_motor[facing=east]{ScrollValue:16}
+sequenced	0	1	0	6	create:shaft[axis=x]
+sequenced	0	2	0	6	create:sequenced_gearshift[axis=x,vertical=false,state=0]
+sequenced	0	3	0	6	create:shaft[axis=x]
+# Rotation speed controllers under a large cogwheel across them: the cogwheel turns at the target,
+# above, below and against the input speed. A drill on the first one's output costs 4 x 64 of the input's
+# capacity. A turning drill mines the block in front of it, so the lines are four apart.
+speed_controller	0	0	0	0	create:creative_motor[facing=east]{ScrollValue:16}
+speed_controller	0	1	0	0	create:shaft[axis=x]
+speed_controller	0	2	0	0	create:rotation_speed_controller[axis=x]{ScrollValue:64}
+speed_controller	0	3	0	0	create:shaft[axis=x]
+speed_controller	0	2	1	0	create:large_cogwheel[axis=z]
+speed_controller	0	2	1	1	create:shaft[axis=z]
+speed_controller	0	2	1	2	create:mechanical_drill[facing=south]
+speed_controller	0	0	0	4	create:creative_motor[facing=east]{ScrollValue:16}
+speed_controller	0	1	0	4	create:shaft[axis=x]
+speed_controller	0	2	0	4	create:rotation_speed_controller[axis=x]{ScrollValue:8}
+speed_controller	0	3	0	4	create:shaft[axis=x]
+speed_controller	0	2	1	4	create:large_cogwheel[axis=z]
+speed_controller	0	2	1	5	create:shaft[axis=z]
+speed_controller	0	0	0	8	create:creative_motor[facing=east]{ScrollValue:16}
+speed_controller	0	1	0	8	create:shaft[axis=x]
+speed_controller	0	2	0	8	create:rotation_speed_controller[axis=x]{ScrollValue:-32}
+speed_controller	0	3	0	8	create:shaft[axis=x]
+speed_controller	0	2	1	8	create:large_cogwheel[axis=z]
+speed_controller	0	2	1	9	create:shaft[axis=z]

@@ -1,9 +1,9 @@
-"""Copy Create's GUI sheets from the player's own jar into the staged package.
+"""Check that Create's jar has the GUI sheets the mod's screens draw.
 
 The mod's screens (the Train Station and Assembly windows, the value settings board; `mod/src/machines/gui_draw.rs`) draw
 pieces of these sheets exactly as Create's `AllGuiTextures` does, and fall back to flat rectangles when a sheet is missing. The
-files are Create's art: they are read from the jar into `target/package/assets/create/textures/gui/` at staging and are never
-committed.
+files are Create's art: the manifest's `[[jar]]` layers them from the player's own jar at
+`assets/create/textures/gui/`, so they are neither committed nor packaged.
 
 `SHEETS` must list every sheet `mod/src/kinetics/src/rules/gui_textures.rs` names (`tools/test_gui_assets.py` checks it).
 """
@@ -32,11 +32,10 @@ SHEETS += SCREEN_SHEETS
 
 
 def import_gui(jar: ZipFile, dest):
-    """Writes each sheet to `<dest>/assets/create/textures/gui/<name>.png`; returns the names copied."""
-    out = dest / "assets/create/textures/gui"
-    out.mkdir(parents=True, exist_ok=True)
-    copied = []
-    for name in SHEETS:
-        (out / f"{name}.png").write_bytes(jar.read(f"assets/create/textures/gui/{name}.png"))
-        copied.append(name)
-    return copied
+    """Checks that the jar has each sheet at `assets/create/textures/gui/<name>.png`; returns the names checked. Nothing
+    is written to `dest`: the `[[jar]]` layer supplies the sheets."""
+    entries = set(jar.namelist())
+    missing = [name for name in SHEETS if f"assets/create/textures/gui/{name}.png" not in entries]
+    if missing:
+        raise SystemExit(f"Create's jar lacks the GUI sheets {missing}")
+    return list(SHEETS)

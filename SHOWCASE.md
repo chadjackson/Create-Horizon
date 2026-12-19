@@ -3,7 +3,7 @@
 Create rewritten from scratch in Rust for Horizon, the Rust reimplementation of Minecraft Java Edition 26.3. Horizon has no Java runtime, so Create's jar can't run there, and every rule is ported by hand from Create 6.0.10's source.
 
 - **Code layout:** the game logic lives in a pure Rust rules crate, covered by 1,560 unit tests, and a thin layer connects it to Horizon's mod API.
-- **Artwork:** Create's own models and textures are imported from your local Create jar at build time and never shipped.
+- **Artwork:** Create's own models, textures and sounds come from your own copy of Create's jar, which the launcher downloads from Modrinth the first time you play. They aren't in this repository or in the release.
 
 ## At a glance
 
@@ -129,7 +129,7 @@ An earlier test covered the kinetics core, fluid machines, redstone parts and sm
 
 **🎨 Smaller gaps**
 
-- **Translations:** English only. Create's own translations could be imported from your jar like its art.
+- **Translations:** Create's own translations come from your jar with its art, so block and item names follow the game's language. The port's own screens and messages are English only.
 - **Looks:** no connected textures on casings and windows, no waterlogging, copper shingles and tiles don't weather, and sliding doors swing like vanilla doors.
 - **Recipes:** vanilla recipes are copied into the mod, so a data pack's changes to them aren't seen yet. Block hardness for drills is a fixed table, so it doesn't cover other mods' blocks.
 - **Networks:** a rotation network stops at unloaded chunks, and speed changes jump instead of easing.

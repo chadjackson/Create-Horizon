@@ -7,6 +7,7 @@ mod render;
 mod scene;
 mod scenes;
 mod screen;
+mod structure;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

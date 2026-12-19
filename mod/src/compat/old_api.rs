@@ -1694,6 +1694,10 @@ pub trait Host {
     fn new_host(&self) -> &dyn mod_api::Host {
         panic!("compat: no new-API host behind this Host (a test double)")
     }
+    /// The new API's client host (compat only), on a client hook; None on the server and in test doubles.
+    fn new_client(&self) -> Option<&dyn ClientHost> {
+        None
+    }
     /// The new API's server host (compat only); server-side code paths only.
     fn new_server(&mut self) -> &mut dyn ServerHost {
         panic!("compat: no new-API server host behind this Host")
