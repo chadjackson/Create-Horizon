@@ -16,7 +16,7 @@ game yet, so "Needs testing in game" below is the list to play through first.
 | `mod/src/*.rs`, `machines/`, `ponder/` | the glue (was `native/api/src`): only its imports changed |
 | `mod/src/compat/` | the old API's names, on the new one (below) |
 | `mod/src/parts.rs`, `parts_gen.rs` | one `BlockPart` per block, one `BlockEntityPart` per block entity |
-| `tools/stage_package.py` | assembles `target/package/` (mod/ + content with Create's art); never committed |
+| `tools/stage_package.py` | assembles `target/package/` (mod/ + content; Create's art comes from `[[jar]]` at run time); never committed |
 | `tools/native_build.ps1` | stages and builds into an instance on the developer version |
 | `tools/check_module.sh` | tests the kinetics crate and type-checks the package against the checkout's mod API |
 

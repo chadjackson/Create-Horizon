@@ -1,30 +1,40 @@
 # Create for Horizon, in Rust
 
 A from-scratch Rust rewrite of [Create](https://github.com/Creators-of-Create/Create) for
-[Horizon](https://github.com/horizon-rust/horizon), the Rust reimplementation of Minecraft: Java Edition 26.3.
+[Horizon](https://playhorizon.dev) ([source](https://gitlab.com/horizon-rust/horizon)), the Rust reimplementation of Minecraft: Java Edition 26.3.
 Horizon has no Java runtime, so Create's jar cannot run there; this ports its rules to Horizon's native mod API.
 
-It is written on Horizon's **trait API** (named hook points with versioned contracts), not on source mixins, so it
-is not pinned to one Horizon commit.
+It is written on Horizon's **trait API** (named hook points with versioned contracts). One native mixin is left (it
+collides the local player with moving contraptions, which the API can't do yet), so each release is built for one exact
+Horizon build: `nightly-2026-12-06-11cd443` at the moment. The mod's id is `create_rs`; its blocks and items keep
+Create's `create:` ids.
 
-## Try it (test builds)
+## Try it (betas)
 
-Test builds are on the [Releases](https://github.com/leanwrldd/Create-Horizon/releases) page. You need the
-[Horizon Launcher](https://playhorizon.dev), signed in with an account that owns Minecraft: Java Edition. Download
-the installer from the release and run it. On Windows, `install.ps1`:
+Betas are on the [Releases](https://github.com/leanwrldd/Create-Horizon/releases) page; the latest is `v0.1.0-beta4`
+(mod 0.1.7). You need the [Horizon Launcher](https://playhorizon.dev) **0.2.109-mirror.5 or newer**, opened once and
+signed in with an account that owns Minecraft: Java Edition. **Windows x64 and Linux x64 only for now:** Horizon's
+GitHub organisation is hidden, and only those launchers download from Horizon's own host.
+
+Download the installer from the release and run it. On Windows, `install.ps1`:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-On macOS or Linux, `install.sh`, in a terminal:
+On Linux, `install.sh`, in a terminal:
 
 ```sh
 sh install.sh
 ```
 
-It finds the launcher's program by itself (on the PATH, or inside the app in Applications on macOS); if it can't, pass
-it with `--launcher PATH`.
+It finds the launcher's program by itself (on the PATH); if it can't, pass it with `--launcher PATH`. It makes an
+instance (`create-test`) on the right Horizon nightly, installs the mod and has the launcher compile it. The mod is
+Rust source compiled on your computer, so the first build downloads Rust and takes about 20 to 30 minutes.
+
+**The first time you play, the launcher asks to download Create's jar** (`create-1.21.1-6.0.10.jar`, about 19 MB,
+from Modrinth): say yes. Create's models, textures and sounds come from that jar, checked by its hash; the mod doesn't
+carry them. From the command line, `play` takes `--allow-jar-downloads` for the same.
 
 Installing by hand on the exact Horizon nightly, and what the installer does, are on
 [Installing](docs/wiki/Installing.md).
