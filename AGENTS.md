@@ -27,8 +27,6 @@ Rules for everyone who changes this repository, people and coding agents alike. 
   need back-merges.
 - **Hotfix:** `fix/<topic>` from `main`, a pull request into `main`, then `main` is merged into `develop` (a pull
   request too).
-- **Who merges:** a maintainer other than the author, once CI passes. Agents never merge pull requests, approve them
-  or enable auto-merge.
 - **Before opening one,** do what used to be done after merging an agent's branch:
   1. Regenerate with `python tools/gen_modules.py`, `gen_forward.py`, `gen_parts.py` and `gen_migration.py`. Keep only
      real changes; line-ending noise is common.
