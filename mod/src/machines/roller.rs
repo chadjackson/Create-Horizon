@@ -15,7 +15,6 @@
 use create_kinetics::rules::roller as rules;
 use create_kinetics::rules::value_box::horizontal_angle;
 use create_kinetics::{Axis, Dir, Pos};
-use crate::compat::TextExt;
 use crate::compat::{
     BlockEntityDraw, BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockStateId,
     Compound, Hooks, Host, LevelHost, NativeServerPlayer, PlaceBlockEvent, StandaloneModelsEvent,
@@ -134,7 +133,7 @@ pub fn accepts(host: &dyn Host, item: &str) -> bool {
 
 /// `FilteringBehaviour.onShortInteract` when the filter is refused: "Cannot use this item here." and the deny sound.
 pub fn deny(host: &mut dyn Host, player: &NativeServerPlayer) {
-    let line = Text::translate_with_fallback("create.logistics.filter.invalid_item", "Cannot use this item here.", &[]);
+    let line = Text::translate_with_fallback("create.logistics.filter.invalid_item", "Cannot use this item here.", vec![]);
     host.action_bar(player.uuid, line);
     util::create_sound(host, "deny", player.position, 1.0, 1.0);
 }

@@ -92,10 +92,11 @@ pub fn entity_tick_post(host: &mut dyn ServerHost, event: &mut mod_api::EntityTi
     create().entity_tick_post(&mut Adapter::Server(host), &mut old);
 }
 
-pub fn living_breathe(event: &mut mod_api::LivingBreatheEvent<'_>) {
+pub fn living_breathe(host: &mut dyn ServerHost, event: &mut mod_api::LivingBreatheEvent) {
+    let Some(kind) = event.entity.entity().kind(&*host).map(|kind| kind.id(&*host)) else { return };
     let mut old = LivingBreatheEvent {
-        entity: event.entity,
-        kind: event.kind,
+        entity: event.entity.id(),
+        kind: &kind,
         can_breathe: event.can_breathe,
         consume: event.consume,
         refill: event.refill,

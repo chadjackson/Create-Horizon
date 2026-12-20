@@ -124,21 +124,39 @@ pub(crate) fn item_id(key: mod_api::ItemKey) -> Option<&'static str> {
     ITEM_IDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key).copied()
 }
 
+/// The look and sneaking of who places: a dispenser looks the way it faces and never sneaks.
+pub fn placer(source: &mod_api::PlacementSource) -> (f32, f32, bool) {
+    match *source {
+        mod_api::PlacementSource::Player { yaw, pitch, sneaking } => (yaw, pitch, sneaking),
+        mod_api::PlacementSource::Directional { direction } => match direction {
+            mod_api::Direction::Down => (0.0, 90.0, false),
+            mod_api::Direction::Up => (0.0, -90.0, false),
+            mod_api::Direction::South => (0.0, 0.0, false),
+            mod_api::Direction::West => (90.0, 0.0, false),
+            mod_api::Direction::North => (180.0, 0.0, false),
+            mod_api::Direction::East => (-90.0, 0.0, false),
+        },
+        // `PlacementSource` is non-exhaustive.
+        _ => (0.0, 0.0, false),
+    }
+}
+
 pub fn state_for_placement(
     id: &str,
     level: &dyn mod_api::LevelHost,
     event: &mut mod_api::StateForPlacementEvent<'_>,
 ) -> Option<Option<mod_api::BlockState>> {
     let c = event.context;
+    let (yaw, pitch, sneaking) = placer(&c.source);
     let context = PlacementContext {
         pos: c.pos,
         hit_pos: c.hit_pos,
         face: c.face,
         hit: Vec3 { x: c.hit[0], y: c.hit[1], z: c.hit[2] },
         inside: c.inside,
-        yaw: c.yaw,
-        pitch: c.pitch,
-        sneaking: c.sneaking,
+        yaw,
+        pitch,
+        sneaking,
         // The item in the hand: not always the block's own (the Empty Blaze Burner places `create:blaze_burner`, and
         // its rule tells the two apart). A hand Create didn't register, or none, falls back to the block's own id.
         item: c.item.and_then(item_id).unwrap_or(id).to_owned(),

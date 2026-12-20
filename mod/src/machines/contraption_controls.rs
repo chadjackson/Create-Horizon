@@ -74,16 +74,16 @@ fn filter_of(nbt: &Compound) -> Option<ItemStack> {
 /// The name Create shows for an item: a block's translated name.
 fn item_name(stack: &ItemStack) -> Text {
     let key = rules::block_item_key(&stack.item);
-    Text::translate_with_fallback(&key, &stack.item, &[])
+    Text::translate_with_fallback(&key, &*stack.item, vec![])
 }
 
 /// `sendStatus`.
 pub(super) fn status(filter: Option<&ItemStack>, enabled: bool) -> Text {
     let [(line_key, line), (state_key, state)] = rules::status_keys(filter.is_some(), enabled);
-    let state = Text::translate_with_fallback(state_key, state, &[]).with_color(rules::status_colour(enabled));
+    let state = Text::translate_with_fallback(state_key, state, vec![]).with_color(rules::status_colour(enabled));
     match filter {
-        None => Text::translate_with_fallback(line_key, line, &[state]),
-        Some(stack) => Text::translate_with_fallback(line_key, line, &[item_name(stack), state]),
+        None => Text::translate_with_fallback(line_key, line, vec![state]),
+        Some(stack) => Text::translate_with_fallback(line_key, line, vec![item_name(stack), state]),
     }
 }
 
@@ -218,7 +218,7 @@ impl Hooks for ContraptionControls {
             host.change_mod_block_entity(pos, &mut |entity| {
                 entity.nbt.insert(FILTER.into(), tag.clone());
             });
-            let line = Text::translate_with_fallback("create.contraptions.contoller.target", "Targeted Component", &[])
+            let line = Text::translate_with_fallback("create.contraptions.contoller.target", "Targeted Component", vec![])
                 .append(Text::literal(": "))
                 .append(item_name(&one));
             host.action_bar(player.uuid, line);
@@ -230,7 +230,7 @@ impl Hooks for ContraptionControls {
             });
             host.action_bar(
                 player.uuid,
-                Text::translate_with_fallback("create.contraptions.contoller.target", "Targeted Component", &[])
+                Text::translate_with_fallback("create.contraptions.contoller.target", "Targeted Component", vec![])
                     .append(Text::literal(": ")),
             );
             return Flow::Cancel;

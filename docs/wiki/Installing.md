@@ -26,16 +26,16 @@ takes about 20 to 30 minutes. It's a native mod, unsandboxed and not reviewed by
 this repository.
 
 Or by hand. The mod changes some of the game's own code, so it builds only on the exact Horizon it was made for
-(`nightly-2026-12-06-11cd443` for the current test builds): an instance on another version leaves it out ("works on another
+(`nightly-2026-12-20-c666da0` for the current test builds): an instance on another version leaves it out ("works on another
 version only"). Put an instance on that nightly first:
 
 ```sh
-horizon-launcher install nightly-2026-12-06-11cd443
-horizon-launcher prepare --version nightly-2026-12-06-11cd443
+horizon-launcher install nightly-2026-12-20-c666da0
+horizon-launcher prepare --version nightly-2026-12-20-c666da0
 horizon-launcher instance create create-test
-horizon-launcher instance version create-test nightly-2026-12-06-11cd443
+horizon-launcher instance version create-test nightly-2026-12-20-c666da0
 horizon-launcher mods add-github https://github.com/leanwrldd/Create-Horizon/releases/tag/<tag> --instance create-test --trust-native-code
-horizon-launcher native-build --instance create-test --version nightly-2026-12-06-11cd443 --trust-native-code
+horizon-launcher native-build --instance create-test --version nightly-2026-12-20-c666da0 --trust-native-code
 ```
 
 **The mod's id is `create_rs` since 0.1.6 (beta3).** It was `create` up to beta2. The id changed because Horizon's registry

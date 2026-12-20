@@ -886,8 +886,8 @@ impl mod_api::Hooks for Mod {
         compat::world::entity_tick_post(host, event)
     }
 
-    fn living_breathe(&self, _: &dyn mod_api::LoopContext, event: &mut mod_api::LivingBreatheEvent<'_>) {
-        compat::world::living_breathe(event)
+    fn living_breathe(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::LivingBreatheEvent) {
+        compat::world::living_breathe(host, event)
     }
 
     fn living_incoming_damage(

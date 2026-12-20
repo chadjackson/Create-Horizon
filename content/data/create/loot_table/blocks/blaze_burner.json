@@ -16,9 +16,9 @@
             "type": "minecraft:survives_explosion"
           },
           {
-            "type": "minecraft:block_state_property",
-            "block": "create:blaze_burner",
-            "properties": {
+            "type": "minecraft:match_block",
+            "blocks": "create:blaze_burner",
+            "state": {
               "blaze": "none"
             }
           }
@@ -42,9 +42,9 @@
           {
             "type": "minecraft:inverted",
             "term": {
-              "type": "minecraft:block_state_property",
-              "block": "create:blaze_burner",
-              "properties": {
+              "type": "minecraft:match_block",
+              "blocks": "create:blaze_burner",
+              "state": {
                 "blaze": "none"
               }
             }

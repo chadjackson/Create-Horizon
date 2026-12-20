@@ -47,7 +47,7 @@ class ReleaseCheck(unittest.TestCase):
         self.write_notes(self.tag)
         path = self.root / "install.sh"
         text = path.read_text(encoding="utf-8")
-        path.write_text(text.replace('HORIZON="nightly-2026-12-06-11cd443"', 'HORIZON="nightly-2026-11-22-f1bb66f"'),
+        path.write_text(text.replace('HORIZON="nightly-2026-12-20-c666da0"', 'HORIZON="nightly-2026-11-22-f1bb66f"'),
                         encoding="utf-8")
         found = release_check.problems(self.root, self.tag)
         self.assertEqual(len(found), 1)

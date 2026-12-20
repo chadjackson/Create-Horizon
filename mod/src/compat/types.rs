@@ -862,7 +862,6 @@ pub struct WrittenBook {
 pub trait TextExt {
     fn with_color(self, rgb: u32) -> Text;
     fn colored(text: impl Into<String>, rgb: u32) -> Text;
-    fn translate_with_fallback(key: &str, fallback: &str, args: &[Text]) -> Text;
 }
 impl TextExt for Text {
     fn with_color(self, _rgb: u32) -> Text {
@@ -872,11 +871,6 @@ impl TextExt for Text {
         // The new API doesn't export its `TextStyle`, so a colour can't be set from here (gap): plain text.
         let _ = rgb;
         Text::literal(text.into())
-    }
-    fn translate_with_fallback(key: &str, fallback: &str, args: &[Text]) -> Text {
-        let _ = (key, args);
-        // The new API has no translation fallback constructor: the English text stands in (gap).
-        Text::literal(fallback.to_owned())
     }
 }
 

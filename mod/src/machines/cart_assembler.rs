@@ -22,7 +22,6 @@ use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::controller_rail::{self as controller, Shape};
 use create_kinetics::rules::controller_rail::Rotation;
 use create_kinetics::{Axis, Dir, Pos};
-use crate::compat::TextExt;
 use crate::compat::{
     BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, Compound, Flow, Hooks, Host,
     ServerTickEvent, ServerTickPhase, Tag, Text, UseItemOnEvent,
@@ -148,7 +147,7 @@ pub(crate) fn cart_on_disassembler(host: &mut dyn Host, cart: u32) -> bool {
 fn place_on_rail(host: &mut dyn Host, pos: Pos, player: u128, facing: Dir, creative: bool) -> bool {
     let block = host.block(pos);
     let Some(kind) = RailType::of_block(&block) else {
-        host.action_bar(player, Text::translate_with_fallback("create.block.cart_assembler.invalid", "Place a Cart Assembler on a rail", &[]));
+        host.action_bar(player, Text::translate_with_fallback("create.block.cart_assembler.invalid", "Place a Cart Assembler on a rail", vec![]));
         return false;
     };
     let Some(shape) = host.block_property(pos, "shape") else { return false };

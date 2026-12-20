@@ -28,7 +28,6 @@ use create_kinetics::rules::clockwork::{self as rules, Clock, Hands};
 use create_kinetics::rules::contraption::{Transform, add};
 use create_kinetics::rules::drill as drill_rules;
 use create_kinetics::{Dir, Kind, Node, Pos, looking};
-use crate::compat::TextExt;
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow, Hooks,
@@ -472,9 +471,9 @@ impl Hooks for Clockwork {
             });
             host.block_entity_sync(pos);
             let (key, english) = next.label();
-            let line = Text::translate_with_fallback("create.contraptions.clockwork.clock_hands", "Clock Hand Arrangement", &[])
+            let line = Text::translate_with_fallback("create.contraptions.clockwork.clock_hands", "Clock Hand Arrangement", vec![])
                 .append(Text::literal(": "))
-                .append(Text::translate_with_fallback(key, english, &[]));
+                .append(Text::translate_with_fallback(key, english, vec![]));
             host.action_bar(player.uuid, line);
             return Flow::Cancel;
         }

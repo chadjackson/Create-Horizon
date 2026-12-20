@@ -237,7 +237,7 @@ pub(crate) fn state_for_placement(
     };
     let axis = rules::axis_for_placement(
         large,
-        context.sneaking,
+        crate::compat::events::placer(&context.source).2,
         clicked_face,
         || {
             // `AllBlocks.ROTATION_SPEED_CONTROLLER.has(stateBelow)`: its `HORIZONTAL_AXIS` is its `axis` here.

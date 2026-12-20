@@ -23,8 +23,8 @@ use create_kinetics::rules::trains::propagator::TrackWorld;
 use create_kinetics::rules::trains::targeting::{BezierTrackPointLocation, BlockEntityInfo, Placement, TargetingState};
 use create_kinetics::rules::trains::vec::Vec3;
 use create_kinetics::Pos;
-use crate::compat::{Compound, Hooks, Host, LevelTickPostEvent, Tag, Text, TextExt};
-use create_kinetics::rules::trains::edge_blocks::format_message;
+use crate::compat::{Compound, Hooks, Host, LevelTickPostEvent, Tag, Text};
+use create_kinetics::rules::trains::edge_blocks::message_text;
 
 use super::track::{self as world, HostTracks};
 use crate::util;
@@ -328,8 +328,28 @@ pub fn level_tick(host: &mut dyn Host, _: &mut LevelTickPostEvent<'_>) {
 
 /// A lang line in the action bar (`displayClientMessage(.., true)`).
 pub fn say(host: &mut dyn Host, uuid: u128, key: &str, args: &[String]) {
-    let text = format_message(key, args);
-    host.action_bar(uuid, Text::translate_with_fallback(key, &text, &[]));
+    host.action_bar(uuid, message(key, args));
+}
+
+/// The lang line with its arguments kept apart: the client fills them into the line of the player's language.
+fn message(key: &str, args: &[String]) -> Text {
+    Text::translate_with_fallback(key, message_text(key).unwrap_or(key), args.iter().map(|arg| Text::literal(arg.clone())).collect())
+}
+
+#[cfg(test)]
+mod message_tests {
+    use super::*;
+
+    #[test]
+    fn a_message_carries_its_arguments() {
+        let key = "create.train_assembly.bogeys_too_close";
+        let expected = Text::translate_with_fallback(
+            key,
+            "Bogeys %1$s and %2$s are too close to each other",
+            vec![Text::literal("2"), Text::literal("3")],
+        );
+        assert_eq!(message(key, &["2".to_owned(), "3".to_owned()]), expected);
+    }
 }
 
 /// A lang line in the chat.

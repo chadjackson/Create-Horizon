@@ -6,7 +6,7 @@
 #   Start-Process powershell -ArgumentList '-NoExit','-File','tools\native_build.ps1' -PassThru
 param(
     [string]$Instance = "create-new",
-    [string]$Version = "nightly-2026-12-06-11cd443",
+    [string]$Version = "nightly-2026-12-20-c666da0",
     [string]$Sdk = ""
 )
 

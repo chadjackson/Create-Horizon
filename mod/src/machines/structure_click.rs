@@ -59,7 +59,6 @@ use create_kinetics::rules::contraption_click::{
 };
 use create_kinetics::rules::nixie_tube::look_vector;
 
-use crate::compat::TextExt;
 use crate::compat::{Adapter, Compound, Hooks, Host, ItemStack, MenuInputClosedEvent, NetFromClientEvent, Tag, Text};
 use crate::machines::contraption::{self as engine, CONTRAPTION, Moving};
 use crate::solid::registry::{self, Entry, Side};
@@ -380,8 +379,8 @@ fn choose(dimension: &str, controller: Pos, who: u128, index: usize) {
 /// `currentLongName`, and the unreachable text in place of the long name).
 fn floor_line(short: &str, long: &str, unreachable: bool) -> Text {
     if unreachable {
-        let reason = Text::translate_with_fallback("create.contraption.controls.floor_unreachable", "Unreachable", &[]);
-        return Text::translate_with_fallback("create.contraption.controls.floor_line", "%s: %s", &[Text::literal(short.to_owned()), reason]);
+        let reason = Text::translate_with_fallback("create.contraption.controls.floor_unreachable", "Unreachable", vec![]);
+        return Text::translate_with_fallback("create.contraption.controls.floor_line", "%s: %s", vec![Text::literal(short.to_owned()), reason]);
     }
     Text::literal(if long.is_empty() { short.to_owned() } else { format!("{short}: {long}") })
 }

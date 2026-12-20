@@ -367,8 +367,8 @@ def loot_pools(name):
         "condition": {"type": "minecraft:all_of", "terms": [
             {"type": "minecraft:survives_explosion"},
             {"type": "minecraft:inverted", "term": {
-                "type": "minecraft:block_state_property", "block": "create:belt",
-                "properties": {"part": "middle"}}},
+                "type": "minecraft:match_block", "blocks": "create:belt",
+                "state": {"part": "middle"}}},
         ]},
     }]
 
