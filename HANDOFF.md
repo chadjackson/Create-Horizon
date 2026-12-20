@@ -13,6 +13,25 @@ port. Every value, recipe and rule is ported from Create's own source, never fro
 
 ## Where it stands
 
+**Released and in the registry (2026-12-20).** `v0.1.0-beta4` (mod 0.1.7, tag on `main`'s merge commit `7bb3073`) is
+the latest GitHub release: `create_rs.hmod` (4.3 MB, SHA-256 `12640c12…c076`), `install.ps1` and `install.sh`.
+The same file is `create_rs` 0.1.7 in Horizon's mod registry (horizon-rust/horizon-mods#1934, merged 2026-12-20 after
+the licence block on 0.1.6 was resolved). The registry index the launcher reads
+(`https://horizon-rust.github.io/horizon-mods/index.json`) lists it; a launcher older than 0.2.109-mirror.5 keeps a
+stale cached index (`%APPDATA%\horizon\mod-browser\`) and won't show it. A registry update is a PR to
+horizon-mods changing `mods/create_rs.toml` (new `[[versions]]` entry: version, file, SHA-256, changelog), with the
+GitHub release link and build proof in its description; reviewers check `MOD-POLICY.md` (licence item 3 is the one
+that blocked 0.1.6).
+
+**The package carries none of Create's All Rights Reserved files** (since #15 and #16). Textures, models, sounds,
+language text and Ponder's `.nbt` structures come from the player's Create jar through `[[jar]]`; the mod reads
+Create's words by key (`ClientHost::translate`, `goggles::lang`) and Ponder structures by path at run time
+(`mod/src/ponder/structure.rs`, `rules/ponder_structure.rs`). `build_content.prune_jar_copies` drops every staged file
+whose JSON equals the jar's and every language entry whose text is the jar's. Left under `assets/create/`: generated
+item definitions, 106 block states refitted for Horizon, the Water Wheels' wood models (Create's model as `parent`),
+Ponder storyboards with language keys, 27 language entries of the port's own, Ponder's two MIT interface sheets. Don't
+add a copy of a Create asset back: the registry will refuse the version.
+
 **Mod id `create_rs` since 0.1.6 (2026-12-08).** Horizon's registry keeps `create` for Delete228's archived port. The
 manifest owns `namespaces = ["create"]`, so content stays `create:`. Block entity types register qualified ids,
 `create:<name>`: a bare name would get `create_rs:`. `Hooks::mod_mismatch` resolves the old id. Played: the
@@ -418,6 +437,16 @@ Type-checked and unit-tested only; re-check in game:
 
 ## Next steps
 
+0. Known since beta4:
+   - `mod/NOTICE.md` still calls the refitted block states and Ponder's scene blocks All Rights Reserved. The scenes no
+     longer embed blocks, and the registry reviewer reads Create's `src/generated/` block states as MIT: fix the
+     wording in the next release.
+   - In Ponder scenes, shafts, cogwheels, gearboxes, belts and the Hose Pulley don't draw (they do in the world;
+     already so in 0.1.7's earlier builds).
+   - A small Water Wheel never sends its `Material` to clients, so it always draws spruce (the Large one does).
+   - The `create-new` test instance had a leftover resource pack, `resourcepacks/create_rs-assets`, from the old
+     first-start-download experiment, turned on in `options.txt`; it shadows the package and the jar. Keep it off.
+     The local branch `feat/first-start-download` is superseded by `[[jar]]`.
 1. A native build of `main`, then a broad smoke test: launch, `latest.log` free of panics, frame time.
 2. Play-test the overnight work: the Clipboard, the Toolbox menu, fluids (pump, basin, tank), the fan and mixer with
    vanilla recipes, a Stock Ticker order end to end, seat riders, the Roller, redstone on gearshifts and funnels.
