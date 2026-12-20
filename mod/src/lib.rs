@@ -22,6 +22,7 @@ mod parts_gen;
 mod ponder;
 mod press;
 pub(crate) mod recipes;
+mod sand_paper_hand;
 pub(crate) mod signals;
 pub mod solid;
 pub(crate) mod util;
@@ -959,12 +960,31 @@ impl mod_api::Hooks for Mod {
         compat::client::render_level_stage(host, event)
     }
 
+    fn living_entity_use_item_start(
+        &self,
+        host: mod_api::HostSide<'_>,
+        event: &mut mod_api::LivingEntityUseItemStartEvent<'_>,
+    ) -> mod_api::Flow {
+        sand_paper_hand::use_start(&host, event);
+        mod_api::Flow::Continue
+    }
+
     fn living_entity_use_item_tick(
         &self,
         host: mod_api::HostSide<'_>,
         event: &mut mod_api::LivingEntityUseItemTickEvent<'_>,
     ) -> mod_api::Flow {
+        sand_paper_hand::use_tick(&host, event);
         compat::items::living_entity_use_item_tick(host, event)
+    }
+
+    fn living_entity_use_item_stop(
+        &self,
+        host: mod_api::HostSide<'_>,
+        event: &mut mod_api::LivingEntityUseItemStopEvent<'_>,
+    ) -> mod_api::Flow {
+        sand_paper_hand::use_over(&host, event.entity);
+        mod_api::Flow::Continue
     }
 
     fn living_entity_use_item_finish(
@@ -972,7 +992,12 @@ impl mod_api::Hooks for Mod {
         host: mod_api::HostSide<'_>,
         event: &mut mod_api::LivingEntityUseItemFinishEvent<'_>,
     ) {
+        sand_paper_hand::use_over(&host, event.entity);
         compat::items::living_entity_use_item_finish(host, event)
+    }
+
+    fn render_hand(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderHandEvent<'_, '_>) -> mod_api::Flow {
+        sand_paper_hand::render_hand(host, event)
     }
 }
 

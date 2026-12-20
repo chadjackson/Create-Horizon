@@ -120,7 +120,7 @@ pub fn note_item(key: mod_api::ItemKey, id: &'static str) {
     ITEM_IDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, id);
 }
 
-fn item_id(key: mod_api::ItemKey) -> Option<&'static str> {
+pub(crate) fn item_id(key: mod_api::ItemKey) -> Option<&'static str> {
     ITEM_IDS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key).copied()
 }
 

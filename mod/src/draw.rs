@@ -1,6 +1,7 @@
 //! Draw Create's baked models with the kinetic speed supplied by the block entity.
 
 use create_kinetics::belt::SpriteShift;
+use create_kinetics::rules::hand_crank::Handle;
 use create_kinetics::{Axis, Dir, Kind, Pos, face_sign};
 use crate::compat::{BlockEntityDraw, Host, NativeModelRenderOptions, NativeModelUvShift};
 
@@ -85,6 +86,36 @@ pub(crate) fn spin(
     draw.spin(axis, CENTRE, turn, phase);
 }
 
+/// Each Hand Crank's handle as this client last drew it, by position (`HandCrankBlockEntity`'s
+/// `chasingAngularVelocity` and `independentAngle`, which only a client keeps).
+static CRANK_HANDLES: std::sync::Mutex<Option<std::collections::HashMap<Pos, Handle>>> =
+    std::sync::Mutex::new(None);
+/// More handles than this are forgotten at once (cranks left behind in other places).
+const CRANK_HANDLES_KEPT: usize = 512;
+
+/// Sets up the turn of a Hand Crank's handle at `pos` whose block turns at `rpm`, and says whether it
+/// turns steadily (its geometry can be kept) or is still winding up or down (drawn again each frame).
+fn crank_handle(draw: &mut BlockEntityDraw, axis: [f32; 3], pos: Pos, rpm: f32) -> bool {
+    let now = draw.ctx().animation_time();
+    let mut guard = CRANK_HANDLES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let handles = guard.get_or_insert_with(std::collections::HashMap::new);
+    if handles.len() > CRANK_HANDLES_KEPT && !handles.contains_key(&pos) {
+        handles.clear();
+    }
+    let handle = handles
+        .entry(pos)
+        .and_modify(|handle| *handle = handle.retarget(now, rpm))
+        .or_insert_with(|| Handle::steady_at(rpm, now));
+    if handle.is_settled(now) {
+        let (degrees, phase) = handle.steady();
+        draw.spin(axis, CENTRE, degrees, phase);
+        true
+    } else {
+        draw.spin(axis, CENTRE, 0.0, handle.angle_at(now));
+        false
+    }
+}
+
 /// Create staggers adjacent gears so their teeth interleave.
 fn tooth_phase(pos: Pos, axis: Axis, large: bool) -> f32 {
     let in_plane: i32 = (0..3).filter(|i| *i != axis.index()).map(|i| pos[i]).sum();
@@ -147,12 +178,24 @@ pub fn block(
             shaft_half(host, draw, facing, turn, angle, pos);
         }
         Kind::Crank(facing) => {
+            // The shaft turns at the block's speed (`KineticBlockEntityRenderer`).
             spin(draw, facing.axis().unit(), turn, 0.0, angle);
             host.draw_block(draw, "create:hand_crank", &[("facing", facing.name())]);
+            // The handle chases that speed (`HandCrankRenderer`, `getIndependentAngle`): a Ponder scene
+            // supplies the angle, the world winds it up and down (`crank_handle`).
+            let steady = match angle {
+                Some(_) => true,
+                None => crank_handle(draw, facing.axis().unit(), pos, rpm),
+            };
             draw.push();
             face_south(draw, facing.opposite());
             host.draw_model(draw, CRANK_HANDLE, 0xFF_FFFF);
             draw.pop();
+            draw.still();
+            if steady {
+                draw.keep();
+            }
+            return;
         }
         Kind::WaterWheel(axis) => {
             spin(draw, axis.unit(), turn, 0.0, angle);
