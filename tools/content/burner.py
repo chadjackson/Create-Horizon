@@ -66,8 +66,8 @@ FILES = {
 
 # `BlazeBurnerBlock.buildLootTable`: the empty burner while no blaze is in it, else the burner.
 _SURVIVES = {"type": "minecraft:survives_explosion"}
-_NO_BLAZE = {"type": "minecraft:block_state_property", "block": "create:blaze_burner",
-             "properties": {"blaze": "none"}}
+_NO_BLAZE = {"type": "minecraft:match_block", "blocks": "create:blaze_burner",
+             "state": {"blaze": "none"}}
 LOOT = {
     "blaze_burner": [
         {"rolls": 1, "entries": [{"type": "minecraft:item", "name": "create:empty_blaze_burner"}],

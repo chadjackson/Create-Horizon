@@ -71,8 +71,8 @@ LOOT = {
     "cart_assembler": [_pool("create:cart_assembler")] + [
         _pool(RAIL_ITEMS[kind], {"type": "minecraft:all_of", "terms": [
             {"type": "minecraft:survives_explosion"},
-            {"type": "minecraft:block_state_property", "block": "create:cart_assembler",
-             "properties": {"rail_type": kind}}]})
+            {"type": "minecraft:match_block", "blocks": "create:cart_assembler",
+             "state": {"rail_type": kind}}]})
         for kind in RAIL_TYPES],
 }
 
