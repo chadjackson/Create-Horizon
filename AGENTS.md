@@ -52,11 +52,21 @@ Rules for everyone who changes this repository, people and coding agents alike. 
 1. On a `chore/release-<version>` branch from `develop`, make the release changes:
    - bump `version` in `mod/horizon-mod.toml`;
    - point the installers' default tag (`install.ps1`, `install.sh`) at the new tag;
-   - update the release notes.
+   - write the release notes in `docs/releases/v<version>.md`: they become the GitHub release's text.
+   `python tools/release_check.py v<version>` says whether all three are done.
 2. Merge it into `develop` through a pull request.
 3. Open the release pull request `develop` → `main`, titled `Release v<version>`.
-4. After the merge, tag the merge commit on `main` as `v<version>` and publish the GitHub release from that commit.
-   Pre-releases use `v<version>-beta<n>`.
+4. After the merge, tag the merge commit on `main` as `v<version>` and push the tag. Pre-releases use
+   `v<version>-beta<n>`. Nobody builds or uploads a release by hand: the tag starts `.github/workflows/release.yml`,
+   which
+   - refuses a tag that isn't on `main` or that `tools/release_check.py` finds out of step;
+   - runs every CI check on the tagged commit;
+   - refuses a package holding any file of Create's art (`tools/check_provenance.py`);
+   - publishes the release from the tag: `create_rs.hmod`, both installers, `SHA256SUMS` and the notes. A tag
+     with a `-` part is a pre-release.
+
+   If it fails, nothing is published: fix it through a pull request, delete the tag and push it again on the new
+   merge commit.
 
 ## The Horizon pin
 

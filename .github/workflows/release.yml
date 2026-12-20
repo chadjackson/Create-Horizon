@@ -1,0 +1,79 @@
+# Publishes a release when a tag `v<version>` is pushed (AGENTS.md, "Releases"):
+# 1. the tag is on `main`, and the tree agrees with it: both installers default to it and to the pinned Horizon
+#    nightly, and docs/releases/<tag>.md has its notes (tools/release_check.py);
+# 2. every check of ci.yml runs on the tagged commit, and the package it builds must hold no file of Create's art
+#    (tools/check_provenance.py);
+# 3. the GitHub release is made from the tag with that package, both installers and their SHA-256 sums. A tag with
+#    a pre-release part (`v0.1.0-beta4`) makes a pre-release.
+# Nothing is published if any step fails. A failed release is retried by deleting the tag and pushing it again.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: tag on main, installers and notes agree
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The tag is on main
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || {
+            echo "::error::$GITHUB_REF_NAME is not on main: tag the release's merge commit on main (AGENTS.md, Releases)."
+            exit 1
+          }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python tools/release_check.py "$GITHUB_REF_NAME"
+
+  checks:
+    name: ci
+    needs: tag
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+
+  publish:
+    name: publish the release
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: create_rs.hmod
+          path: dist
+      - name: Installers and checksums
+        run: |
+          cp install.ps1 install.sh dist/
+          (cd dist && sha256sum create_rs.hmod install.ps1 install.sh > SHA256SUMS)
+          cat dist/SHA256SUMS
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          pre=""
+          case "$TAG" in *-*) pre="--prerelease";; esac
+          gh release create "$TAG" --verify-tag $pre \
+            --title "Create for Horizon $TAG" \
+            --notes-file "docs/releases/$TAG.md" \
+            dist/create_rs.hmod dist/install.ps1 dist/install.sh dist/SHA256SUMS

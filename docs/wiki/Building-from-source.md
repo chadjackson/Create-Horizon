@@ -19,8 +19,11 @@ tools/
   stage_package.py    assembles mod/ and content/ under target/package/, with the files derived from a Create JAR
   check_module.sh     runs the rules' and the glue's tests against a Horizon checkout
   check_ids.py        checks every create: id in mod/src against Create 6.0.10's inventory
+  check_provenance.py refuses a package holding any file of Create's art
+  release_check.py    checks a release tag against the installers, the pin and docs/releases/
   gen_content.py      writes Horizon declarations and item definitions
   ponder_storyboards.py  regenerates the Ponder instructions from Create 6.0.10 source
+docs/releases/        each release's notes, published by the release workflow
 install.ps1           installs a test build for testers
 ```
 
@@ -50,6 +53,9 @@ launcher layer it from the same JAR, kept in `<Horizon home>/jars/<sha512>.jar` 
   minutes.
 - **Make a release file:** after staging, run `cargo-horizon-mod horizon-mod build` in `target/package/`. It writes
   `target/package/target/horizon-mod/create_rs.hmod` (source, data and the derived files; no Create art); `cargo-horizon-mod horizon-mod check <file>`
-  prints its SHA-256.
+  prints its SHA-256. Published releases aren't made this way: a `v<version>` tag on `main` builds and publishes one
+  (`.github/workflows/release.yml`, see `AGENTS.md`, "Releases").
+- **Provenance:** `python tools/check_provenance.py <create_rs.hmod or target/package> <create jar>` lists every file
+  under `assets/` that is byte-identical to one in Create's jar. A release refuses any.
 
 Use a disposable instance: a world opened without the mod loses its blocks.
