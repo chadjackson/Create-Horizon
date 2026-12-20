@@ -17,7 +17,7 @@ $ErrorActionPreference = "Stop"
 $Repo = "https://github.com/leanwrldd/Create-Horizon"
 # The Horizon this build is made for. The mod pins the exact game build (horizon-mod.toml [native]); this nightly
 # provides the game files the build reuses.
-$Horizon = "nightly-2026-12-06-11cd443"
+$Horizon = "nightly-2026-12-20-c666da0"
 # Horizon left GitHub (2026-12): the mod SDK for that build comes from Horizon's own download host. Launchers up to
 # 0.2.108 still look on GitHub for it unless told otherwise.
 if (-not $env:HORIZON_SDK_BASE) { $env:HORIZON_SDK_BASE = "https://dl.playhorizon.dev" }

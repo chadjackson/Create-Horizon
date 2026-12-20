@@ -43,6 +43,7 @@ fn container_of(block: &str) -> Option<mod_api::ModContainer> {
         inputs: old.inputs,
         outputs: old.outputs,
         menu: old.menu,
+        facing: None,
     })
 }
 
@@ -71,8 +72,9 @@ pub fn register_entity(r: &mut dyn Registrar, block: &'static str, kind: &BlockE
     if let Some(container) = container_of(block) {
         let handler = container.clone();
         r.block_container(&key, container);
-        r.block_entity_capability_before_game(&ITEMS, kind, move |_, at| {
-            Some(Box::new(CreateItems { block, container: handler.clone(), at }))
+        r.block_entity_capability_before_game(&ITEMS, kind, move |_, _, _, offer| {
+            let container = handler.clone();
+            offer.offer(move |_, at| Box::new(CreateItems { block, container, at }));
         });
     }
     if let Some(tanks) = tanks_of(block) {
@@ -84,7 +86,9 @@ pub fn register_entity(r: &mut dyn Registrar, block: &'static str, kind: &BlockE
 pub fn register_block(r: &mut dyn Registrar, block: &'static str) {
     if serves_fluids_from_code(block) {
         let key = r.block_key(block);
-        r.block_capability(&FLUIDS, &key, move |_, at, _, _| Some(Box::new(CustomFluids { at })));
+        r.block_capability(&FLUIDS, &key, move |_, _, _, _, _, offer| {
+            offer.offer(|_, at| Box::new(CustomFluids { at }));
+        });
     }
 }
 

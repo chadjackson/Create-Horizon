@@ -29,7 +29,6 @@ use create_kinetics::rules::trains::track_block::{self as rules, COMPONENT, MATE
 use create_kinetics::rules::trains::track_shape::TrackShape;
 use create_kinetics::rules::trains::vec::Vec3;
 use create_kinetics::Pos;
-use crate::compat::TextExt;
 use create_kinetics::rules::trains::track_paver::{self as paver, Straight};
 use create_kinetics::Axis;
 use crate::compat::{
@@ -114,7 +113,7 @@ fn selection(uuid: u128, stack: &ItemStack) -> Option<ConnectingFrom> {
 // --- messages -------------------------------------------------------------------------------------------------------
 
 fn say(host: &mut dyn Host, uuid: u128, key: &str) {
-    let line = Text::translate_with_fallback(&rules::message_key(key), rules::message_text(key), &[]);
+    let line = Text::translate_with_fallback(&rules::message_key(key), rules::message_text(key), vec![]);
     host.action_bar(uuid, line);
 }
 

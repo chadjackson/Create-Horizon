@@ -118,5 +118,5 @@ collide with.
 - `draw_scene_with_quads` (new on `main`): Ponder scenes can draw sprites.
 - `entity_tick_each` (new on `main`).
 
-The port is pinned to `nightly-2026-12-06-11cd443` (moved from `nightly-2026-11-22-f1bb66f` on 2026-12-09), the newest
+The port is pinned to `nightly-2026-12-20-c666da0` (moved from `nightly-2026-12-06-11cd443` on 2026-12-20), the newest
 build with a published SDK at the time. Features that are only on `main` wait for a later build with an SDK.

@@ -6,7 +6,7 @@ Horizon has no Java runtime, so Create's jar cannot run there; this ports its ru
 
 It is written on Horizon's **trait API** (named hook points with versioned contracts). One native mixin is left (it
 collides the local player with moving contraptions, which the API can't do yet), so each release is built for one exact
-Horizon build: `nightly-2026-12-06-11cd443` at the moment. The mod's id is `create_rs`; its blocks and items keep
+Horizon build: `nightly-2026-12-20-c666da0` at the moment. The mod's id is `create_rs`; its blocks and items keep
 Create's `create:` ids.
 
 ## Try it (betas)

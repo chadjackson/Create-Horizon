@@ -59,8 +59,8 @@ trains, minecart contraptions (blocked on Horizon) and a few list fields.
   mod API. Older glue goes through the compatibility layer in `mod/src/compat`; new code is written on the new API
   directly.
 
-**The mod API migration is done.** The mod builds on `nightly-2026-12-06-11cd443` (Horizon `11cd443`, moved from
-`f1bb66f` on 2026-12-09; before that from `0b14f8a` on 2026-11-24) and its published SDK (`sdk-11cd443…` on
+**The mod API migration is done.** The mod builds on `nightly-2026-12-20-c666da0` (Horizon `c666da0`, moved from
+`11cd443` on 2026-12-20; before that from `f1bb66f` on 2026-12-09) and its published SDK (`sdk-c666da0…` on
 `dl.playhorizon.dev`, so `HORIZON_SDK_BASE=https://dl.playhorizon.dev`). The pin is exact: it moves in a pull request
 of its own (`AGENTS.md`, "The Horizon pin"), and `horizon-latest` is checked out at the same commit.
 
@@ -363,7 +363,7 @@ Branch `worktree-agent-a3e3d5a62f060ad5d` (type-checked and unit-tested only, **
     `tools/dev_horizon_build.ps1`) are a fallback through `-Version` and `-Sdk`.
   - `-Instance <name>` picks the instance; the default, `create-new`, is the main machine's.
 - **Check:** `bash tools/check_module.sh all` runs the rules tests (the oracle's parity tests included) and the whole
-  mod's glue tests against a Horizon checkout at the pin (`11cd443`): see "Where things are" for how it's found. It
+  mod's glue tests against a Horizon checkout at the pin (`c666da0`): see "Where things are" for how it's found. It
   takes about 20 seconds when warm; the first run compiles the mod API (several minutes).
 - **Lock file:** `mod/Cargo.lock` is committed. Remake it with the launcher's `native-lock`, then
   `python tools/pin_lock.py`.
@@ -384,7 +384,7 @@ column; elsewhere, put a checkout beside the repository or set the variable.
 | What | How the tools find it | On the main machine |
 |---|---|---|
 | This project | — (`origin`: `github.com/leanwrldd/Create-Horizon`; branches in `AGENTS.md`) | `C:\Projects\Create-Horizon` |
-| Horizon source at the pin (`11cd443`, read-only) | a `horizon-latest` folder in any folder above the repository, else `$HORIZON_LATEST`, else `~/Claude/Projects/horizon-latest`; or the script's argument. Any checkout or worktree at the pin will do. | `C:\Users\latif\Claude\Projects\horizon-latest` |
+| Horizon source at the pin (`c666da0`, read-only) | a `horizon-latest` folder in any folder above the repository, else `$HORIZON_LATEST`, else `~/Claude/Projects/horizon-latest`; or the script's argument. Any checkout or worktree at the pin will do. | `C:\Users\latif\Claude\Projects\horizon-latest` |
 | `cargo-horizon-mod` (for `check_content.py`) | `horizon-latest/target/debug`, else PATH (`cargo install --locked --path crates/cargo-horizon-mod` in the pin's checkout, as CI does) | the checkout's debug build |
 | Create's jar (models, textures, lang; never committed) | `stage_package.py`'s argument, else `$CREATE_JAR`, else the launcher's `horizon-mods\create-resources\create-1.21.1-6.0.10.jar`. Modrinth, sha512 in `mod/horizon-mod.toml` `[[jar]]` and in CI's `CREATE_JAR_SHA512`. | `%APPDATA%\horizon\horizon-mods\create-resources\` |
 | Create's Java source (sparse, `mc1.21.1/dev`) | the generators' argument | `C:\Users\latif\Claude\Projects\create-java-src` |

@@ -436,7 +436,7 @@ fn approximate_size(tag: &Tag) -> usize {
 }
 
 fn say(host: &mut dyn Host, player: u128, key: &str, fallback: &str) {
-    host.action_bar(player, Text::translate_with_fallback(key, fallback, &[]).with_color(0xFF5555));
+    host.action_bar(player, Text::translate_with_fallback(key, fallback, vec![]).with_color(0xFF5555));
 }
 
 /// `MinecartContraptionItem.wrenchCanBeUsedToPickUpMinecartContraptions`.

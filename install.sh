@@ -19,7 +19,7 @@ LAUNCHER="${HORIZON_LAUNCHER:-}"
 REPO="https://github.com/leanwrldd/Create-Horizon"
 # The Horizon this build is made for. The mod pins the exact game build (horizon-mod.toml [native]); this nightly
 # provides the game files the build reuses.
-HORIZON="nightly-2026-12-06-11cd443"
+HORIZON="nightly-2026-12-20-c666da0"
 # Horizon left GitHub (2026-12): the mod SDK for that build comes from Horizon's own download host. Launchers up to
 # 0.2.108 still look on GitHub for it unless told otherwise.
 export HORIZON_SDK_BASE="${HORIZON_SDK_BASE:-https://dl.playhorizon.dev}"

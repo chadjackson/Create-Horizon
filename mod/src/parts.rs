@@ -34,7 +34,7 @@ impl BlockPart for CreateBlock {
     fn update_shape(&self, level: &mut dyn LevelTicksHost, event: &mut UpdateShapeEvent) -> Option<BlockState> {
         events::update_shape(level, event)
     }
-    fn neighbor_changed(&self, level: &mut dyn LevelTicksHost, event: &mut NeighborChangedEvent) {
+    fn neighbor_changed(&self, level: &mut dyn LevelWriteHost, event: &mut NeighborChangedEvent) {
         // `neighborChanged`: tells the block entity at `pos`, if it reads redstone, to read again (signals.rs).
         // (A mod's own level isn't named by the event: its blocks fall back on the heartbeat read.)
         let dimension = match event.dimension {
@@ -151,7 +151,7 @@ impl ItemPart for CreateItem {
     fn use_duration(&self, host: &dyn Host, event: &mut mod_api::UseDurationEvent<'_>) {
         items::use_duration(host, event)
     }
-    fn use_animation(&self, host: &dyn ClientHost, event: &mut mod_api::UseAnimationEvent<'_>) {
+    fn use_animation(&self, host: &dyn Host, event: &mut mod_api::UseAnimationEvent<'_>) {
         items::use_animation(host, event)
     }
     fn release_using(&self, host: HostSide, event: &mut mod_api::ReleaseUsingEvent<'_>) {

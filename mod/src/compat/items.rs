@@ -188,11 +188,11 @@ pub fn use_duration(host: &dyn mod_api::Host, event: &mut mod_api::UseDurationEv
     event.duration = old.duration;
 }
 
-pub fn use_animation(host: &dyn ClientHost, event: &mut mod_api::UseAnimationEvent<'_>) {
+pub fn use_animation(host: &dyn mod_api::Host, event: &mut mod_api::UseAnimationEvent<'_>) {
     let Some(stack) = stack_old(host, event.stack) else { return };
     let mut animation = animation_old(*event.animation);
     let mut old = UseAnimationEvent { stack: &stack, animation: &mut animation };
-    create().use_animation(&Adapter::Client(host), &mut old);
+    create().use_animation(&Adapter::Base(host), &mut old);
     *event.animation = animation_new(animation);
 }
 
