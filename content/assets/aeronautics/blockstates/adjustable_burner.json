@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "powered=false,variant=fire": {
+      "model": "aeronautics:block/adjustable_burner"
+    },
+    "powered=false,variant=soulful": {
+      "model": "aeronautics:block/adjustable_burner"
+    },
+    "powered=true,variant=fire": {
+      "model": "aeronautics:block/adjustable_burner"
+    },
+    "powered=true,variant=soulful": {
+      "model": "aeronautics:block/adjustable_burner"
+    }
+  }
+}

@@ -6,6 +6,8 @@
 pub mod actor;
 pub mod actor_facts;
 pub mod actor_misc;
+pub mod airship;
+pub mod airship_plot;
 pub mod analog_lever;
 pub mod arm;
 pub mod arm_items;

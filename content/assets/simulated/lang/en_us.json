@@ -1,0 +1,11 @@
+{
+  "block.simulated.physics_assembler": "Physics Assembler",
+  "block.simulated.ship_anchor": "Simulated Contraption",
+  "itemGroup.simulated.base": "Create Simulated",
+  "simulated.gui.assembly.exception.couldNotAlign": "Could not align Simulated Contraption to disassemble!",
+  "simulated.gui.assembly.exception.nothing_glued": "Glue the blocks to assemble with Super Glue first",
+  "simulated.gui.assembly.exception.outOfWorld": "Cannot disassemble out of the world!",
+  "simulated.gui.assembly.exception.tooFarFromGround": "Too far from the ground to disassemble!",
+  "simulated.gui.assembly.exception.tooFast": "Moving too fast to disassemble!",
+  "simulated.gui.assembly.exception.too_large": "Too many blocks to assemble"
+}

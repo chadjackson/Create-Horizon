@@ -244,6 +244,11 @@ def stage(create_jar: Path, dest: Path, owner=None):
             shutil.rmtree(dest / "data", ignore_errors=True)
             shutil.copytree(generated / "assets", dest / "assets")
             shutil.copytree(generated / "data", dest / "data")
+            # The airship stage's namespaces (tools/content_airship.py), committed as they are.
+            for kind in ("assets", "data"):
+                for namespace in ("simulated", "aeronautics"):
+                    if (ROOT / kind / namespace).is_dir():
+                        shutil.copytree(ROOT / kind / namespace, dest / kind / namespace, dirs_exist_ok=True)
             import_ponder(jar, dest)
             import_gui(jar, dest)
             import_assets(jar, dest, collected)

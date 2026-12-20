@@ -8,7 +8,7 @@ side = "both"
 capabilities = ["registries"]
 # Create's own namespace: blocks, items and block entities stay `create:...`, so worlds keep them. The id is
 # `create_rs` because the registry keeps `create` for an earlier, archived port (Delete228's).
-namespaces = ["create"]
+namespaces = ["create", "simulated", "aeronautics"]
 
 # Create's own art (models, textures, sounds, block states, language text) is All Rights Reserved, so the package
 # doesn't carry it: the launcher layers it from the player's own copy of Create's jar, fetched from Modrinth by this

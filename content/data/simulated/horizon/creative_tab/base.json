@@ -1,0 +1,7 @@
+{
+  "title": "itemGroup.simulated.base",
+  "icon": "simulated:physics_assembler",
+  "items": [
+    "simulated:physics_assembler"
+  ]
+}

@@ -78,6 +78,8 @@ pub fn observe(host: &mut dyn ClientHost, event: &BlockEntityClientTickEvent<'_>
                 Sample::Slide { .. } => None,
                 // `expandBoundsAroundAxis(Axis.Y)` of an assembled carriage.
                 Sample::Oriented { .. } => Some(create_kinetics::Axis::Y),
+        // A free structure's box is its turned corners' (`StructurePose::bounding_box`).
+        Sample::Free { .. } => None,
             };
             Arc::new(build_solid(&moving, turn_axis, &|state: &State| match shapes.get(&shapes::text(state)) {
                 Some(boxes) => boxes.clone(),

@@ -1,0 +1,436 @@
+//! Simulated contraptions (Create Simulated and Create Aeronautics 1.3.3): the rules of a physics-driven ship, with no
+//! game types, so they are tested in milliseconds. The glue is `machines/airship.rs`; the physics step itself is
+//! Rapier through `sable-core` (vendored, `mod/src/vendor/`).
+//!
+//! Where each number comes from, as `PORT` rows say it:
+//! - `measured`: by the Cogtopia port's Java lab (github.com/a11q1/cogtopia-horizon, `reports/workstreams/`), on
+//!   Sable 2.0.3 and Aeronautics 1.3.0, watched in the running game without reading its code;
+//! - `config`: the default of the mod's own generated server config, as that lab captured it;
+//! - `docs`: the mod's in-game texts (its Ponder scenes and tooltips);
+//! - `assumed`: chosen here because nothing above gives it. Each says why.
+
+/// `measured`: Sable's gravity, in blocks per second squared (`sable-core`'s `SABLE_GRAVITY_M_S2`).
+pub const GRAVITY: f64 = 10.951;
+/// `measured`: Sable's linear and angular damping, per second.
+pub const DAMPING_PER_S: f64 = 0.08962;
+/// A server tick, in seconds.
+pub const TICK: f64 = 0.05;
+
+/// `config`: `assembly.maxBlocksMoved` is 128 000. `assumed`: this port stops at 4 096, because every block is a
+/// collider of its own and the structure is drawn from one block entity.
+pub const MAX_BLOCKS: usize = 4096;
+/// `config`: `assembly.disassemblyMaxVelocity`, blocks per second.
+pub const DISASSEMBLY_MAX_SPEED: f64 = 5.0;
+/// `config`: `assembly.disassemblyMaxAngularVelocity`, radians per second.
+pub const DISASSEMBLY_MAX_TURN_RATE: f64 = std::f64::consts::FRAC_PI_2;
+/// `config`: `assembly.disassemblyDegreeTolerance`.
+pub const DISASSEMBLY_TOLERANCE_DEGREES: f64 = 4.0;
+
+/// `measured`: the mass Sable gives a block, in its mass units (1 unit = 1 kg in this port's forces). `None` for a
+/// block the lab didn't weigh.
+pub fn measured_mass(block: &str) -> Option<f64> {
+    Some(match block {
+        "minecraft:stone" => 2.0,
+        "minecraft:oak_planks" => 0.5,
+        "minecraft:iron_block" => 4.0,
+        "minecraft:stone_slab" => 1.0,
+        "minecraft:redstone_block" => 0.5,
+        "aeronautics:adjustable_burner" => 4.0,
+        _ if is_envelope(block) || block.ends_with("_wool") => 0.25,
+        _ if block.starts_with("simulated:") && block.ends_with("_symmetric_sail") => 1.0,
+        _ => return None,
+    })
+}
+
+/// A block's mass: [`measured_mass`], else `assumed` from its name: planks, wool-like and glass blocks are light,
+/// metal blocks heavy, anything else weighs a stone block's half (1.0), the middle of the measured range.
+pub fn mass_of(block: &str) -> f64 {
+    if let Some(mass) = measured_mass(block) {
+        return mass;
+    }
+    let name = block.rsplit(':').next().unwrap_or(block);
+    if name.ends_with("_planks") || name.ends_with("_log") || name.ends_with("_wood") || name.contains("glass") {
+        0.5
+    } else if name.ends_with("_carpet") || name.ends_with("_sail") || name.ends_with("_banner") {
+        0.25
+    } else if ["iron_", "gold_", "copper_block", "netherite_", "anvil", "brass_block"].iter().any(|m| name.contains(m)) {
+        4.0
+    } else {
+        1.0
+    }
+}
+
+/// `data`: the Hot Air Envelopes (`aeronautics:*_envelope`, and the ones round a shaft).
+pub fn is_envelope(block: &str) -> bool {
+    block.starts_with("aeronautics:") && (block.ends_with("_envelope") || block.ends_with("_envelope_encased_shaft"))
+}
+
+/// `data`: `#aeronautics:airtight` is `#aeronautics:envelope` and `#minecraft:wool` (the tag the lab read).
+pub fn is_airtight(block: &str) -> bool {
+    is_envelope(block) || (block.starts_with("minecraft:") && block.ends_with("_wool"))
+}
+
+pub const BURNER: &str = "aeronautics:adjustable_burner";
+pub const ASSEMBLER: &str = "simulated:physics_assembler";
+pub const PROPELLERS: [&str; 2] = ["aeronautics:wooden_propeller", "aeronautics:andesite_propeller"];
+
+// --- balloons ----------------------------------------------------------------------------------------------------
+
+/// `config`: `blocks.hot_air_burner_max_range`, how far a burner's search for its balloon reaches.
+pub const BALLOON_RANGE: i32 = 80;
+/// `assumed`: the most cells a balloon holds; past it the search stops and the balloon counts as open.
+pub const MAX_BALLOON: usize = 32_768;
+
+/// What a burner fills.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Balloon {
+    /// The empty cells hot air can fill, highest first (it fills from the top down: `docs`, "Hot Air sources fill
+    /// Balloons from the top downwards").
+    pub cells: Vec<[i32; 3]>,
+}
+
+/// The balloon above a burner at `burner` (local cells): the space reached from the cell above it through anything
+/// but airtight blocks. `cell` says what is at a local cell: `None` for empty, `Some(name)` for a block of the
+/// structure. A search that leaves the structure's bounds `min`..=`max`, or goes further than [`BALLOON_RANGE`], finds no
+/// balloon (the air would escape: `docs`, "Hot Air must be contained by Airtight Blocks"). Blocks inside that aren't
+/// airtight take room and hold none (`docs`, "Blocks inside the Balloon will reduce the available Volume").
+pub fn balloon(burner: [i32; 3], min: [i32; 3], max: [i32; 3], cell: &dyn Fn([i32; 3]) -> Option<String>) -> Option<Balloon> {
+    let start = [burner[0], burner[1] + 1, burner[2]];
+    if cell(start).is_some_and(|b| is_airtight(&b)) {
+        return None;
+    }
+    let mut seen = std::collections::HashSet::from([start]);
+    let mut queue = std::collections::VecDeque::from([start]);
+    let mut empty = Vec::new();
+    while let Some(at) = queue.pop_front() {
+        if (0..3).any(|i| at[i] < min[i] || at[i] > max[i]) || (0..3).any(|i| (at[i] - burner[i]).abs() > BALLOON_RANGE) {
+            return None;
+        }
+        match cell(at) {
+            None => empty.push(at),
+            // `assumed`: a burner is part of the balloon's floor, so several burners side by side hold it as a wall would.
+            Some(name) if is_airtight(&name) || name == BURNER => continue,
+            Some(_) => {}
+        }
+        if seen.len() > MAX_BALLOON {
+            return None;
+        }
+        // The burner's own cell is where the air comes from, not part of the balloon.
+        for d in [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] {
+            let next = [at[0] + d[0], at[1] + d[1], at[2] + d[2]];
+            if next != burner && seen.insert(next) {
+                queue.push_back(next);
+            }
+        }
+    }
+    if empty.is_empty() {
+        return None;
+    }
+    empty.sort_by(|a, b| b[1].cmp(&a[1]).then(a.cmp(b)));
+    Some(Balloon { cells: empty })
+}
+
+/// `config`: `physics.hotAirStrength`. `assumed`: it is the lift of one block of hot air, in newtons, per unit of
+/// gravity (so 1.5 × 10.951 ≈ 16.4 N a cell at sea level): a balloon of 27 cells then lifts its 98 envelope
+/// blocks and a burner with room to spare.
+pub const HOT_AIR_STRENGTH: f64 = 1.5;
+/// `config`: `blocks.hot_air_burner_max`, the most hot air a burner gives (the top of its value panel).
+pub const BURNER_MAX: f64 = 500.0;
+/// `assumed`: a burner placed fresh is set to the top of its panel; the panel isn't ported yet.
+pub const BURNER_DEFAULT: f64 = BURNER_MAX;
+/// `assumed`: how fast a balloon fills or empties, the share of the gap closed each tick (about 8 s to 90 %): a
+/// balloon that filled at once would throw a ship up faster than anyone standing in it is carried.
+pub const FILL_RATE: f64 = 0.015;
+
+/// `docs`: "Lift weakens as Altitude increases" and "Simulated Contraptions will settle when Lift and Weight are in
+/// balance". `assumed`: air pressure falls as `exp(-(y - 63) / 128)`: 1 at sea level, a seventh at the build height,
+/// so a balloon at full output settles at a height its weight decides; nothing above the build height; capped at 1.5
+/// under the sea.
+pub fn pressure(y: f64) -> f64 {
+    if !y.is_finite() || y >= BUILD_HEIGHT {
+        return 0.0;
+    }
+    (-(y - 63.0) / PRESSURE_SCALE_HEIGHT).exp().min(1.5)
+}
+
+/// `assumed`: the height over which air pressure falls by a factor of e, in blocks.
+pub const PRESSURE_SCALE_HEIGHT: f64 = 128.0;
+/// The top of the overworld's build space: no air, so no lift, above it.
+pub const BUILD_HEIGHT: f64 = 320.0;
+
+/// The height at which `hot_air` cells of hot air hold up `mass`, if any: where lift equals weight.
+pub fn settling_height(hot_air: f64, mass: f64) -> Option<f64> {
+    let sea_level_lift = lift(hot_air, 63.0);
+    let weight = mass * GRAVITY;
+    if sea_level_lift <= weight || weight <= 0.0 {
+        return None;
+    }
+    Some((63.0 + PRESSURE_SCALE_HEIGHT * (sea_level_lift / weight).ln()).min(BUILD_HEIGHT))
+}
+
+/// The hot air a set of burners wants in a balloon: each burner's output, scaled by its redstone power (`docs`,
+/// "Adjusting the Redstone Input will scale the selected output proportionally"), capped by the balloon's room
+/// (`docs`, "The Lift Force is limited by the size of the Balloon").
+pub fn hot_air_target(outputs: &[(f64, u8)], room: usize) -> f64 {
+    let wanted: f64 = outputs.iter().map(|(output, power)| output.clamp(0.0, BURNER_MAX) * f64::from((*power).min(15)) / 15.0).sum();
+    wanted.min(room as f64)
+}
+
+/// The balloon's hot air one tick on, towards `target`.
+pub fn fill(current: f64, target: f64) -> f64 {
+    if !current.is_finite() {
+        return 0.0;
+    }
+    let next = current + (target - current) * FILL_RATE;
+    if (next - target).abs() < 1e-2 { target } else { next.max(0.0) }
+}
+
+/// The lift of `hot_air` cells of hot air at height `y`, in newtons (straight up).
+pub fn lift(hot_air: f64, y: f64) -> f64 {
+    hot_air.max(0.0) * HOT_AIR_STRENGTH * GRAVITY * pressure(y)
+}
+
+/// Where the hot air is: the middle of the top `hot_air` cells (the balloon fills from the top down).
+pub fn lift_point(balloon: &Balloon, hot_air: f64) -> Option<[f64; 3]> {
+    let n = (hot_air.ceil() as usize).min(balloon.cells.len());
+    if n == 0 {
+        return None;
+    }
+    let mut sum = [0.0; 3];
+    for c in &balloon.cells[..n] {
+        for i in 0..3 {
+            sum[i] += f64::from(c[i]) + 0.5;
+        }
+    }
+    Some(sum.map(|s| s / n as f64))
+}
+
+// --- drag ---------------------------------------------------------------------------------------------------
+
+/// `measured`: a hollow 5 × 5 × 5 shell of 98 envelopes (24.5 mass units) falls at a steady 8 blocks a second
+/// (`aeronautics:simple_drag`, `floating_scale` 0.33, on `#aeronautics:airtight`). `assumed`: the drag is quadratic in
+/// speed and shared by the airtight blocks, so each one gives `24.5 × 10.951 / 8² / 98` newtons per (block/s)².
+pub const DRAG_PER_AIRTIGHT_BLOCK: f64 = 24.5 * GRAVITY / (8.0 * 8.0) / 98.0;
+
+/// The drag on a ship with `airtight` airtight blocks moving at `velocity`, in newtons, against the motion.
+pub fn drag(airtight: usize, velocity: [f64; 3]) -> [f64; 3] {
+    let speed = (velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]).sqrt();
+    if airtight == 0 || !speed.is_finite() || speed < 1e-9 {
+        return [0.0; 3];
+    }
+    let k = DRAG_PER_AIRTIGHT_BLOCK * airtight as f64 * speed;
+    velocity.map(|v| -k * v)
+}
+
+// --- propellers --------------------------------------------------------------------------------------------------
+
+/// `config`: `physics.woodenPropellerThrust` and `andesitePropellerThrust` are both 1.0, a factor on a base thrust
+/// the config doesn't give. `assumed`: 2 N for each RPM, so a 64 RPM propeller pushes 128 N, half a small ship's
+/// weight.
+pub const THRUST_PER_RPM: f64 = 2.0;
+/// `config`: `physics.woodenPropellerAirflow` (0.1). `assumed`: the speed of the air it throws is that many blocks a
+/// second for each RPM: thrust falls to nothing once the ship flies as fast (`docs`, "If the Propeller is moving
+/// through the air, it cannot push as hard").
+pub const AIRFLOW_PER_RPM: f64 = 0.1;
+
+/// A propeller's thrust along its axis, in newtons: `rpm` signed by its turn (reversed spin reverses thrust: `docs`),
+/// `reversed` when a wrench reversed it (`docs`), `axial_speed` how fast the ship moves along the thrust's direction.
+pub fn thrust(rpm: f64, reversed: bool, axial_speed: f64, y: f64) -> f64 {
+    if !rpm.is_finite() || rpm == 0.0 {
+        return 0.0;
+    }
+    let sign = rpm.signum() * if reversed { -1.0 } else { 1.0 };
+    let airflow = AIRFLOW_PER_RPM * rpm.abs();
+    let along = axial_speed * sign;
+    let left = (1.0 - along / airflow).clamp(0.0, 1.0);
+    sign * THRUST_PER_RPM * rpm.abs() * left * pressure(y)
+}
+
+// --- disassembly -------------------------------------------------------------------------------------------------
+
+/// Why a ship can't be set down, as the mod words it (`docs`, Simulated's `simulated.gui.assembly.exception.*`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    TooFast,
+    CouldNotAlign,
+    TooFarFromGround,
+    OutOfWorld,
+}
+
+impl Refusal {
+    pub fn key(self) -> &'static str {
+        match self {
+            Refusal::TooFast => "simulated.gui.assembly.exception.tooFast",
+            Refusal::CouldNotAlign => "simulated.gui.assembly.exception.couldNotAlign",
+            Refusal::TooFarFromGround => "simulated.gui.assembly.exception.tooFarFromGround",
+            Refusal::OutOfWorld => "simulated.gui.assembly.exception.outOfWorld",
+        }
+    }
+    pub fn english(self) -> &'static str {
+        match self {
+            Refusal::TooFast => "Moving too fast to disassemble!",
+            Refusal::CouldNotAlign => "Could not align Simulated Contraption to disassemble!",
+            Refusal::TooFarFromGround => "Too far from the ground to disassemble!",
+            Refusal::OutOfWorld => "Cannot disassemble out of the world!",
+        }
+    }
+}
+
+/// The quarter turns about +Y (right-handed, 0 to 3) a ship turned by `q` is set down with: `None` when it is tilted
+/// more than the tolerance. `assumed`: the tolerance is on the tilt only; a turn about the vertical is squared to the
+/// nearest quarter, as Create sets its own contraptions down.
+pub fn aligned_quarters(q: [f64; 4]) -> Option<i32> {
+    use super::collider::quat_rotate;
+    let up = quat_rotate(q, [0.0, 1.0, 0.0]);
+    let tolerance = DISASSEMBLY_TOLERANCE_DEGREES.to_radians();
+    if up[1] < tolerance.cos() {
+        return None;
+    }
+    let x = quat_rotate(q, [1.0, 0.0, 0.0]);
+    // Right-handed about +Y: +X goes to -Z after a quarter turn.
+    let yaw = (-x[2]).atan2(x[0]);
+    let quarters = (yaw / std::f64::consts::FRAC_PI_2).round();
+    Some((quarters as i32).rem_euclid(4))
+}
+
+/// Whether a ship may be set down: slow enough, aligned, inside the world, and with ground within a block under it
+/// (`config`, `disallowMidAirDisassembly`; `assumed`: "near the ground" is a block within one of the lowest cells).
+pub fn may_set_down(speed: f64, turn_rate: f64, q: [f64; 4], inside_world: bool, ground_below: bool) -> Result<i32, Refusal> {
+    if !speed.is_finite() || speed > DISASSEMBLY_MAX_SPEED || !turn_rate.is_finite() || turn_rate > DISASSEMBLY_MAX_TURN_RATE {
+        return Err(Refusal::TooFast);
+    }
+    let Some(quarters) = aligned_quarters(q) else { return Err(Refusal::CouldNotAlign) };
+    if !inside_world {
+        return Err(Refusal::OutOfWorld);
+    }
+    if !ground_below {
+        return Err(Refusal::TooFarFromGround);
+    }
+    Ok(quarters)
+}
+
+/// A local cell turned by `quarters` right-handed quarter turns about +Y (the set-down's turn).
+pub fn turn_cell(cell: [i32; 3], quarters: i32) -> [i32; 3] {
+    let [mut x, y, mut z] = cell;
+    for _ in 0..quarters.rem_euclid(4) {
+        (x, z) = (z, -x);
+    }
+    [x, y, z]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn measured_blocks_weigh_what_sable_gave_them_and_the_rest_by_their_kind() {
+        assert_eq!(mass_of("minecraft:stone"), 2.0);
+        assert_eq!(mass_of("aeronautics:white_envelope"), 0.25);
+        assert_eq!(mass_of("aeronautics:red_envelope"), 0.25);
+        assert_eq!(mass_of("minecraft:red_wool"), 0.25);
+        assert_eq!(mass_of(BURNER), 4.0);
+        assert_eq!(mass_of("minecraft:spruce_planks"), 0.5);
+        assert_eq!(mass_of("create:brass_block"), 4.0);
+        assert_eq!(mass_of("create:andesite_casing"), 1.0);
+    }
+
+    /// A hollow cube of envelope `size` wide (outer), with a burner in the middle of its floor.
+    fn shell(size: i32, hole: Option<[i32; 3]>) -> impl Fn([i32; 3]) -> Option<String> {
+        move |c: [i32; 3]| {
+            if Some(c) == hole {
+                return None;
+            }
+            let edge = |v: i32| v == 0 || v == size - 1;
+            if c == [size / 2, 0, size / 2] {
+                Some(BURNER.to_owned())
+            } else if (0..3).all(|i| c[i] >= 0 && c[i] < size) && (edge(c[0]) || edge(c[1]) || edge(c[2])) {
+                Some("aeronautics:white_envelope".to_owned())
+            } else {
+                None
+            }
+        }
+    }
+
+    #[test]
+    fn a_closed_shell_is_a_balloon_of_its_inside_filled_from_the_top_and_a_hole_leaks_it() {
+        let cell = shell(5, None);
+        let b = balloon([2, 0, 2], [0, 0, 0], [4, 4, 4], &cell).expect("closed");
+        assert_eq!(b.cells.len(), 27);
+        assert_eq!(b.cells[0][1], 3);
+        assert_eq!(b.cells.last().unwrap()[1], 1);
+        // A second burner beside the first is floor, not a hole.
+        let two = |c: [i32; 3]| if c == [1, 0, 2] { Some(BURNER.to_owned()) } else { cell(c) };
+        assert_eq!(balloon([2, 0, 2], [0, 0, 0], [4, 4, 4], &two).map(|b| b.cells.len()), Some(27));
+        let leaky = shell(5, Some([0, 2, 2]));
+        assert_eq!(balloon([2, 0, 2], [0, 0, 0], [4, 4, 4], &leaky), None);
+    }
+
+    #[test]
+    fn a_burner_scales_with_power_and_the_balloon_caps_the_air() {
+        assert_eq!(hot_air_target(&[(500.0, 15)], 27), 27.0);
+        assert_eq!(hot_air_target(&[(15.0, 5)], 27), 5.0);
+        assert_eq!(hot_air_target(&[(15.0, 0)], 27), 0.0);
+        assert_eq!(hot_air_target(&[(10.0, 15), (10.0, 15)], 27), 20.0);
+        let mut air = 0.0;
+        for _ in 0..600 {
+            air = fill(air, 27.0);
+        }
+        assert_eq!(air, 27.0);
+    }
+
+    #[test]
+    fn hot_air_lifts_less_higher_up_and_a_5_block_shell_lifts_itself() {
+        assert!(lift(10.0, 200.0) < lift(10.0, 63.0));
+        let weight = (98.0 * 0.25 + 4.0) * GRAVITY;
+        assert!(lift(27.0, 80.0) > weight, "{} {}", lift(27.0, 80.0), weight);
+    }
+
+    #[test]
+    fn a_6_block_balloon_at_full_output_settles_well_inside_the_sky_and_nothing_lifts_above_the_build_height() {
+        // 152 envelope blocks with a burner in place of one, the balloon's 64 cells all full.
+        let mass = 151.0 * 0.25 + 4.0;
+        let y = settling_height(64.0, mass).expect("it rises");
+        assert!((150.0..250.0).contains(&y), "{y}");
+        assert!((lift(64.0, y) - mass * GRAVITY).abs() < 1e-6);
+        assert_eq!(lift(64.0, BUILD_HEIGHT), 0.0);
+        assert_eq!(pressure(400.0), 0.0);
+        // A balloon too small for its weight never rises.
+        assert_eq!(settling_height(2.0, mass), None);
+    }
+
+    #[test]
+    fn the_measured_shell_falls_at_eight_blocks_a_second_against_its_drag() {
+        let f = drag(98, [0.0, -8.0, 0.0]);
+        assert!((f[1] - 24.5 * GRAVITY).abs() < 1e-9, "{f:?}");
+        assert_eq!(drag(0, [0.0, -8.0, 0.0]), [0.0; 3]);
+        assert_eq!(drag(10, [0.0; 3]), [0.0; 3]);
+    }
+
+    #[test]
+    fn thrust_reverses_with_the_spin_or_the_wrench_and_fades_as_the_ship_catches_the_airflow() {
+        assert!(thrust(64.0, false, 0.0, 63.0) > 0.0);
+        assert!(thrust(-64.0, false, 0.0, 63.0) < 0.0);
+        assert!(thrust(64.0, true, 0.0, 63.0) < 0.0);
+        assert_eq!(thrust(64.0, false, 6.4, 63.0), 0.0);
+        assert!(thrust(64.0, false, 3.2, 63.0) < thrust(64.0, false, 0.0, 63.0));
+        assert_eq!(thrust(0.0, false, 0.0, 63.0), 0.0);
+    }
+
+    #[test]
+    fn a_ship_is_set_down_only_slow_level_and_near_the_ground() {
+        let level = [0.0, 0.0, 0.0, 1.0];
+        assert_eq!(may_set_down(1.0, 0.1, level, true, true), Ok(0));
+        assert_eq!(may_set_down(6.0, 0.1, level, true, true), Err(Refusal::TooFast));
+        assert_eq!(may_set_down(1.0, 0.1, level, true, false), Err(Refusal::TooFarFromGround));
+        let tilted = [(0.1f64).sin(), 0.0, 0.0, (0.1f64).cos()];
+        assert_eq!(may_set_down(1.0, 0.1, tilted, true, true), Err(Refusal::CouldNotAlign));
+        let h = std::f64::consts::FRAC_1_SQRT_2;
+        assert_eq!(aligned_quarters([0.0, h, 0.0, h]), Some(1));
+        // Turned 10 degrees about the vertical: squared to no turn. 40 degrees: still none; 50: a quarter.
+        let about_y = |deg: f64| [0.0, (deg.to_radians() / 2.0).sin(), 0.0, (deg.to_radians() / 2.0).cos()];
+        assert_eq!(aligned_quarters(about_y(10.0)), Some(0));
+        assert_eq!(aligned_quarters(about_y(50.0)), Some(1));
+        assert_eq!(turn_cell([1, 0, 0], 1), [0, 0, -1]);
+        assert_eq!(turn_cell([1, 2, 3], 4), [1, 2, 3]);
+    }
+}

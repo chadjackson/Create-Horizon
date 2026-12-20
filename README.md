@@ -42,6 +42,18 @@ Installing by hand on the exact Horizon nightly, and what the installer does, ar
 Keep it away from worlds you care about: a world opened without the mod loses its Create blocks. Report bugs with
 the [bug form](https://github.com/leanwrldd/Create-Horizon/issues/new/choose); each release lists what to test.
 
+## Airships (in progress)
+
+The first stage of [Create Aeronautics](https://modrinth.com/mod/create-aeronautics) (Simulated, Aeronautics and
+Offroad) is on the `feat/airships` branch:
+
+- **What a ship does:** glue a build, assemble it with a Physics Assembler, and lift it with a Hot Air Burner under
+  an envelope balloon. A propeller pushes it, you can ride it, and it sets down again as blocks.
+- **Physics:** [Rapier](https://rapier.rs), through the Cogtopia port's `sable-core` (MIT). None of Sable's own code
+  is used.
+
+What works, what differs and the plan for the rest are in [docs/airships.md](docs/airships.md).
+
 ## Progress
 
 ![How much of Create is ported](progress/progress.svg)

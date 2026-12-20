@@ -412,6 +412,8 @@ pub fn disassembly_snap(last: &StructurePose, windmill: bool) -> Snap {
     match pose.rotation {
         Rotation::Controlled { axis, angle, .. } => Snap::new(pose.position, axis, angle),
         Rotation::Oriented { .. } => Snap::new(pose.position, None, 0.0),
+        // A simulated contraption is set down by its own rule (`airship::may_set_down`), level and squared up first.
+        Rotation::Free { .. } => Snap::new(pose.position, None, 0.0),
     }
 }
 

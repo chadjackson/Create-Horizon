@@ -679,6 +679,20 @@ impl mod_api::Hooks for Mod {
             compat::events::note_item(key, full);
             r.item_part(key, parts::CreateItem { id: full });
         }
+        // Simulated's and Aeronautics' blocks (`machines/airship.rs`), in their own namespaces.
+        for &full in machines::airship::BLOCKS {
+            let key = r.block_key(full);
+            r.block_part(key, parts::CreateBlock { id: full });
+            if !machines::airship::BLOCK_ENTITIES.contains(&full) && full != machines::airship::ANCHOR {
+                let item = r.item_key(full);
+                compat::events::note_item(item, full);
+                r.item_part(item, parts::CreateItem { id: full });
+            }
+        }
+        for &full in machines::airship::BLOCK_ENTITIES {
+            let kind = r.block_entity_type(full).blocks(&[full]).build();
+            r.block_entity_part(&kind, parts::CreateEntity { id: full }).expect("a native block entity type");
+        }
         for &id in parts_gen::BLOCK_ENTITIES {
             let full: &'static str = Box::leak(format!("create:{id}").into_boxed_str());
             // Qualified: a bare name would get the mod's id (`create_rs:`), not Create's namespace.

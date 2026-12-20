@@ -548,6 +548,15 @@ fn handle(host: &mut dyn mod_api::ServerHost, who: u128, limit: Option<f64>) -> 
     let Some(block) = moving.blocks.iter().find(|b| b.local == found.hit.local) else { return false };
     let wrench = held.as_ref().is_some_and(|stack| &*stack.item == WRENCH);
     let dimension = host.dimension().to_owned();
+    // A simulated contraption's own blocks (its assemblers, burners and propellers) are `airship.rs`'s.
+    {
+        let mut adapter = Adapter::Server(&mut *host);
+        if Host::block(&adapter, found.controller) == super::airship::ANCHOR
+            && super::airship::clicked(&mut adapter, found.controller, found.hit.local, &block.state.name, who, wrench)
+        {
+            return true;
+        }
+    }
     // Create's client cancels the click whatever `handlePlayerInteraction` answers: a block that does nothing
     // (stone, a chest) still takes it.
     let acted = match rules::route(&block.state.name, wrench) {

@@ -88,14 +88,21 @@ pub struct RotationState {
     pub y_rotation: f32,
     pub z_rotation: f32,
     pub second_y_rotation: f32,
+    /// A free turn (a simulated contraption, `Rotation::Free`): the world-to-local matrix itself, which no angles
+    /// about the axes describe. Not Create's; `None` for every structure Create has.
+    pub free: Option<Matrix3d>,
 }
 
 impl RotationState {
     /// `ContraptionRotationState.NONE`.
-    pub const NONE: RotationState = RotationState { x_rotation: 0.0, y_rotation: 0.0, z_rotation: 0.0, second_y_rotation: 0.0 };
+    pub const NONE: RotationState =
+        RotationState { x_rotation: 0.0, y_rotation: 0.0, z_rotation: 0.0, second_y_rotation: 0.0, free: None };
 
     /// `ContraptionRotationState.asMatrix`.
     pub fn as_matrix(&self) -> Matrix3d {
+        if let Some(free) = self.free {
+            return free;
+        }
         let mut matrix = Matrix3d::identity();
         if self.x_rotation != 0.0 {
             matrix.multiply(&Matrix3d::x_rotation(rad(-self.x_rotation)));
@@ -111,7 +118,8 @@ impl RotationState {
 
     /// `ContraptionRotationState.hasVerticalRotation`.
     pub fn has_vertical_rotation(&self) -> bool {
-        self.x_rotation != 0.0 || self.z_rotation != 0.0
+        // A free turn tilts when the structure's up is no longer the world's (`m[1][1]` is up . up).
+        self.x_rotation != 0.0 || self.z_rotation != 0.0 || self.free.is_some_and(|m| m.m[1][1] < 1.0 - 1e-9)
     }
 
     /// `ContraptionRotationState.getYawOffset`.
@@ -131,6 +139,57 @@ pub enum Rotation {
     /// (the initial orientation's `toYRot`), `yaw` and `pitch` the turn in degrees and
     /// `prev_yaw` / `prev_pitch` last tick's.
     Oriented { initial_yaw: f32, pitch: f32, yaw: f32, prev_pitch: f32, prev_yaw: f32 },
+    /// Not Create's: a simulated contraption (Simulated's physics bodies), turned freely about its local origin, the
+    /// minimum corner of its cell (0, 0, 0). `rotation` and `prev_rotation` are unit quaternions `[x, y, z, w]`,
+    /// local to world, now and a tick ago; `position` is where the local origin is.
+    Free { rotation: Quat, prev_rotation: Quat },
+}
+
+/// A unit quaternion `[x, y, z, w]`.
+pub type Quat = [f64; 4];
+
+/// `q` applied to `v`.
+pub fn quat_rotate(q: Quat, v: Vec3) -> Vec3 {
+    let [x, y, z, w] = q;
+    let u = [x, y, z];
+    let uv = cross(u, v);
+    let uuv = cross(u, uv);
+    [v[0] + 2.0 * (w * uv[0] + uuv[0]), v[1] + 2.0 * (w * uv[1] + uuv[1]), v[2] + 2.0 * (w * uv[2] + uuv[2])]
+}
+
+/// The inverse of a unit quaternion.
+pub fn quat_conjugate(q: Quat) -> Quat {
+    [-q[0], -q[1], -q[2], q[3]]
+}
+
+/// The turn `t` of the way from `a` to `b` (normalised linear interpolation along the shorter arc).
+pub fn quat_nlerp(a: Quat, b: Quat, t: f64) -> Quat {
+    let dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+    let b = if dot < 0.0 { b.map(|c| -c) } else { b };
+    let q = [0, 1, 2, 3].map(|i| a[i] + (b[i] - a[i]) * t);
+    let len = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
+    if len < 1e-12 { a } else { q.map(|c| c / len) }
+}
+
+/// The local-to-world matrix of `q` (`m[row][column]`).
+pub fn quat_matrix(q: Quat) -> Matrix3d {
+    let [x, y, z, w] = q;
+    Matrix3d {
+        m: [
+            [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)],
+            [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)],
+            [2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)],
+        ],
+    }
+}
+
+fn transposed(m: Matrix3d) -> Matrix3d {
+    let a = m.m;
+    Matrix3d { m: [0, 1, 2].map(|r| [0, 1, 2].map(|c| a[c][r])) }
+}
+
+fn cross(a: Vec3, b: Vec3) -> Vec3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
 /// `AbstractContraptionEntity`'s state the collider reads.
@@ -185,7 +244,15 @@ impl StructurePose {
         match self.rotation {
             Rotation::Controlled { .. } => self.position,
             Rotation::Oriented { .. } => vsub(self.position, [0.5, 0.0, 0.5]),
+            // The collider turns about the middle of cell (0, 0, 0); a free structure turns about its corner.
+            Rotation::Free { rotation, .. } => Self::free_anchor(self.position, rotation),
         }
+    }
+
+    /// Where the collider's anchor is for a free structure whose local origin is at `origin`, turned by `q`: the
+    /// anchor plus the middle of the first cell, turned, is the origin plus that middle, turned.
+    fn free_anchor(origin: Vec3, q: Quat) -> Vec3 {
+        vadd(vsub(origin, CENTER_OF_ORIGIN), quat_rotate(q, CENTER_OF_ORIGIN))
     }
 
     /// `getPrevAnchorVec`.
@@ -193,12 +260,37 @@ impl StructurePose {
         match self.rotation {
             Rotation::Controlled { .. } => self.prev_position_vec(),
             Rotation::Oriented { .. } => vsub(self.prev_position_vec(), [0.5, 0.0, 0.5]),
+            Rotation::Free { prev_rotation, .. } => {
+                let q = if self.prev_pos_invalid { self.free_now() } else { prev_rotation };
+                Self::free_anchor(self.prev_position_vec(), q)
+            }
+        }
+    }
+
+    fn free_now(&self) -> Quat {
+        match self.rotation {
+            Rotation::Free { rotation, .. } => rotation,
+            _ => [0.0, 0.0, 0.0, 1.0],
         }
     }
 
     /// The entity's bounding box (`setPos`: `contraption.bounds.move(getAnchorVec())`) given the
     /// structure's local bounds (`Contraption.bounds`).
     pub fn bounding_box(&self, local_bounds: &Aabb) -> Aabb {
+        // A free structure turns any way, so its box is that of its turned corners (Create's turning structures
+        // widen their local box round their axis instead).
+        if let Rotation::Free { .. } = self.rotation {
+            let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+            for corner in 0..8 {
+                let local = [0, 1, 2].map(|i| if corner >> i & 1 == 0 { local_bounds.min[i] } else { local_bounds.max[i] });
+                let w = self.to_global_vector(local, 1.0, false);
+                for i in 0..3 {
+                    lo[i] = lo[i].min(w[i]);
+                    hi[i] = hi[i].max(w[i]);
+                }
+            }
+            return Aabb::new(lo, hi);
+        }
         local_bounds.moved(self.anchor_vec())
     }
 
@@ -231,7 +323,15 @@ impl StructurePose {
                 }
                 crs
             }
+            Rotation::Free { rotation, .. } => {
+                RotationState { free: Some(transposed(quat_matrix(rotation))), ..RotationState::NONE }
+            }
         }
+    }
+
+    /// The free turn at `partial_ticks` between last tick's and this tick's.
+    fn free_at(rotation: Quat, prev_rotation: Quat, partial_ticks: f32) -> Quat {
+        if partial_ticks == 1.0 { rotation } else { quat_nlerp(prev_rotation, rotation, f64::from(partial_ticks)) }
     }
 
     /// `ControlledContraptionEntity.getAngle(partialTicks)`.
@@ -260,6 +360,9 @@ impl StructurePose {
                 v = rotate(v, f64::from(Self::view_x_rot(pitch, prev_pitch, partial_ticks)), Some(Axis::Z));
                 rotate(v, f64::from(Self::view_y_rot(yaw, prev_yaw, partial_ticks)), Some(Axis::Y))
             }
+            Rotation::Free { rotation, prev_rotation } => {
+                quat_rotate(Self::free_at(rotation, prev_rotation, partial_ticks), local)
+            }
         }
     }
 
@@ -273,6 +376,9 @@ impl StructurePose {
                 let mut v = rotate(local, f64::from(-Self::view_y_rot(yaw, prev_yaw, partial_ticks)), Some(Axis::Y));
                 v = rotate(v, f64::from(-Self::view_x_rot(pitch, prev_pitch, partial_ticks)), Some(Axis::Z));
                 rotate(v, f64::from(-initial_yaw), Some(Axis::Y))
+            }
+            Rotation::Free { rotation, prev_rotation } => {
+                quat_rotate(quat_conjugate(Self::free_at(rotation, prev_rotation, partial_ticks)), local)
             }
         }
     }
@@ -307,6 +413,12 @@ impl StructurePose {
         }
         if self.prev_pos_invalid {
             return [0.0; 3];
+        }
+        // A free structure's anchor moves with its turn, so the point is taken through last tick's whole pose and
+        // back out through this tick's (the same thing Create's line below does for a turn about a fixed centre).
+        if let Rotation::Free { rotation, prev_rotation } = self.rotation {
+            let local = quat_rotate(quat_conjugate(prev_rotation), vsub(global_contact_point, self.prev_position_vec()));
+            return vsub(vadd(self.position, quat_rotate(rotation, local)), global_contact_point);
         }
         let contact_point = self.to_global_vector(self.to_local_vector(global_contact_point, 0.0, true), 1.0, true);
         let contraption_local_movement = vsub(contact_point, global_contact_point);
@@ -1626,5 +1738,50 @@ mod tests {
         let y = save_player_from_clipping(&bb, 10.4, 0.6, &pose, 1.0, &mut ray).unwrap();
         assert!(near(y, 11.0, 1e-9), "{y}");
         assert_eq!(save_player_from_clipping(&bb, 10.4, 0.6, &pose, 1.0, &mut |_, _| None), None);
+    }
+
+    #[test]
+    fn a_free_turn_is_the_quaternions_and_its_collider_matrix_takes_world_to_local() {
+        // A quarter turn about +Y (right-handed): local +X goes to world -Z.
+        let h = std::f64::consts::FRAC_1_SQRT_2;
+        let q = [0.0, h, 0.0, h];
+        let close = |a: Vec3, b: Vec3| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-9);
+        assert!(close(quat_rotate(q, [1.0, 0.0, 0.0]), [0.0, 0.0, -1.0]));
+        let pose = StructurePose {
+            position: [10.0, 64.0, 10.0],
+            prev_position: [10.0, 64.0, 10.0],
+            prev_pos_invalid: false,
+            delta_movement: [0.0; 3],
+            rotation: Rotation::Free { rotation: q, prev_rotation: q },
+            translating: false,
+        };
+        // The local point (2, 0, 0) is at the origin plus the turned offset.
+        assert!(close(pose.to_global_vector([2.0, 0.0, 0.0], 1.0, false), [10.0, 64.0, 8.0]));
+        assert!(close(pose.to_local_vector([10.0, 64.0, 8.0], 1.0, false), [2.0, 0.0, 0.0]));
+        let frame = ColliderFrame::new(&pose);
+        let local = world_to_local_pos([10.0, 64.0, 8.0], frame.anchor_vec, &frame.matrix, frame.rotation.yaw_offset());
+        assert!(close(local, [2.0, 0.0, 0.0]));
+        // A turn about Y alone doesn't tilt; one about X does.
+        assert!(!frame.rotation.has_vertical_rotation());
+        let tilted = StructurePose { rotation: Rotation::Free { rotation: [h, 0.0, 0.0, h], prev_rotation: [h, 0.0, 0.0, h] }, ..pose };
+        assert!(ColliderFrame::new(&tilted).rotation.has_vertical_rotation());
+    }
+
+    #[test]
+    fn a_free_structure_at_rest_carries_nothing_and_a_turning_one_carries_its_points() {
+        let still = StructurePose {
+            position: [0.0; 3],
+            prev_position: [0.0; 3],
+            prev_pos_invalid: false,
+            delta_movement: [0.0; 3],
+            rotation: Rotation::Free { rotation: [0.0, 0.0, 0.0, 1.0], prev_rotation: [0.0, 0.0, 0.0, 1.0] },
+            translating: false,
+        };
+        assert_eq!(still.contact_point_motion([3.0, 1.0, 0.0]), [0.0, 0.0, 0.0]);
+        let s = (0.05f64).sin();
+        let c = (0.05f64).cos();
+        let turning = StructurePose { rotation: Rotation::Free { rotation: [0.0, s, 0.0, c], prev_rotation: [0.0, 0.0, 0.0, 1.0] }, ..still };
+        let moved = turning.contact_point_motion([3.0, 1.0, 0.0]);
+        assert!(moved[2] < 0.0 && moved[0].abs() < 0.05, "{moved:?}");
     }
 }

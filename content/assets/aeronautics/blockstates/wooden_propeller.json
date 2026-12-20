@@ -1,0 +1,40 @@
+{
+  "variants": {
+    "facing=north,reversed=false": {
+      "model": "aeronautics:block/wooden_propeller"
+    },
+    "facing=north,reversed=true": {
+      "model": "aeronautics:block/wooden_propeller"
+    },
+    "facing=south,reversed=false": {
+      "model": "aeronautics:block/wooden_propeller"
+    },
+    "facing=south,reversed=true": {
+      "model": "aeronautics:block/wooden_propeller"
+    },
+    "facing=east,reversed=false": {
+      "model": "aeronautics:block/wooden_propeller"
+    },
+    "facing=east,reversed=true": {
+      "model": "aeronautics:block/wooden_propeller"
+    },
+    "facing=west,reversed=false": {
+      "model": "aeronautics:block/wooden_propeller"
+    },
+    "facing=west,reversed=true": {
+      "model": "aeronautics:block/wooden_propeller"
+    },
+    "facing=up,reversed=false": {
+      "model": "aeronautics:block/wooden_propeller"
+    },
+    "facing=up,reversed=true": {
+      "model": "aeronautics:block/wooden_propeller"
+    },
+    "facing=down,reversed=false": {
+      "model": "aeronautics:block/wooden_propeller"
+    },
+    "facing=down,reversed=true": {
+      "model": "aeronautics:block/wooden_propeller"
+    }
+  }
+}
