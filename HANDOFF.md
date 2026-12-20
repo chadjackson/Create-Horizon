@@ -16,9 +16,13 @@ port. Every value, recipe and rule is ported from Create's own source, never fro
 **Released and in the registry (2026-12-20).** `v0.1.0-beta4` (mod 0.1.7, tag on `main`'s merge commit `7bb3073`) is
 the latest GitHub release: `create_rs.hmod` (4.3 MB, SHA-256 `12640c12…c076`), `install.ps1` and `install.sh`.
 The same file is `create_rs` 0.1.7 in Horizon's mod registry (horizon-rust/horizon-mods#1934, merged 2026-12-20 after
-the licence block on 0.1.6 was resolved). The registry index the launcher reads
-(`https://horizon-rust.github.io/horizon-mods/index.json`) lists it; a launcher older than 0.2.109-mirror.5 keeps a
-stale cached index (`%APPDATA%\horizon\mod-browser\`) and won't show it. A registry update is a PR to
+the licence block on 0.1.6 was resolved). The registry's own index
+(`https://horizon-rust.github.io/horizon-mods/index.json`) lists it, but the launcher doesn't take that file as it is:
+it accepts only the index whose SHA-256 is in Horizon's signed record, `https://dl.playhorizon.dev/dist/registry.json`.
+On 2026-12-20 that record was still the one issued 2026-12-14, so launcher 0.2.111 didn't show the mod, and
+playhorizon.dev/mods showed its own copy from the same day. Only Horizon can sign a new record; clearing the
+launcher's cache (`%APPDATA%\horizon\mod-browser\`) doesn't help. To see whether a version is out to launchers, compare
+the record's `issued_at` with the merge date. A registry update is a PR to
 horizon-mods changing `mods/create_rs.toml` (new `[[versions]]` entry: version, file, SHA-256, changelog), with the
 GitHub release link and build proof in its description; reviewers check `MOD-POLICY.md` (licence item 3 is the one
 that blocked 0.1.6).
