@@ -21,6 +21,8 @@
     "simulated:green_symmetric_sail",
     "simulated:red_symmetric_sail",
     "simulated:black_symmetric_sail",
-    "simulated:honey_glue"
+    "simulated:honey_glue",
+    "simulated:swivel_bearing",
+    "simulated:spring"
   ]
 }

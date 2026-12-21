@@ -1,0 +1,58 @@
+{
+  "variants": {
+    "facing=north,size=small": {
+      "model": "simulated:block/spring"
+    },
+    "facing=north,size=medium": {
+      "model": "simulated:block/spring"
+    },
+    "facing=north,size=large": {
+      "model": "simulated:block/spring"
+    },
+    "facing=south,size=small": {
+      "model": "simulated:block/spring"
+    },
+    "facing=south,size=medium": {
+      "model": "simulated:block/spring"
+    },
+    "facing=south,size=large": {
+      "model": "simulated:block/spring"
+    },
+    "facing=east,size=small": {
+      "model": "simulated:block/spring"
+    },
+    "facing=east,size=medium": {
+      "model": "simulated:block/spring"
+    },
+    "facing=east,size=large": {
+      "model": "simulated:block/spring"
+    },
+    "facing=west,size=small": {
+      "model": "simulated:block/spring"
+    },
+    "facing=west,size=medium": {
+      "model": "simulated:block/spring"
+    },
+    "facing=west,size=large": {
+      "model": "simulated:block/spring"
+    },
+    "facing=up,size=small": {
+      "model": "simulated:block/spring"
+    },
+    "facing=up,size=medium": {
+      "model": "simulated:block/spring"
+    },
+    "facing=up,size=large": {
+      "model": "simulated:block/spring"
+    },
+    "facing=down,size=small": {
+      "model": "simulated:block/spring"
+    },
+    "facing=down,size=medium": {
+      "model": "simulated:block/spring"
+    },
+    "facing=down,size=large": {
+      "model": "simulated:block/spring"
+    }
+  }
+}

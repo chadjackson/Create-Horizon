@@ -5,14 +5,14 @@ Simulated, Aeronautics and Offroad) to this port. It's a ship that is one physic
 lift it with hot air, push it with a propeller, ride it, and set it down again. The rest of the mod, and how it will be
 done, is in [Plan](#plan) below.
 
-- **Code:** `mod/src/machines/airship/` (the glue to the game; `plot.rs` keeps live ships' blocks) and
-  `mod/src/kinetics/src/rules/airship.rs` and `airship_plot.rs` (the rules, tested without the game).
+- **Code:** `mod/src/machines/airship/` (the glue to the game; `plot.rs` keeps live ships' blocks, `joints.rs` joins ships: the Swivel Bearing and Merging Glue) and
+  `mod/src/kinetics/src/rules/airship.rs`, `airship_plot.rs` and `airship_joints.rs` (the rules, tested without the game).
 - **Content:** `tools/content_airship.py` writes the blocks into `content/` in their own namespaces, `simulated:` and
   `aeronautics:`, with the mods' own ids and block states. `tools/content_aeronautics_data.py` imports the mods' MIT
   recipes and tags from the player's jar, keeping only those whose every item, tag and recipe type the port has.
 - **Physics:** [Rapier](https://rapier.rs) 0.36, through `sable-core` from the
-  [Cogtopia port](https://github.com/a11q1/cogtopia-horizon) (MIT), vendored under `mod/src/vendor/`. Sable's own
-  code (PolyForm Shield) isn't used. Credits and licences are in `mod/NOTICE.md`.
+  [Cogtopia port](https://github.com/a11q1/cogtopia-horizon) (MIT), vendored under `mod/src/vendor/`; joints between ships use the same port's
+  `simulated-core` soft constraint solver. Sable's own code (PolyForm Shield) isn't used. Credits and licences are in `mod/NOTICE.md`.
 - **Art:** the mods' art is All Rights Reserved, so the package draws placeholders. Players who own the Aeronautics
   jar can layer the real art over them (below). Nothing of it is committed or packaged.
 
@@ -108,6 +108,16 @@ dimension and puts nothing back.
 | Setting down: refused when faster than 5 blocks/s, turning faster than π/2 rad/s, tilted more than 4°, out of the world, or not near the ground | config (the limits), assumed ("near": ground within a block or two under the lowest blocks) | coded |
 | A ship that is set down returns to blocks, squared to the nearest quarter turn, with its glue | docs, assumed (the tolerance is on the tilt only; a turn about the vertical is squared) | done: 151 envelopes back in the world after landing |
 | A ship is saved with the world and comes back after a restart | assumed (needed to play) | coded |
+| A Swivel Bearing whose cog turns takes the block in front and what its glue holds (glue holding the bearing itself stays behind) into a ship of its own, hinged at the bearing, in the world or on a ship; the bearing's turning top (the link block) goes with it, in the bearing's own cell of that ship | docs (its ponders), data (the link block drops the bearing; an assembled bearing weighs less) , assumed (which glue it takes) | coded |
+| The hinge holds the link block's centre on the bearing's and turns the ship to the bearing's angle, which follows its speed as a Mechanical Bearing's (0.3° a tick per RPM): a servo of stiffness 1600 s⁻² and damping 40 s⁻¹, as a fixed joint turned by that angle in the Cogtopia port's soft constraint solver | measured (1600, 40), assumed (the angle's rate, the blocked axes as stiff as the servo, a correction speed of up to 40 blocks/s) | coded: rules tests hold a four-block arm on a fixed bearing within 0.15 blocks and turn it at 16 RPM within 10° of the bearing |
+| A redstone signal unlocks the bearing: its ship spins freely about the axis; unpowered again it holds the angle the ship had | docs (`Unpowered -> Locked` is the default), assumed (it holds where it is) | coded |
+| The two hinged ships don't collide with each other, and a bearing in the world is no collider for ships | assumed (the link block shares the bearing's cell) | coded |
+| A swivel's ship set down leaves its link block behind and lets its bearing go; a bearing whose ship is gone for 10 s lets go too; bearing and ship find each other again after a restart (the bearing keeps the ship's id and its angle) | assumed | coded |
+| A slime ball clicked on a face of one ship and then of another merges them into one ship (one body, one plot): the smaller is turned about the vertical and moved so the glued faces touch | docs ("A Slime Ball can be used to merge any two Simulated Contraptions"), data (`simulated:merging_glue` is `#c:slime_balls`), assumed (the smaller one moves, a real merge, no glue block left, its momentum not kept, one slime ball used outside creative) | coded |
+| Merging Glue refuses two upward or two downward faces, a horizontal face with a vertical one, the same block, the same ship, a block in the way (in front of either face, or where the moved ship's blocks would land), a face whose block isn't solid, and faces more than 8 blocks apart | docs (its lines), assumed (what support and range mean, the 8) | coded |
+| A Spring item clicked on a face, then on another (in the world or on ships), puts a spring block in front of each and joins them: stretched past its length the ends pull together, squeezed they push apart, on whichever ships they are on | docs (its tooltip: "Connects two blocks with a spring"), data (its `facing` and `size` states) | coded |
+| Its length is the ends' distance when made (1 to 16 blocks, else "Too compressed!"/"Too stretched!", more than 24 apart "Out of range!"); a click with a spring lengthens it by 0.5, sneaking shortens it; a wrench steps both ends through small, medium and large: 40, 160 and 640 N per block of stretch, damped by a tenth of that per block/s, kept within what a 20 Hz step can carry for the masses joined | docs (the clicks and their lines), assumed (every number) | coded |
+| A spring end whose partner is gone for 5 s breaks off and drops | assumed | coded |
 
 ## Differences from the original
 
@@ -116,13 +126,17 @@ dimension and puts nothing back.
   wrench on a propeller) do work. Burners have no value panel yet.
 - **A Propeller Bearing doesn't turn its sails:** they stay where they are on the ship, drawn still, while it pushes.
   Symmetric Sails don't yet give the drag they give in flight.
-- **No merging.** Two ships can't be joined with a slime ball yet. Splitting is coded.
+- **Merging** is a real merge: the smaller ship's blocks move into the larger one's plot at once, and no Merging Glue
+  block stays between them. A ship joined to another by a swivel isn't let go of when merged.
+- **The Swivel Bearing** has no value panel yet (its redstone mode is the default, `Unpowered -> Locked`), doesn't
+  pass a shaft's rotation through to its ship, doesn't say "Too Fast", and isn't disassembled by itself: a Physics
+  Assembler on its ship sets that ship down. Its ship is a ship like any other (it has its own anchor and plot).
 - **Collision:** the world under a ship is whole cubes for the physics (the ship's own blocks have their real shapes),
   and no block is slippery or fragile.
 - **Placement:** blocks are placed in their default state. The assembler always stands on the floor facing north, and
   a propeller points up until set by a command or wrench.
 - **Only these blocks so far:** Physics Assembler, Hot Air Burner, the 16 envelopes, the Wooden and Andesite
-  Propellers, the Smart Propeller, the Propeller Bearing and its Gyroscopic sibling, Levitite and Pearlescent Levitite, the Steam Vent, the 16 Symmetric Sails, the 16 Envelope Encased Shafts, the Steering Wheel, the Throttle Lever and the Mounted Potato Cannon, with the mods' recipes for them (57 recipes and 4 tags imported; the rest wait for their blocks).
+  Propellers, the Smart Propeller, the Propeller Bearing and its Gyroscopic sibling, Levitite and Pearlescent Levitite, the Steam Vent, the 16 Symmetric Sails, the 16 Envelope Encased Shafts, the Steering Wheel, the Throttle Lever, the Mounted Potato Cannon, the Swivel Bearing (with its link block, and the never-placed Merging Glue block) and the Spring, with the mods' recipes for them (62 recipes and 4 tags imported; the rest wait for their blocks).
 - **Storage plots** sit near the world border (x from 29 000 000), one 256-block square per ship. Near the top or bottom
   of the world, the anchor that draws a ship stays at the limit.
 - **The numbers marked `assumed`** in the table are this port's, not the original's.
@@ -136,9 +150,9 @@ dimension and puts nothing back.
    - the Propeller Bearing with Simulated's symmetric sails, the Smart and Gyroscopic propellers;
    - the Steering Wheel and Throttle Lever;
    - Levitite Blend (the fluid that crystallises);
-   - Merging Glue, and joining ships.
+   - Merging Glue, and joining ships (coded: a slime ball merges two ships).
 4. **Simulated's mechanisms:**
-   - joints, springs, ropes, docking and magnets;
+   - joints (the Swivel Bearing and the Spring are coded), the Torsion Spring, ropes, docking and magnets;
    - the sensors, the redstone parts and the Portable Engines;
    - the Physics Staff and Plunger Launcher.
 5. **Offroad:** wheels, suspension, tyres and steering.

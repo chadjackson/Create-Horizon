@@ -21,6 +21,7 @@
 //!   on it and are carried, by the client's collision patch as on Create's own structures.
 //! - **Set down** by a click on any Physics Assembler on it, when slow, level and near the ground (`rules::may_set_down`).
 
+pub mod joints;
 pub mod plot;
 
 use std::collections::{HashMap, HashSet};
@@ -108,6 +109,10 @@ pub const BLOCKS: &[&str] = &[
     "simulated:throttle_lever",
     "simulated:steering_wheel",
     "aeronautics:mounted_potato_cannon",
+    joints::SWIVEL,
+    joints::LINK,
+    joints::MERGING_GLUE,
+    joints::SPRING,
     "aeronautics:white_envelope_encased_shaft",
     "aeronautics:orange_envelope_encased_shaft",
     "aeronautics:magenta_envelope_encased_shaft",
@@ -161,7 +166,7 @@ pub const BLOCKS: &[&str] = &[
 /// impact is 4).
 pub const BLOCK_ENTITIES: &[&str] =
     &[ANCHOR, "aeronautics:wooden_propeller", "aeronautics:andesite_propeller", rules::SMART_PROPELLER, rules::PROPELLER_BEARING, rules::GYRO_BEARING,
-      crate::machines::analog_lever::THROTTLE, crate::machines::fluid_valve_handle::WHEEL, crate::machines::mounted_cannon::ID,
+      crate::machines::analog_lever::THROTTLE, crate::machines::fluid_valve_handle::WHEEL, crate::machines::mounted_cannon::ID, joints::SWIVEL, joints::SPRING,
       "aeronautics:white_envelope_encased_shaft",
       "aeronautics:orange_envelope_encased_shaft",
       "aeronautics:magenta_envelope_encased_shaft",
@@ -744,7 +749,7 @@ fn solid_cells(host: &dyn Host, b: [i32; 6]) -> Vec<IVec3> {
                 }
                 let name = host.block([x, y, z]);
                 // Anchors (a ship's own among them) have no shape: one inside a ship would hold it up.
-                if is_air(&name) || name == ANCHOR || name == super::train_draw::ANCHOR {
+                if is_air(&name) || name == ANCHOR || name == super::train_draw::ANCHOR || joints::not_terrain(&name) {
                     continue;
                 }
                 if engine::solid(&State::parse(&name)) {
@@ -803,6 +808,8 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
         }
         apply_forces(world, ship, position, rotation);
     }
+    // The joints between ships (`joints.rs`): their forces, before the step.
+    joints::step(world, &ships, dimension, now);
     world.advance(rules::TICK);
     // After the step: the poses, the lost ships, the anchors.
     let mut lost = Vec::new();
@@ -826,6 +833,7 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
     }
     for id in lost {
         if let Some(mut ship) = ships.remove(&id) {
+            joints::forget(id);
             world.despawn(ship.body);
             if let Some(a) = ship.anchor {
                 remove_anchor(host, a);
@@ -1494,6 +1502,7 @@ fn set_down(host: &mut dyn Host, id: u64, who: u128) {
         }
     }
     let Some(mut ship) = lock(&SHIPS).remove(&id) else { return };
+    joints::forget(id);
     clear_plot(host, &mut ship);
     if let Some(world) = lock(&LEVELS).get_mut(dimension).and_then(|l| l.world.as_mut()) {
         world.despawn(ship.body);
@@ -1502,6 +1511,8 @@ fn set_down(host: &mut dyn Host, id: u64, who: u128) {
         remove_anchor(host, a);
     }
     let mut moving = ship.moving.clone();
+    // A swivel's link block stays behind: its cell is the bearing's.
+    moving.blocks.retain(|b| !joints::left_behind(&b.state.name));
     // The burners and propellers are written back as they were last set.
     for block in &mut moving.blocks {
         if block.state.name == rules::BURNER {
@@ -1694,7 +1705,10 @@ fn command(host: &mut dyn Host, who: u128, rest: &str) {
             let gone: Vec<Ship> = {
                 let mut ships = lock(&SHIPS);
                 let ids: Vec<u64> = ships.iter().filter(|(_, s)| s.dimension == dimension).map(|(id, _)| *id).collect();
-                ids.into_iter().filter_map(|id| ships.remove(&id)).collect()
+                ids.into_iter().filter_map(|id| {
+                    joints::forget(id);
+                    ships.remove(&id)
+                }).collect()
             };
             if let Some(world) = lock(&LEVELS).get_mut(dimension).and_then(|l| l.world.as_mut()) {
                 for ship in &gone {

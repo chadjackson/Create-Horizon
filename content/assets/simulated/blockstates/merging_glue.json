@@ -1,0 +1,22 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "simulated:block/merging_glue"
+    },
+    "facing=south": {
+      "model": "simulated:block/merging_glue"
+    },
+    "facing=east": {
+      "model": "simulated:block/merging_glue"
+    },
+    "facing=west": {
+      "model": "simulated:block/merging_glue"
+    },
+    "facing=up": {
+      "model": "simulated:block/merging_glue"
+    },
+    "facing=down": {
+      "model": "simulated:block/merging_glue"
+    }
+  }
+}

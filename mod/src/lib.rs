@@ -685,7 +685,7 @@ impl mod_api::Hooks for Mod {
         for &full in machines::airship::BLOCKS {
             let key = r.block_key(full);
             r.block_part(key, parts::CreateBlock { id: full });
-            if full != machines::airship::ANCHOR {
+            if full != machines::airship::ANCHOR && !machines::airship::joints::BLOCK_ONLY.contains(&full) {
                 let item = r.item_key(full);
                 compat::events::note_item(item, full);
                 r.item_part(item, parts::CreateItem { id: full });

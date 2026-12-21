@@ -288,10 +288,89 @@ declare("aeronautics", "mounted_potato_cannon", {
 names["aeronautics"]["block.aeronautics.mounted_potato_cannon"] = "Mounted Potato Cannon"
 tab["aeronautics"].append("aeronautics:mounted_potato_cannon")
 
+# Swivel Bearing: the mod's states (`facing`, `assembled`, `powered`); a kinetic block whose cog turns it. Assembled, the
+# block in front and its glue become a ship hinged to it, with the link block (the bearing's turning top) in the
+# bearing's own cell of that ship. The link block drops the bearing (`data`); Merging Glue is placed by no item and
+# drops nothing (`data`: its item tag is `#c:slime_balls`): this port merges at once and never places it.
+declare("simulated", "swivel_bearing", {
+    "template": "minecraft:glass", "item": True,
+    "properties": props(2.0, "minecraft:copper_block", 13, requires_tool=True),
+    "state_properties": {"facing": {"type": "enum", "values": FACINGS}, "assembled": {"type": "boolean"},
+                         "powered": {"type": "boolean"}},
+    "default_state": {"facing": "up", "assembled": "false", "powered": "false"},
+    "shapes": FULL,
+}, None, {"all": "minecraft:block/stripped_dark_oak_log"},
+    {f"assembled={a},facing={d},powered={p}": {"model": "simulated:block/swivel_bearing"}
+     for a in ("false", "true") for d in FACINGS for p in ("false", "true")})
+names["simulated"]["block.simulated.swivel_bearing"] = "Swivel Bearing"
+tab["simulated"].append("simulated:swivel_bearing")
+
+declare("simulated", "swivel_bearing_link_block", {
+    "template": "minecraft:glass", "item": False,
+    "properties": props(2.0, "minecraft:copper_block", 13, requires_tool=True),
+    "state_properties": {"facing": {"type": "enum", "values": FACINGS}},
+    "default_state": {"facing": "up"},
+    "shapes": FULL,
+}, None, {"all": "minecraft:block/dark_oak_planks"},
+    {f"facing={d}": {"model": "simulated:block/swivel_bearing_link_block"} for d in FACINGS}, item=False, loot=False)
+write(ROOT / "data" / "simulated" / "loot_table" / "blocks" / "swivel_bearing_link_block.json", {
+    "type": "minecraft:block",
+    "pools": [{"rolls": 1, "entries": [{"type": "minecraft:item", "name": "simulated:swivel_bearing"}],
+               "condition": {"type": "minecraft:survives_explosion"}}],
+    "random_sequence": "simulated:blocks/swivel_bearing_link_block",
+})
+names["simulated"]["block.simulated.swivel_bearing_link_block"] = "Swivel Bearing Link Block"
+
+declare("simulated", "merging_glue", {
+    "template": "minecraft:glass", "item": False,
+    "properties": {**props(0.0, "minecraft:slime_block", 1), "occludes": False},
+    "state_properties": {"facing": {"type": "enum", "values": FACINGS}},
+    "default_state": {"facing": "up"},
+    "shapes": {"default": [[0, 0, 0, 1, 0.0625, 1]]}, "collision_shapes": {"default": []},
+}, None, {"all": "minecraft:block/slime_block"},
+    {f"facing={d}": {"model": "simulated:block/merging_glue"} for d in FACINGS}, item=False, loot=False)
+names["simulated"]["block.simulated.merging_glue"] = "Merging Glue"
+
+# Spring: the block at each end of a spring and its item (the mod's states: `facing`, `size`, which a wrench steps).
+SPRING_BOX = [[0.1875, 0.1875, 0.1875, 0.8125, 0.8125, 0.8125]]
+declare("simulated", "spring", {
+    "template": "minecraft:glass", "item": True,
+    "properties": {**props(1.0, "minecraft:iron_block", 6), "occludes": False},
+    "state_properties": {"facing": {"type": "enum", "values": FACINGS},
+                         "size": {"type": "enum", "values": ["small", "medium", "large"]}},
+    "default_state": {"facing": "up", "size": "small"},
+    "shapes": {"default": SPRING_BOX}, "collision_shapes": {"default": SPRING_BOX},
+}, {"parent": "minecraft:block/block", "textures": {"all": "minecraft:block/iron_bars",
+                                                    "particle": "minecraft:block/iron_bars"},
+    "elements": [{"from": [3, 3, 3], "to": [13, 13, 13],
+                  "faces": {f: {"texture": "#all"} for f in ("north", "south", "east", "west", "up", "down")}}]},
+    None, {f"facing={d},size={s}": {"model": "simulated:block/spring"} for d in FACINGS for s in ("small", "medium", "large")})
+names["simulated"]["block.simulated.spring"] = "Spring"
+tab["simulated"].append("simulated:spring")
+
 # The port's own lines (the mods' language files are their art and stay in their jar).
 names["simulated"].update({
     "simulated.gui.assembly.exception.nothing_glued": "Glue the blocks to assemble with Super Glue first",
     "simulated.gui.assembly.exception.too_large": "Too many blocks to assemble",
+    "simulated.merging_glue.only_between_sub_levels": "Can only glue between Simulated Contraptions!",
+    "simulated.merging_glue.same_sub_level": "Cannot glue on the same Simulated Contraption!",
+    "simulated.merging_glue.same_block": "Same block position!",
+    "simulated.merging_glue.invalid_directions.up_up": "Cannot glue two upwards faces together!",
+    "simulated.merging_glue.invalid_directions.down_down": "Cannot glue two downwards faces together!",
+    "simulated.merging_glue.invalid_directions.horizontal_vertical": "Cannot glue horizontal and vertical faces together!",
+    "simulated.merging_glue.out_of_range": "Out of range!",
+    "simulated.merging_glue.block_exists": "A block exists here!",
+    "simulated.merging_glue.not_enough_support": "This face does not have enough support!",
+    "simulated.merging_glue.connection_terminated": "Selection discarded",
+    "simulated.spring.block_exists": "A block exists here!",
+    "simulated.spring.not_enough_support": "This face does not have enough support!",
+    "simulated.spring.out_of_range": "Out of range!",
+    "simulated.spring.same_block": "Same block position!",
+    "simulated.spring.too_compressed": "Too compressed!",
+    "simulated.spring.too_stretched": "Too stretched!",
+    "simulated.spring.new_length": "Length set to %sm",
+    "simulated.spring.min_length": "Length at minimum (%sm)",
+    "simulated.spring.max_length": "Length at maximum (%sm)",
     "simulated.gui.assembly.exception.tooFast": "Moving too fast to disassemble!",
     "simulated.gui.assembly.exception.couldNotAlign": "Could not align Simulated Contraption to disassemble!",
     "simulated.gui.assembly.exception.tooFarFromGround": "Too far from the ground to disassemble!",
