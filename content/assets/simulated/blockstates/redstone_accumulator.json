@@ -1,0 +1,132 @@
+{
+  "variants": {
+    "facing=north,powered=false,powering=false,side_powered=false": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 0
+    },
+    "facing=north,powered=false,powering=false,side_powered=true": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 0
+    },
+    "facing=north,powered=false,powering=true,side_powered=false": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 0
+    },
+    "facing=north,powered=false,powering=true,side_powered=true": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 0
+    },
+    "facing=north,powered=true,powering=false,side_powered=false": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 0
+    },
+    "facing=north,powered=true,powering=false,side_powered=true": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 0
+    },
+    "facing=north,powered=true,powering=true,side_powered=false": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 0
+    },
+    "facing=north,powered=true,powering=true,side_powered=true": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 0
+    },
+    "facing=south,powered=false,powering=false,side_powered=false": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 180
+    },
+    "facing=south,powered=false,powering=false,side_powered=true": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 180
+    },
+    "facing=south,powered=false,powering=true,side_powered=false": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 180
+    },
+    "facing=south,powered=false,powering=true,side_powered=true": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 180
+    },
+    "facing=south,powered=true,powering=false,side_powered=false": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 180
+    },
+    "facing=south,powered=true,powering=false,side_powered=true": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 180
+    },
+    "facing=south,powered=true,powering=true,side_powered=false": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 180
+    },
+    "facing=south,powered=true,powering=true,side_powered=true": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 180
+    },
+    "facing=east,powered=false,powering=false,side_powered=false": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 90
+    },
+    "facing=east,powered=false,powering=false,side_powered=true": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 90
+    },
+    "facing=east,powered=false,powering=true,side_powered=false": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 90
+    },
+    "facing=east,powered=false,powering=true,side_powered=true": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 90
+    },
+    "facing=east,powered=true,powering=false,side_powered=false": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 90
+    },
+    "facing=east,powered=true,powering=false,side_powered=true": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 90
+    },
+    "facing=east,powered=true,powering=true,side_powered=false": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 90
+    },
+    "facing=east,powered=true,powering=true,side_powered=true": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 90
+    },
+    "facing=west,powered=false,powering=false,side_powered=false": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 270
+    },
+    "facing=west,powered=false,powering=false,side_powered=true": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 270
+    },
+    "facing=west,powered=false,powering=true,side_powered=false": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 270
+    },
+    "facing=west,powered=false,powering=true,side_powered=true": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 270
+    },
+    "facing=west,powered=true,powering=false,side_powered=false": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 270
+    },
+    "facing=west,powered=true,powering=false,side_powered=true": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 270
+    },
+    "facing=west,powered=true,powering=true,side_powered=false": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 270
+    },
+    "facing=west,powered=true,powering=true,side_powered=true": {
+      "model": "simulated:block/redstone_accumulator",
+      "y": 270
+    }
+  }
+}

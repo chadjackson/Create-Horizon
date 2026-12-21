@@ -174,6 +174,22 @@ impl Links {
             .map(|e| e.received)
     }
 
+    /// Where the transmitters of a network are and what each gives, for receivers that weigh them
+    /// by where they are (Simulated's Directional and Modulating Linked Receivers). Only those
+    /// giving a signal.
+    pub fn transmitters(&self, level: u8, key: &Key) -> Vec<(Pos, i32)> {
+        self.networks
+            .get(&(level, key.clone()))
+            .map(|network| {
+                network
+                    .iter()
+                    .filter(|e| !e.listening && e.transmit > 0)
+                    .map(|e| (e.pos, e.transmit))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// The link at `pos` reports that it is still there (it ticked at `now`).
     pub fn touch(&mut self, level: u8, key: &Key, pos: Pos, now: i64) {
         if let Some(entry) = self
@@ -363,6 +379,13 @@ mod tests {
         links.add(0, &k, [2, 0, 0], false, 11, 0);
         links.add(0, &k, [3, 0, 0], false, 7, 0);
         assert_eq!(links.received(0, &k, [0, 0, 0]), Some(11));
+        // Each transmitter with what it gives, for the receivers that weigh them by place.
+        let mut sent = links.transmitters(0, &k);
+        sent.sort();
+        assert_eq!(sent, vec![([1, 0, 0], 4), ([2, 0, 0], 11), ([3, 0, 0], 7)]);
+        links.set_transmit(0, &k, [1, 0, 0], 0);
+        assert_eq!(links.transmitters(0, &k).len(), 2);
+        assert!(links.transmitters(0, &key("b", "")).is_empty());
     }
 
     #[test]

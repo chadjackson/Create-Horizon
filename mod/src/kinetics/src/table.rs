@@ -46,6 +46,8 @@ pub struct Networks {
     /// The network each block was in at the last solve, and what each added up to
     /// (`Solution::network_of`, `Solution::networks`).
     stress: HashMap<&'static str, (BTreeMap<Pos, usize>, Vec<Network>)>,
+    /// Analog Transmissions the last solve let slip (`Solution::slipped`).
+    slipped: HashMap<&'static str, BTreeSet<Pos>>,
     /// A block appeared, changed or went away since the last solve.
     dirty: bool,
 }
@@ -99,6 +101,12 @@ impl Networks {
         self.theoretical.get(dimension)?.get(&pos).copied()
     }
 
+    /// Whether the last solve let the Analog Transmission at `pos` slip: it turns as a bare
+    /// shaft, its cogwheel let go ("Too Fast").
+    pub fn slipped_at(&self, dimension: &str, pos: Pos) -> bool {
+        self.slipped.get(dimension).is_some_and(|slipped| slipped.contains(&pos))
+    }
+
     /// The stress, capacity and overstress of the network the block at `pos` was in at the
     /// last solve: what Create's stressometer reads (`KineticNetwork`).
     pub fn network_at(&self, dimension: &str, pos: Pos) -> Option<Network> {
@@ -128,6 +136,7 @@ impl Networks {
         self.theoretical.clear();
         self.breaks.clear();
         self.stress.clear();
+        self.slipped.clear();
         for (&dimension, nodes) in &self.nodes {
             let nodes = nodes.iter().map(|(pos, (node, _))| (*pos, *node)).collect();
             let links: BTreeMap<Pos, Vec<Pos>> = self
@@ -138,6 +147,9 @@ impl Networks {
             let solution = solve_with_links(&nodes, &links);
             self.breaks
                 .insert(dimension, solution.breaks.into_iter().collect());
+            if !solution.slipped.is_empty() {
+                self.slipped.insert(dimension, solution.slipped.into_iter().collect());
+            }
             self.speeds.insert(dimension, solution.speeds);
             self.theoretical.insert(dimension, solution.theoretical);
             self.stress

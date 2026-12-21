@@ -108,6 +108,12 @@ pub const BLOCKS: &[&str] = &[
     "simulated:throttle_lever",
     "simulated:steering_wheel",
     "aeronautics:mounted_potato_cannon",
+    crate::machines::sim_diodes::ACCUMULATOR,
+    crate::machines::sim_diodes::INDUCTOR,
+    crate::machines::sim_gearshift::DIRECTIONAL_GEARSHIFT,
+    crate::machines::sim_gearshift::ANALOG_TRANSMISSION,
+    crate::machines::sim_receivers::DIRECTIONAL,
+    crate::machines::sim_receivers::MODULATING,
     "aeronautics:white_envelope_encased_shaft",
     "aeronautics:orange_envelope_encased_shaft",
     "aeronautics:magenta_envelope_encased_shaft",
@@ -162,6 +168,9 @@ pub const BLOCKS: &[&str] = &[
 pub const BLOCK_ENTITIES: &[&str] =
     &[ANCHOR, "aeronautics:wooden_propeller", "aeronautics:andesite_propeller", rules::SMART_PROPELLER, rules::PROPELLER_BEARING, rules::GYRO_BEARING,
       crate::machines::analog_lever::THROTTLE, crate::machines::fluid_valve_handle::WHEEL, crate::machines::mounted_cannon::ID,
+      crate::machines::sim_diodes::ACCUMULATOR, crate::machines::sim_diodes::INDUCTOR,
+      crate::machines::sim_gearshift::DIRECTIONAL_GEARSHIFT, crate::machines::sim_gearshift::ANALOG_TRANSMISSION,
+      crate::machines::sim_receivers::DIRECTIONAL, crate::machines::sim_receivers::MODULATING,
       "aeronautics:white_envelope_encased_shaft",
       "aeronautics:orange_envelope_encased_shaft",
       "aeronautics:magenta_envelope_encased_shaft",
@@ -1595,6 +1604,25 @@ pub fn solid_sample(host: &dyn Host, pos: Pos, entity: &ModBlockEntity, t: f64) 
         ((p.to_array(), from_dquat(q)), (pp.to_array(), from_dquat(pq)))
     };
     Some(crate::solid::Sample::Free { now: now.0, prev: prev.0, rotation: now.1, prev_rotation: prev.1 })
+}
+
+/// Where a point of a live ship's plot is in the world now, and the ship's turn (x, y, z, w): for blocks on a ship that
+/// measure distances and directions in the world (Simulated's Directional and Modulating Linked Receivers). `None`
+/// for a point in no live plot, and while the ships' table is busy (it is never waited for).
+pub fn plot_point_in_world(dimension: &str, point: [f64; 3]) -> Option<([f64; 3], Quat)> {
+    let cell = point.map(|c| c.floor() as i32);
+    if !plots::in_plot_strip(cell) {
+        return None;
+    }
+    let ships = SHIPS.try_lock().ok()?;
+    let ship = ships.values().find(|ship| {
+        ship.dimension == dimension
+            && ship.plot.as_ref().is_some_and(|p| p.live && plots::from_plot(p.origin, cell).is_some())
+    })?;
+    let origin = ship.plot.as_ref()?.origin;
+    let (position, rotation) = ship.prev?;
+    let local = DVec3::new(point[0] - f64::from(origin[0]), point[1] - f64::from(origin[1]), point[2] - f64::from(origin[2]));
+    Some(((position + rotation * local).to_array(), from_dquat(rotation)))
 }
 
 // --- drawing (client) ----------------------------------------------------------------------------------------------

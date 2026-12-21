@@ -327,6 +327,11 @@ pub enum Joint {
     /// and direction (ratio 1). The chains are links passed to [`solve_with_links`], not
     /// neighbours.
     ChainConveyor,
+    /// Simulated's Analog Transmission (`rules::sim_gearshift`): a shaft through both ends and a
+    /// small cogwheel on `axis` that turns at `slow`/16 of the shaft's speed (16: an Encased
+    /// Cogwheel). Where a network through it would turn something past [`MAX_SPEED`], the
+    /// cogwheel lets go of the shaft instead of breaking ([`Solution::slipped`]).
+    Transmission { axis: Axis, slow: u8 },
 }
 
 /// The shaft ends of a [`Kind::Shafts`] block: a bit per face, in [`Dir::ALL`] order.
@@ -429,6 +434,27 @@ impl Kind {
         })
     }
 
+    /// Simulated's Analog Transmission along `axis`, its cogwheel at `slow`/16 of its shaft
+    /// (clamped to 1..=16).
+    pub fn transmission(axis: Axis, slow: u8) -> Self {
+        Kind::Shafts(Ends {
+            faces: Self::face_bits(&Self::axis_ends(axis)),
+            joint: Joint::Transmission { axis, slow: slow.clamp(1, 16) },
+        })
+    }
+
+    /// How fast this block's cogwheel turns for each RPM of the block: 1 but for an Analog
+    /// Transmission.
+    pub fn cog_scale(self) -> f32 {
+        match self {
+            Kind::Shafts(Ends {
+                joint: Joint::Transmission { slow, .. },
+                ..
+            }) => f32::from(slow) / 16.0,
+            _ => 1.0,
+        }
+    }
+
     /// A powered Gantry Shaft along `facing`'s axis.
     pub fn gantry_shaft(facing: Dir) -> Self {
         Kind::Shafts(Ends {
@@ -455,6 +481,10 @@ impl Kind {
                 joint: Joint::Cog { axis, large },
                 ..
             }) => Some((axis, large)),
+            Kind::Shafts(Ends {
+                joint: Joint::Transmission { axis, .. },
+                ..
+            }) => Some((axis, false)),
             _ => None,
         }
     }
@@ -530,6 +560,22 @@ impl Node {
 
 /// `b`'s speed over `a`'s when the two are connected, `b` being at `a`'s position plus `diff`.
 pub fn ratio(a: Kind, b: Kind, diff: Pos) -> Option<f32> {
+    // A cogwheel that turns at its own share of the block's speed (an Analog Transmission's) meshes
+    // at that share: only the cogwheel joins differ, a shaft end turns with the block.
+    let (sa, sb) = (a.cog_scale(), b.cog_scale());
+    if sa == 1.0 && sb == 1.0 {
+        return ratio_of_blocks(a, b, diff);
+    }
+    if let Some(face) = Dir::from_normal(diff)
+        && a.has_shaft(face)
+        && b.has_shaft(face.opposite())
+    {
+        return ratio_of_blocks(a, b, diff);
+    }
+    ratio_of_blocks(a, b, diff).map(|r| r * sa / sb)
+}
+
+fn ratio_of_blocks(a: Kind, b: Kind, diff: Pos) -> Option<f32> {
     let nonzero = diff.iter().filter(|c| **c != 0).count();
     if diff.iter().any(|c| c.abs() > 1) {
         return None;
@@ -648,6 +694,9 @@ pub struct Solution {
     /// The network each block is in, as an index into `networks`.
     pub network_of: BTreeMap<Pos, usize>,
     pub networks: Vec<Network>,
+    /// Analog Transmissions whose cogwheel let go of their shaft because a network through them
+    /// would turn past [`MAX_SPEED`] (Simulated's "Too Fast"): solved as a bare shaft.
+    pub slipped: Vec<Pos>,
 }
 
 impl Solution {
@@ -722,8 +771,31 @@ pub fn solve(nodes: &BTreeMap<Pos, Node>) -> Solution {
 /// joins two conveyors at the same speed whichever of them lists it, and only between two
 /// Chain Conveyors (`propagateRotationTo` answers 0 for any other block).
 pub fn solve_with_links(nodes: &BTreeMap<Pos, Node>, links: &BTreeMap<Pos, Vec<Pos>>) -> Solution {
-    let plain = solve_once_with_links(nodes, links);
-    rules::speed_controller::resolve_with(nodes, plain, &|driven| solve_once_with_links(driven, links))
+    let solve = |nodes: &BTreeMap<Pos, Node>| {
+        let plain = solve_once_with_links(nodes, links);
+        rules::speed_controller::resolve_with(nodes, plain, &|driven| solve_once_with_links(driven, links))
+    };
+    let mut solution = solve(nodes);
+    if solution.slipped.is_empty() {
+        return solution;
+    }
+    // Analog Transmissions that would turn something too fast let go: solved again with each of
+    // them a bare shaft, until no more slip (each round takes at least one more out).
+    let mut slipped: BTreeSet<Pos> = BTreeSet::new();
+    let mut current = nodes.clone();
+    while !solution.slipped.is_empty() {
+        for pos in std::mem::take(&mut solution.slipped) {
+            if let Some(node) = current.get_mut(&pos)
+                && let Kind::Shafts(Ends { joint: Joint::Transmission { axis, .. }, .. }) = node.kind
+            {
+                node.kind = Kind::Shaft(axis);
+                slipped.insert(pos);
+            }
+        }
+        solution = solve(&current);
+    }
+    solution.slipped = slipped.into_iter().collect();
+    solution
 }
 
 /// How a Sequenced Gearshift's end `face` turns relative to the end the rotation comes in by:
@@ -899,6 +971,15 @@ pub(crate) fn solve_once_with_links(nodes: &BTreeMap<Pos, Node>, links: &BTreeMa
                 .iter()
                 .find(|(_, factor)| (*factor * root_speed).abs() > MAX_SPEED + 1e-3)
                 .map(|(pos, _)| *pos);
+            // Too fast through an Analog Transmission: its cogwheel slips ([`solve_with_links`]
+            // solves again without it) where anything else would break.
+            if jammed.is_some() {
+                solution.slipped.extend(
+                    factors
+                        .keys()
+                        .filter(|pos| nodes[*pos].kind.cog_scale() < 1.0),
+                );
+            }
         }
         if let Some(pos) = jammed {
             solution.breaks.push(pos);

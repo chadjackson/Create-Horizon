@@ -1,0 +1,148 @@
+{
+  "variants": {
+    "axis_along_first=false,facing=north,left_powered=false,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=north,left_powered=false,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=north,left_powered=true,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=north,left_powered=true,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=south,left_powered=false,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=south,left_powered=false,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=south,left_powered=true,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=south,left_powered=true,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=east,left_powered=false,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=east,left_powered=false,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=east,left_powered=true,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=east,left_powered=true,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=west,left_powered=false,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=west,left_powered=false,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=west,left_powered=true,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=west,left_powered=true,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=up,left_powered=false,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=up,left_powered=false,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=up,left_powered=true,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=up,left_powered=true,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=down,left_powered=false,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=down,left_powered=false,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=down,left_powered=true,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=false,facing=down,left_powered=true,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=north,left_powered=false,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=north,left_powered=false,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=north,left_powered=true,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=north,left_powered=true,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=south,left_powered=false,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=south,left_powered=false,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=south,left_powered=true,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=south,left_powered=true,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=east,left_powered=false,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=east,left_powered=false,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=east,left_powered=true,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=east,left_powered=true,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=west,left_powered=false,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=west,left_powered=false,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=west,left_powered=true,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=west,left_powered=true,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=up,left_powered=false,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=up,left_powered=false,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=up,left_powered=true,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=up,left_powered=true,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=down,left_powered=false,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=down,left_powered=false,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=down,left_powered=true,right_powered=false": {
+      "model": "simulated:block/directional_gearshift"
+    },
+    "axis_along_first=true,facing=down,left_powered=true,right_powered=true": {
+      "model": "simulated:block/directional_gearshift"
+    }
+  }
+}

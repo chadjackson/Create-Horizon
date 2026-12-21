@@ -109,7 +109,7 @@ fn slot_frequency(nbt: &Compound, key: &str) -> Frequency {
         .unwrap_or_else(Frequency::empty)
 }
 
-fn key_of(nbt: &Compound) -> Key {
+pub(crate) fn key_of(nbt: &Compound) -> Key {
     Key::new(
         slot_frequency(nbt, FREQUENCY_FIRST),
         slot_frequency(nbt, FREQUENCY_LAST),
@@ -326,11 +326,7 @@ impl Hooks for RedstoneLink {
         if event.entity.id != ID {
             return None;
         }
-        let mut tag = Compound::new();
-        for key in [FREQUENCY_FIRST, FREQUENCY_LAST] {
-            tag.insert(key.into(), slot_tag(slot_stack(&event.entity.nbt, key).as_ref()));
-        }
-        Some(tag)
+        Some(frequency_tag(&event.entity.nbt))
     }
 
     /// `LinkRenderer.renderOnBlockEntity`: each frequency item on its slot
@@ -345,33 +341,8 @@ impl Hooks for RedstoneLink {
         else {
             return;
         };
-        let draw = &mut *event.draw;
-        for (first, key) in [(true, FREQUENCY_FIRST), (false, FREQUENCY_LAST)] {
-            let Some(stack) = slot_stack(&event.entity.nbt, key) else {
-                continue;
-            };
-            let at = slot_centre(facing.normal(), first);
-            // `RedstoneLinkFrequencySlot.rotate`.
-            let (y_turn, x_turn) = if facing.normal()[1] == 0 {
-                (horizontal_angle(facing.normal()) as f32 + 180.0, 0.0)
-            } else {
-                (0.0, if facing == Dir::Up { 90.0 } else { 270.0 })
-            };
-            let block_item = host.default_state(&stack.item).is_some();
-            let set_back = if block_item { 0.0 } else { -0.15 };
-            draw.push();
-            draw.translate([at[0] as f32, at[1] as f32, at[2] as f32]);
-            draw.rotate_about([0.0, 1.0, 0.0], y_turn, [0.0; 3]);
-            draw.rotate_about([1.0, 0.0, 0.0], x_turn, [0.0; 3]);
-            draw.scale([0.4975; 3]);
-            // `renderItemIntoValueBox`: `(!blockItem ? .5f : 1f) + 1 / 64f`.
-            let item_scale = if block_item { 1.0 } else { 0.5 } + 1.0 / 64.0;
-            draw.scale([item_scale; 3]);
-            draw.translate([0.0, 0.0, set_back]);
-            host.draw_item(draw, &stack, DisplayContext::Fixed, None, 0);
-            draw.pop();
-        }
-        draw.keep();
+        draw_frequencies(host, &mut *event.draw, facing, &event.entity.nbt);
+        event.draw.keep();
     }
 
     /// `RedstoneLinkBlock.getStateForPlacement`: facing out of the face clicked.
@@ -444,38 +415,7 @@ impl Hooks for RedstoneLink {
             }
             return Flow::Cancel;
         }
-        // `LinkHandler`: not for spectators or while holding the Wrench (which toggles).
-        if player.game_mode == SPECTATOR || signal::holds_wrench(host) {
-            return Flow::Continue;
-        }
-        let Some(facing) = util::facing(host, pos, "facing") else {
-            return Flow::Continue;
-        };
-        if Dir::from_normal(event.face) != Some(facing) {
-            return Flow::Continue;
-        }
-        let eye = [
-            player.position[0],
-            player.position[1] + f64::from(player.eye_height),
-            player.position[2],
-        ];
-        let Some(local) = front_hit(
-            facing.normal(),
-            pos,
-            eye,
-            view_vector(player.yaw, player.pitch),
-        ) else {
-            return Flow::Continue;
-        };
-        let first = first_slot_hit(facing.normal(), local);
-        let held = host.held_stack(player.uuid).map(|mut stack| {
-            stack.count = 1;
-            stack
-        });
-        if util::first_click(host, player.uuid, pos) {
-            set_frequency(host, pos, first, held);
-        }
-        Flow::Cancel
+        click_slot(host, event)
     }
 
     /// The Wrench: `RedstoneLinkBlock.onWrenched` toggles the mode. Sneaking picks the block up.
@@ -488,6 +428,99 @@ impl Hooks for RedstoneLink {
     }
 }
 
+/// The two frequency slots of a fresh link-like block entity, empty.
+pub(crate) fn empty_slots(nbt: &mut Compound) {
+    nbt.insert(FREQUENCY_FIRST.into(), slot_tag(None));
+    nbt.insert(FREQUENCY_LAST.into(), slot_tag(None));
+}
+
+/// The two frequency items, for a client's update tag.
+pub(crate) fn frequency_tag(nbt: &Compound) -> Compound {
+    let mut tag = Compound::new();
+    for key in [FREQUENCY_FIRST, FREQUENCY_LAST] {
+        tag.insert(key.into(), slot_tag(slot_stack(nbt, key).as_ref()));
+    }
+    tag
+}
+
+/// Where the transmitters on `key` are in `level` and what each gives (for Simulated's receivers, which weigh them by
+/// place: `sim_receivers.rs`). The table is let go before this returns.
+pub(crate) fn transmitters(level: u8, key: &Key) -> Vec<(Pos, i32)> {
+    STATE.lock().map(|state| state.links.transmitters(level, key)).unwrap_or_default()
+}
+
+/// `LinkRenderer.renderOnBlockEntity`: each frequency item on its slot of a link-like block facing `facing`
+/// (`ValueBoxRenderer.renderItemIntoValueBox`: flat items at half size and set back a little).
+pub(crate) fn draw_frequencies(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, facing: Dir, nbt: &Compound) {
+    for (first, key) in [(true, FREQUENCY_FIRST), (false, FREQUENCY_LAST)] {
+        let Some(stack) = slot_stack(nbt, key) else {
+            continue;
+        };
+        let at = slot_centre(facing.normal(), first);
+        // `RedstoneLinkFrequencySlot.rotate`.
+        let (y_turn, x_turn) = if facing.normal()[1] == 0 {
+            (horizontal_angle(facing.normal()) as f32 + 180.0, 0.0)
+        } else {
+            (0.0, if facing == Dir::Up { 90.0 } else { 270.0 })
+        };
+        let block_item = host.default_state(&stack.item).is_some();
+        let set_back = if block_item { 0.0 } else { -0.15 };
+        draw.push();
+        draw.translate([at[0] as f32, at[1] as f32, at[2] as f32]);
+        draw.rotate_about([0.0, 1.0, 0.0], y_turn, [0.0; 3]);
+        draw.rotate_about([1.0, 0.0, 0.0], x_turn, [0.0; 3]);
+        draw.scale([0.4975; 3]);
+        // `renderItemIntoValueBox`: `(!blockItem ? .5f : 1f) + 1 / 64f`.
+        let item_scale = if block_item { 1.0 } else { 0.5 } + 1.0 / 64.0;
+        draw.scale([item_scale; 3]);
+        draw.translate([0.0, 0.0, set_back]);
+        host.draw_item(draw, &stack, DisplayContext::Fixed, None, 0);
+        draw.pop();
+    }
+}
+
+/// `LinkHandler.onBlockActivated` on a link-like block at `event.pos` (one with a `facing` and the two frequency
+/// slots on its front): a click on the front sets the slot it lands on to the item in hand, or clears it. Not for
+/// spectators, a Wrench, or a click elsewhere on the block (`Flow::Continue`).
+pub(crate) fn click_slot(host: &mut dyn Host, event: &RightClickBlockEvent) -> Flow {
+    let pos = event.pos;
+    let Some(player) = host.acting_player() else {
+        return Flow::Continue;
+    };
+    // `LinkHandler`: not for spectators or while holding the Wrench (which toggles).
+    if player.game_mode == SPECTATOR || signal::holds_wrench(host) {
+        return Flow::Continue;
+    }
+    let Some(facing) = util::facing(host, pos, "facing") else {
+        return Flow::Continue;
+    };
+    if Dir::from_normal(event.face) != Some(facing) {
+        return Flow::Continue;
+    }
+    let eye = [
+        player.position[0],
+        player.position[1] + f64::from(player.eye_height),
+        player.position[2],
+    ];
+    let Some(local) = front_hit(
+        facing.normal(),
+        pos,
+        eye,
+        view_vector(player.yaw, player.pitch),
+    ) else {
+        return Flow::Continue;
+    };
+    let first = first_slot_hit(facing.normal(), local);
+    let held = host.held_stack(player.uuid).map(|mut stack| {
+        stack.count = 1;
+        stack
+    });
+    if util::first_click(host, player.uuid, pos) {
+        set_frequency(host, pos, first, held);
+    }
+    Flow::Cancel
+}
+
 /// `RedstoneLinkBlock.toggleMode`: the other mode, powered as the signal beside it says.
 fn toggle_mode(host: &mut dyn Host, pos: Pos) {
     let receiver = flag(host, pos, "receiver");
@@ -498,7 +531,7 @@ fn toggle_mode(host: &mut dyn Host, pos: Pos) {
 
 /// `LinkBehaviour.setFrequency`: puts `stack` (one of it) in a slot, or empties it; the link joins
 /// the network of its new pair of items on its next tick.
-fn set_frequency(host: &mut dyn Host, pos: Pos, first: bool, stack: Option<ItemStack>) {
+pub(crate) fn set_frequency(host: &mut dyn Host, pos: Pos, first: bool, stack: Option<ItemStack>) {
     let key = if first { FREQUENCY_FIRST } else { FREQUENCY_LAST };
     let mut changed = false;
     let wanted = slot_tag(stack.as_ref());
