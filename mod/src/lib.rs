@@ -714,14 +714,19 @@ impl mod_api::Hooks for Mod {
         }
     }
 
-    /// A block changed: a live ship's plot reads itself again (`machines/airship/plot.rs`).
-    fn block_changed(&self, _: &dyn mod_api::LevelHost, event: &mut mod_api::BlockChangedEvent) {
+    /// A block changed: a live ship's plot reads itself again (`machines/airship/plot.rs`), and Levitite Blend looks for heat.
+    fn block_changed(&self, level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockChangedEvent) {
         let dimension = match event.dimension {
             mod_api::LevelDimension::Nether => "minecraft:the_nether",
             mod_api::LevelDimension::End => "minecraft:the_end",
             _ => "minecraft:overworld",
         };
-        machines::airship::plot::changed(dimension, [event.pos.x, event.pos.y, event.pos.z]);
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        machines::airship::plot::changed(dimension, pos);
+        // Levitite Blend and the heat that crystallises it (`machines/levitite_blend.rs`).
+        if let Some(name) = level.state_block(event.new) {
+            machines::levitite_blend::changed(dimension, pos, name);
+        }
     }
 
     /// Worlds saved with beta1 or beta2 list this mod under its old id, `create`: they are this mod's, and their

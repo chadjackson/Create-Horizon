@@ -30,6 +30,11 @@ CONTENT = ROOT / "content"
 NAMESPACES = ("aeronautics", "simulated")
 # 1.21.1 names that 26.3 renamed (the id tables are 1.21.1's).
 RENAMED = {"minecraft:chain": "minecraft:iron_chain"}
+# Fluid tags a recipe may name, as the one fluid the port's recipes take (`{"type": "neoforge:single", "fluid": ...}`).
+FLUID_TAGS = {"c:water": "minecraft:water", "minecraft:water": "minecraft:water", "c:lava": "minecraft:lava",
+              "minecraft:lava": "minecraft:lava"}
+# Fluid tags the port's own recipes take as they are (`{"type": "neoforge:tag", "tag": ...}`).
+FLUID_TAGS_KEPT = {"c:honey", "c:milk"}
 VANILLA_TYPES = ("minecraft:crafting_shaped", "minecraft:crafting_shapeless", "minecraft:stonecutting",
                  "minecraft:smelting", "minecraft:blasting", "minecraft:smoking", "minecraft:campfire_cooking")
 # Tags these mods use that only exist for another mod's blocks (Sable's physics), or for things this port has no
@@ -67,6 +72,22 @@ def vanilla_ids(checkout: Path) -> set[str]:
     return (ids - set(RENAMED)) | set(RENAMED.values())
 
 
+def port_fluids() -> set[str]:
+    """Water, lava and every fluid the port declares (`content/data/<ns>/horizon/fluid/`)."""
+    fluids = {"minecraft:water", "minecraft:lava"} | {"#" + t for t in FLUID_TAGS_KEPT}
+    for f in (CONTENT / "data").glob("*/horizon/fluid/*.json"):
+        fluids.add(f"{f.parent.parent.parent.name}:{f.stem}")
+    return fluids
+
+
+def fluid_id(value: dict) -> str:
+    """The one fluid a fluid ingredient or result names: its id, or the fluid its tag stands for here."""
+    tag = value.get("tag")
+    if tag is not None:
+        return FLUID_TAGS.get(tag, "#" + tag)
+    return value.get("id") or value.get("fluid") or "?"
+
+
 def game_tag(tag: str) -> bool:
     return tag.split(":")[0] in ("c", "minecraft")
 
@@ -74,8 +95,12 @@ def game_tag(tag: str) -> bool:
 def port_ids() -> set[str]:
     ids = set()
     for ns in NAMESPACES:
-        for f in (CONTENT / "data" / ns / "horizon" / "block").glob("*.json"):
-            ids.add(f"{ns}:{f.stem}")
+        for kind in ("block", "item"):
+            for f in (CONTENT / "data" / ns / "horizon" / kind).glob("*.json"):
+                ids.add(f"{ns}:{f.stem}")
+        # A world fluid brings its bucket (`<id>_bucket`) unless it says otherwise.
+        for f in (CONTENT / "data" / ns / "horizon" / "fluid").glob("*.json"):
+            ids.add(f"{ns}:{f.stem}_bucket")
     inventory = json.loads((ROOT / "oracle" / "results" / "inventory.json").read_text(encoding="utf-8"))
     ids |= {e for entries in inventory["registries"].values() for e in entries}
     ids |= {e for entries in inventory["tags"].values() for e in entries}
@@ -87,7 +112,7 @@ def names(value, out: list[tuple[str, str]]):
     if isinstance(value, dict):
         kind = value.get("type")
         if kind in ("neoforge:tag", "fluid_stack", "neoforge:single") or "amount" in value:
-            out.append(("fluid", value.get("tag") or value.get("id") or value.get("fluid") or "?"))
+            out.append(("fluid", fluid_id(value)))
             return
         for key, inner in value.items():
             if key in ("item", "id") and isinstance(inner, str):
@@ -114,8 +139,17 @@ def ingredient_26(value):
     return value
 
 
+def fluid_26(value):
+    """A fluid ingredient as the port's recipes take it: one fluid, `neoforge:single`."""
+    if isinstance(value, dict) and value.get("type") == "neoforge:tag" and value.get("tag") in FLUID_TAGS:
+        return {"type": "neoforge:single", "amount": value["amount"], "fluid": FLUID_TAGS[value["tag"]]}
+    return value
+
+
 def convert(recipe: dict) -> dict:
     recipe = json.loads(json.dumps(recipe))
+    if isinstance(recipe.get("ingredients"), list):
+        recipe["ingredients"] = [fluid_26(v) for v in recipe["ingredients"]]
     if recipe.get("type") in VANILLA_TYPES:
         if "key" in recipe:
             recipe["key"] = {k: ingredient_26(v) for k, v in recipe["key"].items()}
@@ -190,6 +224,7 @@ def main() -> int:
     left_out: dict[str, list[str]] = {}
     keep: list[tuple[str, dict]] = []
     types = known_types()
+    fluids = port_fluids()
     for _, path, value in files:
         parts = path.split("/")
         if len(parts) < 3 or parts[1] != "recipe" or parts[0] not in NAMESPACES:
@@ -197,7 +232,7 @@ def main() -> int:
         named: list[tuple[str, str]] = []
         names({k: v for k, v in value.items() if k != "type"}, named)
         misses = sorted({f"{kind} {RENAMED.get(i, i)}" for kind, i in named
-                         if kind == "fluid"
+                         if (kind == "fluid" and i not in fluids)
                          or (kind == "item" and RENAMED.get(i, i) not in known)
                          or (kind == "tag" and i not in tags_known and not game_tag(i)
                              and not (("item", i) in candidates and entries(("item", i))))})

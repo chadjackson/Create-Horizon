@@ -274,6 +274,31 @@ write(ROOT / "assets" / "simulated" / "items" / "honey_glue.json",
 names["simulated"]["item.simulated.honey_glue"] = "Honey Glue"
 tab["simulated"].append("simulated:honey_glue")
 
+# Levitite Blend: a world fluid (its block and its bucket come with it), mixed from End Stone Powder, zinc and water,
+# that crystallises into Levitite with heat (`mod/src/machines/levitite_blend.rs`). Its colour is `assumed` (a pale
+# violet over water's sprite): the mod's own textures are its art. Flow as water's, slower (`assumed`).
+write(ROOT / "data" / "aeronautics" / "horizon" / "fluid" / "levitite_blend.json", {
+    "sprite": "minecraft:block/water_still", "tint": 0xFFC9A6E8,
+    "world": {"tick_delay": 10, "drop_off": 1, "slope_find_distance": 4},
+})
+write(ROOT / "assets" / "aeronautics" / "blockstates" / "levitite_blend.json",
+      {"variants": {"": {"model": "minecraft:block/water"}}})
+write(ROOT / "assets" / "aeronautics" / "items" / "levitite_blend_bucket.json",
+      {"model": {"type": "minecraft:model", "model": "minecraft:item/water_bucket"}})
+names["aeronautics"].update({"block.aeronautics.levitite_blend": "Levitite Blend",
+                             "fluid.aeronautics.levitite_blend": "Levitite Blend",
+                             "item.aeronautics.levitite_blend_bucket": "Levitite Blend Bucket"})
+tab["aeronautics"].append("aeronautics:levitite_blend_bucket")
+
+# End Stone Powder: crushed End Stone, the blend's solid part.
+write(ROOT / "data" / "aeronautics" / "horizon" / "item" / "end_stone_powder.json", {"template": "minecraft:sugar"})
+write(ROOT / "assets" / "aeronautics" / "models" / "item" / "end_stone_powder.json",
+      {"parent": "minecraft:item/generated", "textures": {"layer0": "minecraft:item/sugar"}})
+write(ROOT / "assets" / "aeronautics" / "items" / "end_stone_powder.json",
+      {"model": {"type": "minecraft:model", "model": "aeronautics:item/end_stone_powder"}})
+names["aeronautics"]["item.aeronautics.end_stone_powder"] = "End Stone Powder"
+tab["aeronautics"].append("aeronautics:end_stone_powder")
+
 # Mounted Potato Cannon: the mod's states (`facing`, `axis_along_first` for its shaft, `powered`, `blocked`).
 declare("aeronautics", "mounted_potato_cannon", {
     "template": "minecraft:glass", "item": True,

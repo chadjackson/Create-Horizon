@@ -19,6 +19,7 @@
   "block.aeronautics.green_envelope_encased_shaft": "Green Envelope Encased Shaft",
   "block.aeronautics.gyroscopic_propeller_bearing": "Gyroscopic Propeller Bearing",
   "block.aeronautics.levitite": "Levitite",
+  "block.aeronautics.levitite_blend": "Levitite Blend",
   "block.aeronautics.light_blue_envelope": "Light Blue Hot Air Envelope",
   "block.aeronautics.light_blue_envelope_encased_shaft": "Light Blue Envelope Encased Shaft",
   "block.aeronautics.light_gray_envelope": "Light Gray Hot Air Envelope",
@@ -45,5 +46,8 @@
   "block.aeronautics.wooden_propeller": "Wooden Propeller",
   "block.aeronautics.yellow_envelope": "Yellow Hot Air Envelope",
   "block.aeronautics.yellow_envelope_encased_shaft": "Yellow Envelope Encased Shaft",
+  "fluid.aeronautics.levitite_blend": "Levitite Blend",
+  "item.aeronautics.end_stone_powder": "End Stone Powder",
+  "item.aeronautics.levitite_blend_bucket": "Levitite Blend Bucket",
   "itemGroup.aeronautics.base": "Create Aeronautics"
 }

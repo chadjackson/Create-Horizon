@@ -107,6 +107,7 @@ pub mod item_screen;
 pub mod item_vault;
 pub mod large_water_wheel;
 pub mod lectern_controller;
+pub mod levitite_blend;
 pub mod linked_controller;
 pub mod logistics_item;
 pub mod logistics_network;

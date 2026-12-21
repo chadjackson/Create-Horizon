@@ -43,6 +43,8 @@
     "aeronautics:green_envelope_encased_shaft",
     "aeronautics:red_envelope_encased_shaft",
     "aeronautics:black_envelope_encased_shaft",
+    "aeronautics:levitite_blend_bucket",
+    "aeronautics:end_stone_powder",
     "aeronautics:mounted_potato_cannon"
   ]
 }
