@@ -268,12 +268,33 @@ struct Groups {
     skip: HashSet<Pos>,
     bearings: Vec<Bearing>,
     mounts: Vec<(Pos, Dir)>,
+    /// `perf`: the cells walled in by still opaque cubes (`rules::hidden_cells`), not drawn.
+    hidden: HashSet<Pos>,
+}
+
+/// Whether a block is an opaque whole cube (`BlockState.isSolidRender`), each state asked once.
+fn opaque_cells(host: &dyn Host, blocks: &[engine::MovedBlock]) -> HashMap<Pos, bool> {
+    use mod_api::HostBlockStates as _;
+    let base = host.new_host();
+    let facts = base.block_states();
+    let mut by_state: HashMap<&State, bool> = HashMap::new();
+    blocks
+        .iter()
+        .map(|b| {
+            let opaque = *by_state.entry(&b.state).or_insert_with(|| {
+                base.block_state_id(&crate::solid::shapes::text(&b.state))
+                    .and_then(|id| facts.is_solid_render(id))
+                    .unwrap_or(false)
+            });
+            (b.local, opaque)
+        })
+        .collect()
 }
 
 /// The bearings' and mounts' groups of each ship, by its anchor, for the structure they were found in.
 static GROUPS: LazyLock<Mutex<HashMap<Pos, (usize, Arc<Groups>)>>> = LazyLock::new(Mutex::default);
 
-fn groups_of(anchor: Pos, parsed: &Arc<Parsed>) -> Arc<Groups> {
+fn groups_of(host: &dyn Host, anchor: Pos, parsed: &Arc<Parsed>) -> Arc<Groups> {
     let key = Arc::as_ptr(parsed) as usize;
     if let Some((k, g)) = lock(&GROUPS).get(&anchor)
         && *k == key
@@ -299,6 +320,7 @@ fn groups_of(anchor: Pos, parsed: &Arc<Parsed>) -> Arc<Groups> {
             }
         }
     }
+    groups.hidden = rules::hidden_cells(&opaque_cells(host, blocks), &groups.skip);
     let groups = Arc::new(groups);
     let mut table = lock(&GROUPS);
     if table.len() > 256 {
@@ -311,14 +333,13 @@ fn groups_of(anchor: Pos, parsed: &Arc<Parsed>) -> Arc<Groups> {
 /// Draws a ship's blocks in its own frame: the sails its Propeller Bearings turn, turning at the bearings' speed
 /// about their axes, and a tire on each Wheel Mount the server says has one.
 pub(super) fn ship_blocks(host: &dyn Host, draw: &mut BlockEntityDraw, anchor: Pos, parsed: &Arc<Parsed>) {
-    let groups = groups_of(anchor, parsed);
+    let groups = groups_of(host, anchor, parsed);
+    let (skip, hidden) = (&groups.skip, &groups.hidden);
+    engine::draw_blocks_but(host, draw, parsed, [0.0; 3], None, &|local| skip.contains(&local) || hidden.contains(&local));
     if groups.bearings.is_empty() && groups.mounts.is_empty() {
-        engine::draw_blocks(host, draw, parsed, [0.0; 3]);
         return;
     }
     let parts = lock(&CLIENT_PARTS).get(&anchor).cloned().unwrap_or_default();
-    let skip = &groups.skip;
-    engine::draw_blocks_but(host, draw, parsed, [0.0; 3], None, &|local| skip.contains(&local));
     let speed = |local: Pos| parts.iter().find(|p| p.local == local);
     for b in &groups.bearings {
         let rpm = speed(b.local).map_or(0.0, |p| p.rpm);

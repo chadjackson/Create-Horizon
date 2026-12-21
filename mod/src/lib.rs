@@ -738,7 +738,8 @@ impl mod_api::Hooks for Mod {
         }
     }
 
-    /// A block changed: a live ship's plot reads itself again (`machines/airship/plot.rs`), and Levitite Blend looks for heat.
+    /// A block changed: a live ship's plot reads itself again (`machines/airship/plot.rs`), a flying ship's terrain takes a
+    /// new block, and Levitite Blend looks for heat.
     fn block_changed(&self, level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockChangedEvent) {
         let dimension = match event.dimension {
             mod_api::LevelDimension::Nether => "minecraft:the_nether",
@@ -747,6 +748,8 @@ impl mod_api::Hooks for Mod {
         };
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         machines::airship::plot::changed(dimension, pos);
+        // And the terrain a flying ship collides with (`machines/airship/mod.rs`).
+        machines::airship::terrain_changed(dimension, pos);
         // Levitite Blend and the heat that crystallises it (`machines/levitite_blend.rs`).
         if let Some(name) = level.state_block(event.new) {
             machines::levitite_blend::changed(dimension, pos, name);

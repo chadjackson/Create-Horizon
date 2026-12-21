@@ -28,9 +28,12 @@ mod fragile;
 pub mod build;
 pub mod plot;
 mod water;
+#[cfg(test)]
+mod bench;
 mod wheels;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use cogtopia_physics_api::{BlockCollider, BodyDesc, BodyId, ForceSink, PhysicsWorld, StepConfig};
@@ -346,6 +349,57 @@ struct Ship {
     plot: Option<plot::Plot>,
     /// The chunks held under it while it flies.
     held: plot::Held,
+    /// What the tick's forces read of its blocks, counted once after they change (`None`: count again).
+    tally: Option<Tally>,
+}
+
+/// `perf`: what [`apply_forces`] reads of a ship's blocks each tick, counted when they change instead: its lifting
+/// floating materials (each with its blocks' count, times their `floating_scale`) and their blocks' middle (local),
+/// its airtight blocks, and for each propeller its block, whether it is reversed and the sails a bearing turns.
+struct Tally {
+    floats: Vec<(&'static physics::Floating, f64)>,
+    float_middle: DVec3,
+    airtight: usize,
+    propellers: HashMap<Pos, PropellerTally>,
+}
+
+struct PropellerTally {
+    block: String,
+    reversed: bool,
+    sails: u32,
+}
+
+impl Tally {
+    fn of(cells: &HashMap<Pos, String>, moving: &Moving, propellers: &[Propeller]) -> Self {
+        let mut floats: Vec<(&'static physics::Floating, f64)> = Vec::new();
+        let (mut mid, mut n) = (DVec3::ZERO, 0.0);
+        let mut airtight = 0;
+        // In a fixed order (the cells' table has none), so a ship's forces add up alike every time.
+        let mut order: Vec<(&Pos, &String)> = cells.iter().collect();
+        order.sort_unstable_by_key(|(p, _)| **p);
+        for (p, name) in order {
+            if rules::is_airtight(name) {
+                airtight += 1;
+            }
+            let Some((f, scale)) = physics::lift_of(name) else { continue };
+            match floats.iter_mut().find(|(m, _)| m.id == f.id) {
+                Some((_, count)) => *count += scale,
+                None => floats.push((f, scale)),
+            }
+            mid += DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2]));
+            n += 1.0;
+        }
+        let propellers = propellers
+            .iter()
+            .filter_map(|p| {
+                let block = cells.get(&p.local)?.clone();
+                let reversed = moving.blocks.iter().any(|b| b.local == p.local && b.state.name == block && b.state.get("reversed") == Some("true"));
+                let sails = if rules::is_sail_bearing(&block) { rules::propeller_sails(cells, p.local, p.facing) } else { 0 };
+                Some((p.local, PropellerTally { block, reversed, sails }))
+            })
+            .collect();
+        Tally { floats, float_middle: if n > 0.0 { mid / n } else { DVec3::ZERO }, airtight, propellers }
+    }
 }
 
 #[derive(Default)]
@@ -440,17 +494,39 @@ fn liftings(cells: &HashMap<Pos, String>, min: Pos, max: Pos, burners: &[Burner]
 }
 
 fn body_desc(moving: &Moving, translation: DVec3, rotation: DQuat) -> BodyDesc {
+    body_desc_merged(moving, translation, rotation, true)
+}
+
+/// [`body_desc`], with the whole cubes of one material merged into few boxes (`merge`) or each block on its own.
+fn body_desc_merged(moving: &Moving, translation: DVec3, rotation: DQuat, merge: bool) -> BodyDesc {
     let mut desc = BodyDesc::from_blocks(None, translation, rotation, IVec3::ZERO, std::iter::empty());
     // Each block collides with its own shape (the game's, once the solid registry has asked for it; a full cube or
     // nothing until then), and weighs its mass however small the shape.
+    // Whole cubes by cell, by material (friction, restitution and density, as bits): merged below.
+    let mut cubes: HashMap<Pos, usize> = HashMap::new();
+    let mut materials: Vec<[u64; 3]> = Vec::new();
+    // `perf`: each state's shape and physics worked out once (a hull is a few states many times over).
+    let mut by_state: HashMap<&State, (Vec<rules::ColliderBox>, physics::Physics)> = HashMap::new();
     for block in &moving.blocks {
-        let shape = crate::solid::shapes::boxes_of(&block.state);
-        let boxes: Vec<([f64; 3], [f64; 3])> = shape.iter().map(|b| (b.min, b.max)).collect();
+        let (colliders, physics) = by_state.entry(&block.state).or_insert_with(|| {
+            let shape = crate::solid::shapes::boxes_of(&block.state);
+            let boxes: Vec<([f64; 3], [f64; 3])> = shape.iter().map(|b| (b.min, b.max)).collect();
+            // Mass, friction and restitution from the data (`rules::airship_physics`), for the block's state.
+            let physics = physics::physics_of(&block.state.name, &|k| block.state.get(k).map(str::to_owned));
+            (rules::collider_boxes(&boxes, physics.mass), physics)
+        });
         let cell = IVec3::new(block.local[0], block.local[1], block.local[2]);
         let at = cell.as_dvec3();
-        // Mass, friction and restitution from the data (`rules::airship_physics`), for the block's state.
-        let physics = physics::physics_of(&block.state.name, &|k| block.state.get(k).map(str::to_owned));
-        for c in rules::collider_boxes(&boxes, physics.mass) {
+        if merge && rules::is_whole_cube(&colliders) && !cubes.contains_key(&block.local) {
+            let key = [physics.friction.to_bits(), physics.restitution.to_bits(), colliders[0].density.to_bits()];
+            let m = materials.iter().position(|k| *k == key).unwrap_or_else(|| {
+                materials.push(key);
+                materials.len() - 1
+            });
+            cubes.insert(block.local, m);
+            continue;
+        }
+        for c in colliders.iter() {
             desc.blocks.push(BlockCollider {
                 block: cell,
                 min: at + DVec3::from_array(c.min),
@@ -460,6 +536,19 @@ fn body_desc(moving: &Moving, translation: DVec3, rotation: DQuat) -> BodyDesc {
                 density: c.density,
             });
         }
+    }
+    // `perf`: the merged boxes weigh, turn and touch as their cubes do, in far fewer colliders.
+    for (min, max, m) in rules::merge_cubes(&cubes) {
+        let [friction, restitution, density] = materials[m].map(f64::from_bits);
+        let min = IVec3::from_array(min);
+        desc.blocks.push(BlockCollider {
+            block: min,
+            min: min.as_dvec3(),
+            max: IVec3::from_array(max).as_dvec3() + DVec3::ONE,
+            friction,
+            restitution,
+            density,
+        });
     }
     desc.linear_damping = rules::DAMPING_PER_S;
     desc.angular_damping = rules::DAMPING_PER_S;
@@ -849,6 +938,7 @@ fn assemble(host: &mut dyn Host, assembler: Pos, who: u128) -> bool {
         born_from: now,
         plot: None,
         held: plot::Held::new(),
+        tally: None,
     };
     let mut ships = lock(&SHIPS);
     let mut ship = ship;
@@ -889,11 +979,34 @@ fn world_box(min: Pos, max: Pos, position: DVec3, rotation: DQuat, margin: i32) 
     ]
 }
 
-/// The world's solid blocks in `b`, for colliders (Create's `solid`: a block with a collision shape).
-/// The world's solid cells in box `b`, each with its friction (`rules::airship_physics`).
-fn solid_cells(host: &dyn Host, b: [i32; 6]) -> Vec<(IVec3, f64)> {
+/// Whether cell `p` was read with box `b`: inside it, and among the first [`TERRAIN_CELLS`] [`solid_cells`] looks at.
+fn read_with(b: [i32; 6], p: Pos) -> bool {
+    if (0..3).any(|i| p[i] < b[i] || p[i] > b[i + 3]) {
+        return false;
+    }
+    let (dz, dy) = (i64::from(b[5] - b[2] + 1), i64::from(b[4] - b[1] + 1));
+    let index = (i64::from(p[0] - b[0]) * dz + i64::from(p[2] - b[2])) * dy + i64::from(p[1] - b[1]);
+    index < TERRAIN_CELLS as i64
+}
+
+/// A world block's friction if the physics stands on it (Create's `solid`: a block with a collision shape), from its
+/// name.
+fn terrain_friction(name: &str) -> Option<f64> {
+    // Anchors (a ship's own among them) have no shape: one inside a ship would hold it up.
+    if is_air(name) || name == ANCHOR || name == super::train_draw::ANCHOR || joints::not_terrain(name) {
+        return None;
+    }
+    engine::solid(&State::parse(name)).then(|| physics::physics_of_name(name).friction)
+}
+
+/// The world's solid cells in box `b`, each with its friction (`rules::airship_physics`), for colliders. `perf`: the
+/// cells read with `old` (the box read before for this ship since the terrain was last cleared, whose colliders are
+/// still there) are skipped, so a ship that moves a block reads only the slab it moved into; each block name is
+/// judged once.
+fn solid_cells(host: &dyn Host, b: [i32; 6], old: Option<[i32; 6]>) -> Vec<(IVec3, f64)> {
     let mut out = Vec::new();
     let mut looked = 0usize;
+    let mut kinds: HashMap<String, Option<f64>> = HashMap::new();
     for x in b[0]..=b[3] {
         for z in b[2]..=b[5] {
             for y in b[1]..=b[4] {
@@ -901,13 +1014,20 @@ fn solid_cells(host: &dyn Host, b: [i32; 6]) -> Vec<(IVec3, f64)> {
                 if looked > TERRAIN_CELLS {
                     return out;
                 }
-                let name = host.block([x, y, z]);
-                // Anchors (a ship's own among them) have no shape: one inside a ship would hold it up.
-                if is_air(&name) || name == ANCHOR || name == super::train_draw::ANCHOR || joints::not_terrain(&name) {
+                if old.is_some_and(|o| read_with(o, [x, y, z])) {
                     continue;
                 }
-                if engine::solid(&State::parse(&name)) {
-                    out.push((IVec3::new(x, y, z), physics::physics_of_name(&name).friction));
+                let name = host.block([x, y, z]);
+                let friction = match kinds.get(&name) {
+                    Some(f) => *f,
+                    None => {
+                        let f = terrain_friction(&name);
+                        kinds.insert(name, f);
+                        f
+                    }
+                };
+                if let Some(friction) = friction {
+                    out.push((IVec3::new(x, y, z), friction));
                 }
             }
         }
@@ -915,11 +1035,64 @@ fn solid_cells(host: &dyn Host, b: [i32; 6]) -> Vec<(IVec3, f64)> {
     out
 }
 
+/// Adds the world's blocks in `b` (those not read with `old`) to the level's terrain, each sliding as the data says
+/// (ice is slippery, honey and soul sand sticky).
+fn read_terrain(world: &mut SableWorld, host: &dyn Host, b: [i32; 6], old: Option<[i32; 6]>) {
+    add_terrain(world, solid_cells(host, b, old));
+}
+
+fn add_terrain(world: &mut SableWorld, cells: Vec<(IVec3, f64)>) {
+    let mut by_friction: Vec<(f64, Vec<IVec3>)> = Vec::new();
+    for (cell, friction) in cells {
+        match by_friction.iter_mut().find(|(f, _)| *f == friction) {
+            Some((_, cells)) => cells.push(cell),
+            None => by_friction.push((friction, vec![cell])),
+        }
+    }
+    for (friction, cells) in by_friction {
+        world.add_static_blocks_with_friction(cells, friction);
+    }
+}
+
+/// `perf`: world blocks that changed while ships fly, by level (`level_key`), for the terrain read round them: a block
+/// placed where a ship's box was read becomes terrain on the next tick. More than [`TERRAIN_NEWS_MAX`] in a tick reads
+/// the boxes again whole.
+static TERRAIN_NEWS: LazyLock<Mutex<[(Vec<Pos>, bool); 3]>> = LazyLock::new(Mutex::default);
+const TERRAIN_NEWS_MAX: usize = 4096;
+/// Whether any ship flies (in any level): the `block_changed` hook notes nothing otherwise.
+static FLYING: AtomicBool = AtomicBool::new(false);
+
+/// The `block_changed` hook: a world block changed (a plot's are the plot's business).
+pub fn terrain_changed(dimension: &str, pos: Pos) {
+    if !FLYING.load(Ordering::Relaxed) || plots::in_plot_strip(pos) {
+        return;
+    }
+    let mut news = lock(&TERRAIN_NEWS);
+    let (cells, overflow) = &mut news[usize::from(level_key(dimension))];
+    if cells.len() < TERRAIN_NEWS_MAX {
+        cells.push(pos);
+    } else {
+        *overflow = true;
+    }
+}
+
+/// The blocks noted for level `key` since its last tick, and whether there were too many to note.
+fn take_terrain_news(key: u8) -> (Vec<Pos>, bool) {
+    let mut news = lock(&TERRAIN_NEWS);
+    let (cells, overflow) = &mut news[usize::from(key)];
+    (std::mem::take(cells), std::mem::take(overflow))
+}
+
 fn level_tick(host: &mut dyn Host, dimension: &str) {
     let now = util::game_time(&*host);
-    let ids: Vec<u64> = lock(&SHIPS).iter().filter(|(_, s)| s.dimension == dimension).map(|(id, _)| *id).collect();
+    let ids: Vec<u64> = {
+        let ships = lock(&SHIPS);
+        FLYING.store(!ships.is_empty(), Ordering::Relaxed);
+        ships.iter().filter(|(_, s)| s.dimension == dimension).map(|(id, _)| *id).collect()
+    };
     let key = level_key(dimension);
     if ids.is_empty() {
+        take_terrain_news(key);
         let mut frames = lock(&FRAMES);
         if !frames.is_empty() {
             frames.retain(|(level, _), _| *level != key);
@@ -932,11 +1105,23 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
     let mut levels = lock(&LEVELS);
     let level = levels.entry(dimension.to_owned()).or_default();
     let world = level.world.get_or_insert_with(new_world);
+    let (news, overflow) = take_terrain_news(key);
     let refreshed = now - level.refreshed_at >= TERRAIN_REFRESH;
     if refreshed {
         world.clear_terrain();
         level.read.clear();
         level.refreshed_at = now;
+    } else if overflow {
+        // Too much changed to follow: every box is read again (what is there stays until the refresh).
+        level.read.clear();
+    } else if !news.is_empty() {
+        // Blocks placed where the ships' boxes were read (a block taken away stays until the refresh, as before).
+        let cells: Vec<(IVec3, f64)> = news
+            .into_iter()
+            .filter(|p| level.read.values().any(|b| read_with(*b, *p)))
+            .filter_map(|p| terrain_friction(&host.block(p)).map(|f| (IVec3::from_array(p), f)))
+            .collect();
+        add_terrain(world, cells);
     }
     let mut ships = lock(&SHIPS);
     let mut born: Vec<Ship> = Vec::new();
@@ -967,18 +1152,9 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
         }
         let Some((position, rotation)) = world.body_world_transform(ship.body) else { continue };
         let b = world_box(ship.min, ship.max, position, rotation, TERRAIN_MARGIN);
-        if level.read.get(id) != Some(&b) {
-            // The world's blocks, each sliding as the data says (ice is slippery, honey and soul sand sticky).
-            let mut by_friction: Vec<(f64, Vec<IVec3>)> = Vec::new();
-            for (cell, friction) in solid_cells(&*host, b) {
-                match by_friction.iter_mut().find(|(f, _)| *f == friction) {
-                    Some((_, cells)) => cells.push(cell),
-                    None => by_friction.push((friction, vec![cell])),
-                }
-            }
-            for (friction, cells) in by_friction {
-                world.add_static_blocks_with_friction(cells, friction);
-            }
+        let old = level.read.get(id).copied();
+        if old != Some(b) {
+            read_terrain(world, &*host, b, old);
             level.read.insert(*id, b);
         }
         apply_forces(world, ship, position, rotation);
@@ -1062,30 +1238,22 @@ fn apply_forces(world: &mut SableWorld, ship: &mut Ship, position: DVec3, rotati
         }
     }
     let velocity = world.state(body).map_or(DVec3::ZERO, |s| s.linear_velocity);
+    if ship.tally.is_none() {
+        ship.tally = Some(Tally::of(&ship.cells, &ship.moving, &ship.propellers));
+    }
+    let Some(tally) = ship.tally.as_ref() else { return };
     // Floating materials that lift (levitite, end stone: the data's `floating_materials`): they hold the ship up (never
     // more than its weight) and resist slow motion, at their blocks' centre.
-    let mut floats: Vec<(&'static physics::Floating, f64)> = Vec::new();
-    let (mut mid, mut n) = (DVec3::ZERO, 0.0);
-    for (p, name) in &ship.cells {
-        let Some((f, scale)) = physics::lift_of(name) else { continue };
-        match floats.iter_mut().find(|(m, _)| m.id == f.id) {
-            Some((_, count)) => *count += scale,
-            None => floats.push((f, scale)),
-        }
-        mid += DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2]));
-        n += 1.0;
-    }
-    if !floats.is_empty() {
+    if !tally.floats.is_empty() {
         let mass = world.state(body).map_or(0.0, |s| s.mass);
-        let force = DVec3::from_array(physics::floating_force(&floats, mass, velocity.to_array()));
+        let force = DVec3::from_array(physics::floating_force(&tally.floats, mass, velocity.to_array()));
         if force.length_squared() > 0.0 {
-            world.apply_force_at(body, force, position + rotation * (mid / n + DVec3::splat(0.5)));
+            world.apply_force_at(body, force, position + rotation * (tally.float_middle + DVec3::splat(0.5)));
             pushed = true;
         }
     }
     // The envelopes' and wool's air drag (`aeronautics:simple_drag`), through the centre of mass.
-    let airtight = ship.cells.values().filter(|name| rules::is_airtight(name)).count();
-    let drag = DVec3::from_array(rules::drag(airtight, velocity.to_array()));
+    let drag = DVec3::from_array(rules::drag(tally.airtight, velocity.to_array()));
     if drag.length_squared() > 0.0 {
         world.apply_force(body, drag);
     }
@@ -1095,20 +1263,19 @@ fn apply_forces(world: &mut SableWorld, ship: &mut Ship, position: DVec3, rotati
         }
         let n = p.facing.normal();
         let mut axis = rotation * DVec3::new(f64::from(n[0]), f64::from(n[1]), f64::from(n[2]));
-        if ship.cells.get(&p.local).is_some_and(|name| name == rules::SMART_PROPELLER) {
+        let found = tally.propellers.get(&p.local);
+        let block = found.map_or("", |t| t.block.as_str());
+        if block == rules::SMART_PROPELLER {
             // It pitches about its pivot to face as near up as it can (`p.facing` holds the pivot, as east or south).
             match rules::smart_thrust_direction(axis.to_array()) {
                 Some(d) => axis = DVec3::from_array(d),
                 None => continue,
             }
         }
-        let reversed = ship
-            .cells
-            .get(&p.local)
-            .is_some_and(|name| ship.moving.blocks.iter().any(|b| b.local == p.local && b.state.name == *name && b.state.get("reversed") == Some("true")));
+        let reversed = found.is_some_and(|t| t.reversed);
         let centre = position + rotation * (DVec3::new(f64::from(p.local[0]), f64::from(p.local[1]), f64::from(p.local[2])) + DVec3::splat(0.5));
-        let gyro = ship.cells.get(&p.local).is_some_and(|name| name == rules::GYRO_BEARING);
-        let thrust = if ship.cells.get(&p.local).is_some_and(|name| rules::is_sail_bearing(name)) {
+        let gyro = block == rules::GYRO_BEARING;
+        let thrust = if rules::is_sail_bearing(block) {
             // The sail plane is the block in front of the bearing.
             let front = centre + axis;
             let push = if gyro {
@@ -1119,7 +1286,7 @@ fn apply_forces(world: &mut SableWorld, ship: &mut Ship, position: DVec3, rotati
             } else {
                 axis
             };
-            let sails = rules::propeller_sails(&ship.cells, p.local, p.facing);
+            let sails = found.map_or(0, |t| t.sails);
             let force = rules::bearing_thrust(p.rpm, sails, reversed, velocity.dot(push), front.y);
             if force != 0.0 {
                 world.apply_force_at(body, push * force, front);
@@ -1127,7 +1294,6 @@ fn apply_forces(world: &mut SableWorld, ship: &mut Ship, position: DVec3, rotati
             }
             continue;
         } else {
-            let block = ship.cells.get(&p.local).map_or("", String::as_str);
             rules::propeller_thrust(block, p.rpm, reversed, velocity.dot(axis), centre.y)
         };
         if thrust != 0.0 {
@@ -1292,6 +1458,7 @@ fn revive(host: &mut dyn Host, pos: Pos, entity: &ModBlockEntity) {
         born_from: pose.time,
         plot: saved_plot(&entity.nbt),
         held: plot::Held::new(),
+        tally: None,
     });
 }
 
@@ -1430,6 +1597,18 @@ fn resync(host: &mut dyn Host, ship: &mut Ship, world: &mut SableWorld) -> Vec<S
     let glue = std::mem::take(&mut ship.moving.glue);
     let mut moving = engine::capture(host, ship.moving.anchor, &found, &[], &local_of);
     moving.glue = glue;
+    // `perf`: nothing changed (the read every few seconds, mostly): the ship stays as it is, its balloons and parts
+    // not worked out again.
+    let old = &ship.moving;
+    if old.sails == moving.sails
+        && old.disabled == moving.disabled
+        && old.anchor == moving.anchor
+        && old.blocks.len() == moving.blocks.len()
+        && old.blocks.iter().zip(&moving.blocks).all(|(a, b)| a.local == b.local && a.state == b.state && a.data == b.data)
+    {
+        ship.moving.glue = moving.glue;
+        return Vec::new();
+    }
     let before: HashSet<Pos> = ship.moving.blocks.iter().map(|b| b.local).collect();
     let after: HashSet<Pos> = moving.blocks.iter().map(|b| b.local).collect();
     let mut parted = Vec::new();
@@ -1467,6 +1646,7 @@ fn resync(host: &mut dyn Host, ship: &mut Ship, world: &mut SableWorld) -> Vec<S
     ship.propellers = refreshed_propellers(&moving, &ship.propellers);
     ship.lifting = liftings(&cells, min, max, &ship.burners, &ship.lifting);
     ship.cells = cells;
+    ship.tally = None;
     if before != after {
         ship.min = min;
         ship.max = max;
@@ -1529,6 +1709,7 @@ fn split_off(world: &mut SableWorld, dimension: &str, moving: Moving, pose: (DVe
         born_from: 0,
         plot: None,
         held: plot::Held::new(),
+        tally: None,
     })
 }
 
@@ -1651,6 +1832,7 @@ pub fn clicked(host: &mut dyn Host, anchor: Pos, local: Pos, name: &str, who: u1
                 let reversed = block.state.get("reversed") == Some("true");
                 block.state.set("reversed", if reversed { "false" } else { "true" });
             }
+            ship.tally = None;
             let moving = ship.moving.clone();
             ship.data_at = i64::MIN;
             drop(ships);
@@ -2263,6 +2445,118 @@ mod tests {
         assert_eq!(l.len(), 1);
         assert_eq!(l[0].burners, vec![0, 1]);
         assert_eq!(l[0].balloon.cells.len(), 27);
+    }
+
+    /// A 6 x 3 x 5 hull of planks with a stone keel, a glass row and a lever: three materials of whole cubes and a
+    /// block with no shape.
+    fn hull() -> Moving {
+        let mut blocks = Vec::new();
+        for x in 0..6 {
+            for y in 0..3 {
+                for z in 0..5 {
+                    let name = match (y, z) {
+                        (0, 2) => "minecraft:stone",
+                        (2, 0) => "minecraft:glass",
+                        _ => "minecraft:oak_planks",
+                    };
+                    blocks.push(engine::MovedBlock { local: [x, y, z], state: State::new(name), data: None });
+                }
+            }
+        }
+        blocks.push(engine::MovedBlock { local: [2, 3, 2], state: State::new("minecraft:lever"), data: None });
+        Moving { anchor: [0, 0, 0], blocks, glue: Vec::new(), sails: 0, disabled: None }
+    }
+
+    #[test]
+    fn merged_colliders_weigh_and_turn_as_the_blocks_do() {
+        let moving = hull();
+        let at = DVec3::new(3.0, 70.0, -2.0);
+        let merged = body_desc_merged(&moving, at, DQuat::IDENTITY, true);
+        let single = body_desc_merged(&moving, at, DQuat::IDENTITY, false);
+        assert_eq!(single.blocks.len(), moving.blocks.len());
+        assert!(merged.blocks.len() <= 8, "{} colliders", merged.blocks.len());
+        let mut world = new_world();
+        let a = world.spawn_body(merged).unwrap();
+        let b = world.spawn_body(single).unwrap();
+        let (ma, mb) = (world.body_mass_properties(a).unwrap(), world.body_mass_properties(b).unwrap());
+        assert!((ma.mass - mb.mass).abs() < 1e-4 * mb.mass, "{} {}", ma.mass, mb.mass);
+        assert!((ma.centre_of_mass - mb.centre_of_mass).length() < 1e-4, "{} {}", ma.centre_of_mass, mb.centre_of_mass);
+        let scale = mb.inertia.to_cols_array().iter().fold(0.0f64, |m, v| m.max(v.abs()));
+        for (x, y) in ma.inertia.to_cols_array().iter().zip(mb.inertia.to_cols_array()) {
+            assert!((x - y).abs() < 1e-4 * scale, "{:?} {:?}", ma.inertia, mb.inertia);
+        }
+    }
+
+    #[test]
+    fn a_ship_of_merged_colliders_rests_on_the_ground_as_one_of_single_blocks() {
+        let rest = |merge: bool| {
+            let mut world = new_world();
+            world.add_static_blocks((-4..10).flat_map(|x| (-4..9).map(move |z| IVec3::new(x, 63, z))));
+            // Dropped from half a block up, a little turned, onto the stone floor.
+            let turn = DQuat::from_rotation_y(0.2);
+            let body = world.spawn_body(body_desc_merged(&hull(), DVec3::new(0.0, 64.5, 0.0), turn, merge)).unwrap();
+            for _ in 0..100 {
+                world.advance(rules::TICK);
+            }
+            let (p, q) = world.body_world_transform(body).unwrap();
+            let v = world.state(body).unwrap().linear_velocity;
+            (p, q, v)
+        };
+        let (pa, qa, va) = rest(true);
+        let (pb, qb, vb) = rest(false);
+        assert!((pa.y - 64.0).abs() < 0.02 && (pb.y - 64.0).abs() < 0.02, "{pa} {pb}");
+        assert!((pa - pb).length() < 0.02, "{pa} {pb}");
+        assert!(qa.angle_between(qb) < 0.01, "{qa} {qb}");
+        assert!(va.length() < 0.05 && vb.length() < 0.05, "{va} {vb}");
+    }
+
+    #[test]
+    fn the_terrain_read_after_a_move_is_the_new_slab_only() {
+        struct Floor;
+        impl Host for Floor {
+            fn block(&self, pos: Pos) -> String {
+                if pos[1] <= 63 { "minecraft:stone".to_owned() } else { "minecraft:air".to_owned() }
+            }
+        }
+        let b = [0, 60, 0, 9, 66, 9];
+        let all = solid_cells(&Floor, b, None);
+        assert_eq!(all.len(), 10 * 4 * 10);
+        let moved = [1, 60, 0, 10, 66, 9];
+        let new: Vec<IVec3> = solid_cells(&Floor, moved, Some(b)).into_iter().map(|(c, _)| c).collect();
+        assert_eq!(new.len(), 4 * 10);
+        assert!(new.iter().all(|c| c.x == 10));
+        // What both reads add is what reading the moved box whole adds.
+        let mut world = new_world();
+        read_terrain(&mut world, &Floor, b, None);
+        read_terrain(&mut world, &Floor, moved, Some(b));
+        let mut whole = new_world();
+        read_terrain(&mut whole, &Floor, b, None);
+        read_terrain(&mut whole, &Floor, moved, None);
+        assert_eq!(world.terrain_blocks(), whole.terrain_blocks());
+        // A box past the cap: only the cells the first read reached count as read.
+        assert!(read_with([0, 0, 0, 9, 9, 9], [9, 9, 9]) && !read_with([0, 0, 0, 999, 99, 999], [999, 99, 999]));
+    }
+
+    #[test]
+    fn the_tally_counts_what_the_tick_used_to_count() {
+        let mut moving = hull();
+        moving.blocks.push(engine::MovedBlock { local: [0, 3, 0], state: State::new("aeronautics:levitite"), data: None });
+        moving.blocks.push(engine::MovedBlock { local: [4, 3, 0], state: State::new("aeronautics:levitite"), data: None });
+        moving.blocks.push(engine::MovedBlock { local: [1, 3, 4], state: State::new("aeronautics:white_envelope"), data: None });
+        moving.blocks.push(engine::MovedBlock {
+            local: [5, 3, 4],
+            state: State::new("aeronautics:wooden_propeller").with("facing", "east").with("reversed", "true"),
+            data: None,
+        });
+        let (cells, _, _) = cells_of(&moving);
+        let propellers = refreshed_propellers(&moving, &[]);
+        let t = Tally::of(&cells, &moving, &propellers);
+        assert_eq!(t.airtight, 1);
+        assert_eq!(t.floats.len(), 1);
+        assert!((t.floats[0].1 - 2.0).abs() < 1e-12);
+        assert_eq!(t.float_middle, DVec3::new(2.0, 3.0, 0.0));
+        let p = &t.propellers[&[5, 3, 4]];
+        assert!(p.reversed && p.block == "aeronautics:wooden_propeller" && p.sails == 0);
     }
 
     #[test]

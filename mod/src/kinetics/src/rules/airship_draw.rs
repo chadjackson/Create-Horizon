@@ -388,6 +388,22 @@ pub fn degrees_per_tick(rpm: f32) -> f32 {
     if rpm.is_finite() { rpm * 0.3 } else { 0.0 }
 }
 
+/// `perf`: the cells of a drawn ship nobody can see. A cell is hidden when each of its six neighbours is on the ship,
+/// an opaque whole cube (`opaque`: `BlockState.isSolidRender`) and drawn still (not in `moving`, the parts a bearing
+/// turns): none of its faces can show from anywhere. The cells in `moving` are never hidden themselves.
+pub fn hidden_cells(opaque: &HashMap<Pos, bool>, moving: &HashSet<Pos>) -> HashSet<Pos> {
+    let covers = |p: Pos| opaque.get(&p).copied().unwrap_or(false) && !moving.contains(&p);
+    opaque
+        .keys()
+        .copied()
+        .filter(|p| !moving.contains(p))
+        .filter(|p| Dir::ALL.iter().all(|d| {
+            let n = d.normal();
+            covers([p[0] + n[0], p[1] + n[1], p[2] + n[2]])
+        }))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -495,5 +511,24 @@ mod tests {
         assert_eq!(back, parts);
         assert!(decode_parts(&[0; 5]).is_none());
         assert_eq!(degrees_per_tick(10.0), 3.0);
+    }
+
+    #[test]
+    fn only_cells_walled_in_by_still_opaque_cubes_are_hidden() {
+        // A solid 3 x 3 x 3 cube of stone: only its middle is hidden.
+        let mut opaque: HashMap<Pos, bool> = HashMap::new();
+        for x in 0..3 {
+            for y in 0..3 {
+                for z in 0..3 {
+                    opaque.insert([x, y, z], true);
+                }
+            }
+        }
+        assert_eq!(hidden_cells(&opaque, &HashSet::new()), HashSet::from([[1, 1, 1]]));
+        // A glass face beside it shows it; so does a neighbour a bearing turns.
+        opaque.insert([1, 2, 1], false);
+        assert!(hidden_cells(&opaque, &HashSet::new()).is_empty());
+        opaque.insert([1, 2, 1], true);
+        assert!(hidden_cells(&opaque, &HashSet::from([[0, 1, 1]])).is_empty());
     }
 }
