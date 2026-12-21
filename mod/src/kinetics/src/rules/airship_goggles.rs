@@ -284,6 +284,36 @@ pub fn goggle_lines(lang: &Lang, facts: &Facts) -> Vec<Line> {
     tooltip
 }
 
+/// The ship's cell that a world block whose middle is at `local` (in the ship's frame) stands for: the occupied cell
+/// holding that point, else the occupied cell of those the block overlaps whose middle is nearest (a ship rarely sits
+/// on the world's grid: it bobs and drifts, so a block named by its world cell may be partly in the next cell).
+/// `None` when the block overlaps no occupied cell.
+pub fn ship_cell_near(local: [f64; 3], occupied: &dyn Fn([i32; 3]) -> bool) -> Option<[i32; 3]> {
+    if !local.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let holding = local.map(|v| v.floor() as i32);
+    if occupied(holding) {
+        return Some(holding);
+    }
+    let mut best: Option<([i32; 3], f64)> = None;
+    for dx in [-0.5, 0.5] {
+        for dy in [-0.5, 0.5] {
+            for dz in [-0.5, 0.5] {
+                let cell = [(local[0] + dx).floor() as i32, (local[1] + dy).floor() as i32, (local[2] + dz).floor() as i32];
+                if !occupied(cell) {
+                    continue;
+                }
+                let d: f64 = (0..3).map(|i| (f64::from(cell[i]) + 0.5 - local[i]).powi(2)).sum();
+                if best.is_none_or(|(_, b)| d < b) {
+                    best = Some((cell, d));
+                }
+            }
+        }
+    }
+    best.map(|(cell, _)| cell)
+}
+
 /// Every key [`goggle_lines`] may ask for, for the content's language file and its tests.
 pub fn keys() -> impl Iterator<Item = &'static str> {
     ENGLISH.iter().map(|(k, _)| *k)
@@ -390,6 +420,20 @@ mod tests {
         assert!(out.len() > 4);
         let none = Facts { readout: Readout::Floating { lift: 2.0 }, kinetic: Some((0.0, 0.0)) };
         assert_eq!(goggle_lines(&lang(), &none).len(), 2);
+    }
+
+    #[test]
+    fn a_world_block_finds_the_ship_cell_it_overlaps_most() {
+        let occupied = |c: [i32; 3]| c == [1, 1, -1] || c == [1, 0, -1];
+        // On the grid: the cell itself.
+        assert_eq!(ship_cell_near([1.5, 1.5, -0.5], &occupied), Some([1, 1, -1]));
+        // The ship sank 0.6 under the block named: the block's middle is in the empty cell above, the levitite below.
+        assert_eq!(ship_cell_near([1.5, 2.1, -0.5], &occupied), Some([1, 1, -1]));
+        // Drifted 0.3 sideways too.
+        assert_eq!(ship_cell_near([1.8, 2.1, -0.2], &occupied), Some([1, 1, -1]));
+        // Nothing overlapped.
+        assert_eq!(ship_cell_near([4.5, 1.5, -0.5], &occupied), None);
+        assert_eq!(ship_cell_near([f64::NAN, 1.5, -0.5], &occupied), None);
     }
 
     #[test]
