@@ -162,6 +162,16 @@ mod tests {
     }
 
     #[test]
+    fn the_scenes_shot_from_eight_blocks_west_meets_the_rafts_assembler() {
+        // The in-game scene: the eye 7.5 blocks west of the ship's origin (its assembler) and 1.62 above, aimed at
+        // the middle of the plank east of the assembler; the raft is local x 0..3 (the assembler at x 0), z -1..1.
+        let raft = |c: [i32; 3]| c[1] == 0 && (0..=3).contains(&c[0]) && (-1..=1).contains(&c[2]);
+        let (cell, t) = first_cell([-7.5, 1.62, 0.5], [9.0, -1.12, 6e-17], RANGE, &raft).unwrap();
+        assert_eq!(cell, [0, 0, 0]);
+        assert!((t - 7.5 / (9.0f64 / 9.0f64.hypot(1.12))).abs() < 1e-6, "{t}");
+    }
+
+    #[test]
     fn a_hundred_shots_break_it_and_a_tank_pays_instead() {
         assert_eq!(wear(98, 1), Wear::Damaged(99));
         assert_eq!(wear(99, 1), Wear::Broken);

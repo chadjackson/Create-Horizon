@@ -125,6 +125,7 @@ pub mod packager;
 pub mod piston;
 pub mod placard;
 pub mod plough;
+pub mod plunger;
 pub mod ponder_anim;
 pub mod ponder_arm;
 pub mod ponder_belt;
