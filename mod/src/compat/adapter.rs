@@ -1306,6 +1306,12 @@ impl Host for Adapter<'_> {
         host.level(dimension).and_then(|level| level.best_neighbor_signal(host, pos)).unwrap_or(0)
     }
 
+    fn side_signal(&mut self, dimension: &str, pos: [i32; 3], side: Direction) -> Option<i32> {
+        let host = self.host_opt()?;
+        let n = crate::dir(side).normal();
+        host.level(dimension)?.signal(host, [pos[0] + n[0], pos[1] + n[1], pos[2] + n[2]], side)
+    }
+
     fn window(&self) -> bool {
         matches!(self, Adapter::Client(_) | Adapter::ClientMut(_))
     }
