@@ -134,6 +134,10 @@ fn decode_uncached(level: &dyn LevelHost, state: BlockStateId) -> Option<Decoded
     let powering = signal::boolean(level, state, "powering")?;
     let facing = signal::horizontal_facing(level, state)?;
     signal::boolean(level, state, "powered")?;
+    // Simulated's Redstone Accumulator has these too, and `side_powered`: it is `sim_diodes.rs`'s.
+    if signal::boolean(level, state, "side_powered").is_some() {
+        return None;
+    }
     let (kind, inverted) = if let Some(inverted) = signal::boolean(level, state, "inverted") {
         (DecodedKind::Brass, inverted)
     } else if signal::boolean(level, state, "powered_side").is_some() {

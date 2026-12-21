@@ -288,6 +288,92 @@ declare("aeronautics", "mounted_potato_cannon", {
 names["aeronautics"]["block.aeronautics.mounted_potato_cannon"] = "Mounted Potato Cannon"
 tab["aeronautics"].append("aeronautics:mounted_potato_cannon")
 
+# Simulated's redstone parts. Placeholders: a slab for the two diodes, casings for the gearshift and transmission, a
+# tablet like the Redstone Link's for the receivers. The states are the mod's own (its block state files).
+SIDES4 = ["north", "south", "east", "west"]
+TURN4 = {"north": 0, "east": 90, "south": 180, "west": 270}
+ALL_FACES = ("north", "south", "east", "west", "up", "down")
+
+
+def boxes_model(texture, boxes):
+    return {"parent": "minecraft:block/block", "textures": {"all": texture, "particle": texture},
+            "elements": [{"from": f, "to": t, "faces": {s: {"texture": "#all"} for s in ALL_FACES}} for f, t in boxes]}
+
+
+DIODE_SHAPE = {"default": [[0, 0, 0, 1, 0.125, 1]]}
+for name, texture, title, props_of, defaults in (
+        ("redstone_accumulator", "minecraft:block/smooth_stone", "Redstone Accumulator",
+         {"facing": SIDES4, "powered": ["false", "true"], "side_powered": ["false", "true"], "powering": ["false", "true"]},
+         {"facing": "north", "powered": "false", "side_powered": "false", "powering": "false"}),
+        ("redstone_inductor", "minecraft:block/cut_copper", "Redstone Inductor",
+         {"facing": SIDES4, "inverted": ["false", "true"], "powered": ["false", "true"]},
+         {"facing": "north", "inverted": "false", "powered": "false"})):
+    keys = sorted(props_of)
+    combos = [{}]
+    for k in keys:
+        combos = [{**c, k: v} for c in combos for v in props_of[k]]
+    declare("simulated", name, {
+        "template": "minecraft:glass", "item": True,
+        "properties": {**props(0.0, "minecraft:stone", 11), "occludes": False},
+        "state_properties": {k: ({"type": "boolean"} if props_of[k] == ["false", "true"] else {"type": "enum", "values": props_of[k]})
+                             for k in keys},
+        "default_state": defaults,
+        "shapes": DIODE_SHAPE, "collision_shapes": DIODE_SHAPE,
+    }, boxes_model(texture, [([0, 0, 0], [16, 2, 16]), ([7, 2, 7], [9, 5, 9])]), None,
+        {",".join(f"{k}={c[k]}" for k in keys): {"model": f"simulated:block/{name}", "y": TURN4[c["facing"]]}
+         for c in combos})
+    names["simulated"][f"block.simulated.{name}"] = title
+    tab["simulated"].append(f"simulated:{name}")
+
+# Directional Gearshift: `facing`, `axis_along_first` (its shaft across the facing), `left_powered`, `right_powered`.
+declare("simulated", "directional_gearshift", {
+    "template": "minecraft:glass", "item": True,
+    "properties": props(2.0, "minecraft:oak_planks", 11),
+    "state_properties": {"axis_along_first": {"type": "boolean"}, "facing": {"type": "enum", "values": FACINGS},
+                         "left_powered": {"type": "boolean"}, "right_powered": {"type": "boolean"}},
+    "default_state": {"axis_along_first": "false", "facing": "north", "left_powered": "false", "right_powered": "false"},
+    "shapes": FULL,
+}, None, {"all": "minecraft:block/polished_andesite"},
+    {f"axis_along_first={a},facing={d},left_powered={l},right_powered={r}": {"model": "simulated:block/directional_gearshift"}
+     for a in ("false", "true") for d in FACINGS for l in ("false", "true") for r in ("false", "true")})
+names["simulated"]["block.simulated.directional_gearshift"] = "Directional Gearshift"
+tab["simulated"].append("simulated:directional_gearshift")
+
+# Analog Transmission: `axis`, `powered`.
+declare("simulated", "analog_transmission", {
+    "template": "minecraft:glass", "item": True,
+    "properties": props(2.0, "minecraft:copper_block", 15),
+    "state_properties": {"axis": {"type": "enum", "values": ["x", "y", "z"]}, "powered": {"type": "boolean"}},
+    "default_state": {"axis": "y", "powered": "false"},
+    "shapes": FULL,
+}, None, {"all": "minecraft:block/cut_copper"},
+    {f"axis={a},powered={p}": {"model": "simulated:block/analog_transmission",
+                               **({"x": 90} if a == "z" else {"x": 90, "y": 90} if a == "x" else {})}
+     for a in ("x", "y", "z") for p in ("false", "true")})
+names["simulated"]["block.simulated.analog_transmission"] = "Analog Transmission"
+tab["simulated"].append("simulated:analog_transmission")
+
+# The two Linked Receivers: tablets on the block behind them, like the Redstone Link (`facing`, `powered`).
+TABLET = {"up": [0.125, 0, 0.125, 0.875, 0.1875, 0.875], "down": [0.125, 0.8125, 0.125, 0.875, 1, 0.875],
+          "north": [0.125, 0.125, 0.8125, 0.875, 0.875, 1], "south": [0.125, 0.125, 0, 0.875, 0.875, 0.1875],
+          "east": [0, 0.125, 0.125, 0.1875, 0.875, 0.875], "west": [0.8125, 0.125, 0.125, 1, 0.875, 0.875]}
+TABLET_TURNS = {"up": {}, "down": {"x": 180}, "north": {"x": 90}, "south": {"x": 90, "y": 180},
+                "east": {"x": 90, "y": 90}, "west": {"x": 90, "y": 270}}
+for name, texture, title in (("directional_linked_receiver", "minecraft:block/polished_blackstone", "Directional Linked Receiver"),
+                             ("modulating_linked_receiver", "minecraft:block/gold_block", "Modulating Linked Receiver")):
+    shapes = {"property": "facing", "values": {d: [box] for d, box in TABLET.items()}}
+    declare("simulated", name, {
+        "template": "minecraft:glass", "item": True,
+        "properties": {**props(1.0, "minecraft:oak_planks", 15), "occludes": False},
+        "state_properties": {"facing": {"type": "enum", "values": FACINGS}, "powered": {"type": "boolean"}},
+        "default_state": {"facing": "up", "powered": "false"},
+        "shapes": shapes, "collision_shapes": shapes,
+    }, boxes_model(texture, [([2, 0, 2], [14, 3, 14])]), None,
+        {f"facing={d},powered={p}": {"model": f"simulated:block/{name}", **TABLET_TURNS[d]}
+         for d in FACINGS for p in ("false", "true")})
+    names["simulated"][f"block.simulated.{name}"] = title
+    tab["simulated"].append(f"simulated:{name}")
+
 # The port's own lines (the mods' language files are their art and stay in their jar).
 names["simulated"].update({
     "simulated.gui.assembly.exception.nothing_glued": "Glue the blocks to assemble with Super Glue first",

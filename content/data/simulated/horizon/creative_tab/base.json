@@ -21,6 +21,12 @@
     "simulated:green_symmetric_sail",
     "simulated:red_symmetric_sail",
     "simulated:black_symmetric_sail",
-    "simulated:honey_glue"
+    "simulated:honey_glue",
+    "simulated:redstone_accumulator",
+    "simulated:redstone_inductor",
+    "simulated:directional_gearshift",
+    "simulated:analog_transmission",
+    "simulated:directional_linked_receiver",
+    "simulated:modulating_linked_receiver"
   ]
 }

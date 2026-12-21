@@ -46,7 +46,7 @@ pub fn hooks() -> Box<dyn Hooks> {
 }
 
 /// The speed of the shaft end the block at `side` of `pos` points at it, if it has one.
-fn neighbour_speed(host: &dyn Host, pos: Pos, side: Dir) -> Option<f32> {
+pub(crate) fn neighbour_speed(host: &dyn Host, pos: Pos, side: Dir) -> Option<f32> {
     let at = util::add(pos, side.normal());
     let dimension = host.dimension();
     let networks = kinetic::networks();
