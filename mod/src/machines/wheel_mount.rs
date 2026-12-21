@@ -90,7 +90,7 @@ impl Hooks for WheelMount {
             return;
         }
         let facing = facing_at(&*host, event.pos);
-        let node = Node { impact: rules::MOUNT_IMPACT, ..Node::passive(Kind::shafts(&[facing.opposite()])) };
+        let node = Node { impact: create_kinetics::rules::airship_config::current().wheel_mount_impact as f32, ..Node::passive(Kind::shafts(&[facing.opposite()])) };
         let Some((_, changed)) = kinetic::tick(host, event.pos, event.entity, node) else { return };
         if changed {
             host.block_entity_sync(event.pos);

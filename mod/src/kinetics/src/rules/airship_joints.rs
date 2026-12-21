@@ -47,11 +47,21 @@ pub fn degrees_per_tick(rpm: f64) -> f64 {
 
 /// The bearing's angle after a tick at `rpm`, in degrees (kept unwrapped: the servo follows the long way round).
 pub fn swivel_advance(angle: f64, rpm: f64) -> f64 {
-    if rpm.abs() > SWIVEL_MAX_RPM {
+    if !(rpm.abs() <= swivel_max_rpm()) {
         return angle;
     }
     let next = angle + degrees_per_tick(rpm);
     if next.is_finite() { next } else { angle }
+}
+
+/// `config`: `blocks.max_swivel_bearing_speed` in force ([`SWIVEL_MAX_RPM`] by default).
+pub fn swivel_max_rpm() -> f64 {
+    super::airship_config::current().max_swivel_bearing_speed
+}
+
+/// `config`: `assembly.mergingGlueRange` in force ([`MERGE_RANGE`] by default).
+pub fn merge_range() -> f64 {
+    super::airship_config::current().merging_glue_range
 }
 
 /// `docs`: by default (`Unpowered -> Locked`) a bearing holds its ship's angle unless powered.
@@ -355,7 +365,13 @@ pub const ROPE_MIN: f64 = 1.0;
 /// `assumed`: a winch reels one block of rope per turn of its shaft; positive speed reels in.
 pub fn winch_reel(length: f64, rpm: f64) -> f64 {
     let next = length - rpm / 60.0 / 20.0;
-    if next.is_finite() { next.clamp(ROPE_MIN, ROPE_RANGE) } else { length }
+    if next.is_finite() { next.clamp(ROPE_MIN, rope_range()) } else { length }
+}
+
+/// `config`: `blocks.max_rope_range` in force ([`ROPE_RANGE`] by default), never under [`ROPE_MIN`].
+pub fn rope_range() -> f64 {
+    let range = super::airship_config::current().max_rope_range;
+    if range.is_finite() { range.max(ROPE_MIN) } else { ROPE_RANGE }
 }
 
 /// Why two rope ends can't be joined (`docs`: "A pair of Rope Winches cannot connect").
@@ -390,7 +406,7 @@ pub fn rope_length(a: &str, b: &str, same: bool, distance: f64) -> Result<f64, R
         Err(RopeRefusal::SameBlock)
     } else if a == ROPE_WINCH && b == ROPE_WINCH {
         Err(RopeRefusal::TwoWinches)
-    } else if !distance.is_finite() || distance > ROPE_RANGE {
+    } else if !distance.is_finite() || distance > rope_range() {
         Err(RopeRefusal::OutOfRange)
     } else {
         Ok(distance.max(ROPE_MIN))
@@ -408,7 +424,7 @@ pub fn rope_pull(length: f64, distance: f64, apart_speed: f64, mass: f64, dt: f6
 
 /// Whether a rope this far past its length snaps.
 pub fn rope_snaps(length: f64, distance: f64) -> bool {
-    distance > length + ROPE_STRETCH
+    distance > length + super::airship_config::current().max_rope_winch_stretch
 }
 
 // --- the Docking Connector and the Redstone Magnet ---------------------------------------------------------------------
@@ -435,13 +451,25 @@ pub fn docking_pull(distance: f64) -> f64 {
     if !(distance.is_finite() && distance <= DOCKING_REACH) {
         return 0.0;
     }
-    DOCKING_STRENGTH * (distance / DOCKING_LOCK_DISTANCE).min(1.0)
+    let c = super::airship_config::current();
+    let lock = c.docking_connector_distance;
+    if !(lock > 0.0) {
+        return c.docking_connector_strength;
+    }
+    c.docking_connector_strength * (distance / lock).min(1.0)
+}
+
+/// `config`: `physics.dockingConnectorStrength` in force ([`DOCKING_STRENGTH`] by default): also the torque that turns
+/// two connectors to face each other.
+pub fn docking_strength() -> f64 {
+    super::airship_config::current().docking_connector_strength
 }
 
 /// Whether two extended connectors, their fronts `distance` apart and their facings `angle` degrees from facing each
 /// other, lock.
 pub fn docks(distance: f64, angle: f64) -> bool {
-    distance <= DOCKING_LOCK_DISTANCE && angle <= DOCKING_LOCK_ANGLE
+    let c = super::airship_config::current();
+    distance <= c.docking_connector_distance && angle <= c.docking_connector_angle
 }
 
 /// The force between two magnet poles `r` apart with strengths `a` and `b` (signed: north +, south -, scaled by
@@ -451,18 +479,39 @@ pub fn pole_force(a: f64, b: f64, r: f64) -> f64 {
     if !(r.is_finite() && r <= MAGNET_REACH) {
         return 0.0;
     }
-    MAGNET_STRENGTH * a * b / (r * r).max(0.25)
+    super::airship_config::current().redstone_magnet_strength * a * b / (r * r).max(0.25)
 }
 
 /// A force and a torque scaled down so they accelerate a body of `mass` and least inertia `inertia` no more than the
-/// configured clamps.
+/// configured clamps (the docking connector's: [`clamp_pull_by`] takes the magnet's).
 pub fn clamp_pull(force: [f64; 3], torque: [f64; 3], mass: f64, inertia: f64) -> ([f64; 3], [f64; 3]) {
+    clamp_pull_by(PullKind::Docking, force, torque, mass, inertia)
+}
+
+/// What pulls: a Docking Connector or a Redstone Magnet, each with its own clamps (`config`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PullKind {
+    Docking,
+    Magnet,
+}
+
+/// [`clamp_pull`] with `puller`'s clamps in force.
+pub fn clamp_pull_by(puller: PullKind, force: [f64; 3], torque: [f64; 3], mass: f64, inertia: f64) -> ([f64; 3], [f64; 3]) {
+    let c = super::airship_config::current();
+    let (linear, angular) = match puller {
+        PullKind::Docking => (c.docking_linear_clamp, c.docking_angular_clamp),
+        PullKind::Magnet => (c.magnet_linear_clamp, c.magnet_angular_clamp),
+    };
+    clamp_pull_to(force, torque, mass, inertia, linear, angular)
+}
+
+fn clamp_pull_to(force: [f64; 3], torque: [f64; 3], mass: f64, inertia: f64, linear: f64, angular: f64) -> ([f64; 3], [f64; 3]) {
     let len = |v: [f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     let scale = |v: [f64; 3], limit: f64| {
         let n = len(v);
         if n > limit && n > 0.0 { v.map(|c| c * limit / n) } else { v }
     };
-    (scale(force, PULL_LINEAR_CLAMP * mass.max(0.0)), scale(torque, PULL_ANGULAR_CLAMP * inertia.max(0.0)))
+    (scale(force, linear.max(0.0) * mass.max(0.0)), scale(torque, angular.max(0.0) * inertia.max(0.0)))
 }
 
 // --- the Creative Physics Staff ------------------------------------------------------------------------------------------

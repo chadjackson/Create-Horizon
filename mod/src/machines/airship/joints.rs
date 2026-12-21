@@ -313,13 +313,14 @@ pub(super) fn step(world: &mut SableWorld, ships: &HashMap<u64, Ship>, dimension
         j.solver.max_correction_velocity = MAX_CORRECTION;
         let axis = dvec(j.facing.normal());
         let anchor_b = DVec3::splat(0.5);
+        let (hold_stiffness, hold_damping) = create_kinetics::rules::airship_config::current().swivel_hold();
         let spec = if j.locked {
             ConstraintSpec::fixed_at(HINGE, a, b, anchor_a, anchor_b)
         } else {
             ConstraintSpec::hinge(HINGE, a, b, anchor_a, anchor_b, axis, None)
         }
-        .with_stiffness(rules::SWIVEL_STIFFNESS)
-        .with_damping(rules::SWIVEL_DAMPING);
+        .with_stiffness(hold_stiffness)
+        .with_damping(hold_damping);
         let (turn, rate) = if j.locked { (DQuat::from_axis_angle(axis, j.target), j.rate) } else { (DQuat::IDENTITY, 0.0) };
         let mut sink = Turned { world: &mut *world, body: a, turn, axis, rate, anchor: anchor_a };
         j.solver.solve(&[spec], &mut sink, rules_tick());
@@ -394,7 +395,7 @@ fn swivel_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     let Some(facing) = util::facing(&*host, pos, "facing") else { return };
     let shaft = rules::swivel_shaft(facing);
     let top = shaft.sign() > 0;
-    let node = Node { impact: rules::SWIVEL_IMPACT, ..Node::passive(Kind::encased_cog(facing.axis(), false, top, !top)) };
+    let node = Node { impact: create_kinetics::rules::airship_config::current().swivel_bearing_impact as f32, ..Node::passive(Kind::encased_cog(facing.axis(), false, top, !top)) };
     let Some((rpm, changed)) = kinetic::tick(host, pos, event.entity, node) else { return };
     if changed {
         host.block_entity_sync(pos);
@@ -466,7 +467,7 @@ fn swivel_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         j.parent = parent;
         j.facing = facing;
         j.target = angle.to_radians();
-        let fast = f64::from(rpm).abs() > rules::SWIVEL_MAX_RPM;
+        let fast = !(f64::from(rpm).abs() <= rules::swivel_max_rpm());
         j.rate = if locked && !fast { rules::degrees_per_tick(f64::from(rpm)).to_radians() * 20.0 } else { 0.0 };
         j.locked = locked;
         j.seen = now;
@@ -655,7 +656,7 @@ fn plan_merge(first: &Pick, second: u64, local: Pos, face: Dir, dimension: &str)
     rules::merge_faces(world_face(qa, first.face), world_face(qb, face)).map_err(Some)?;
     let face_point = |p: DVec3, q: DQuat, cell: Pos, f: Dir| p + q * (dvec(cell) + DVec3::splat(0.5) + dvec(f.normal()) * 0.5);
     let gap = (face_point(pa, qa, first.local, first.face) - face_point(pb, qb, local, face)).length();
-    if gap > rules::MERGE_RANGE {
+    if !(gap <= rules::merge_range()) {
         return Err(Some(MergeRefusal::OutOfRange));
     }
     for (ship, cell, f) in [(a, first.local, first.face), (b, local, face)] {
@@ -691,7 +692,7 @@ fn plan_merge(first: &Pick, second: u64, local: Pos, face: Dir, dimension: &str)
             max[i] = max[i].max(m[i]);
         }
     }
-    if !plots::fits(min, max) || keep.moving.blocks.len() + join.moving.blocks.len() > create_kinetics::rules::airship::MAX_BLOCKS {
+    if !plots::fits(min, max) || keep.moving.blocks.len() + join.moving.blocks.len() > create_kinetics::rules::airship::max_blocks() {
         return Err(Some(MergeRefusal::TooLarge));
     }
     let keep_origin = keep.plot.as_ref().map(|p| p.origin).ok_or(None)?;

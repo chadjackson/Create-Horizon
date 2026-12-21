@@ -256,7 +256,19 @@ pub const BLOCK_ENTITIES: &[&str] =
     ];
 
 /// `config`: `kinetics.stressValues.v2.impact` of the wooden and andesite propellers.
-const PROPELLER_IMPACT: f32 = 4.0;
+/// `config`: each propeller's stress impact (`kinetics.stressValues.v2.impact`): 4 for the Wooden, Andesite and Smart
+/// Propellers, 2 for the Propeller Bearing and its Gyroscopic sibling.
+fn propeller_impact(block: &str) -> f32 {
+    let c = create_kinetics::rules::airship_config::current();
+    let impact = match block {
+        "aeronautics:andesite_propeller" => c.andesite_propeller_impact,
+        rules::SMART_PROPELLER => c.smart_propeller_impact,
+        rules::PROPELLER_BEARING => c.propeller_bearing_impact,
+        rules::GYRO_BEARING => c.gyro_bearing_impact,
+        _ => c.wooden_propeller_impact,
+    };
+    impact as f32
+}
 
 // --- the ship at run time (server) -----------------------------------------------------------------------------
 
@@ -392,7 +404,8 @@ fn liftings(cells: &HashMap<Pos, String>, min: Pos, max: Pos, burners: &[Burner]
     let mut out: Vec<Lifting> = Vec::new();
     for (i, burner) in burners.iter().enumerate() {
         let cell = |c: [i32; 3]| cells.get(&c).cloned();
-        let Some(balloon) = rules::balloon(burner.local, min, max, &cell) else { continue };
+        let range = rules::balloon_range(cells.get(&burner.local).map_or(rules::BURNER, String::as_str));
+        let Some(balloon) = rules::balloon_within(burner.local, min, max, range, &cell) else { continue };
         if let Some(shared) = out.iter_mut().find(|l| l.balloon.cells.first() == balloon.cells.first()) {
             shared.burners.push(i);
             continue;
@@ -607,7 +620,7 @@ fn read_parts(nbt: &Compound) -> (Vec<Burner>, Vec<Propeller>, Vec<f64>) {
         .filter_map(|c| {
             Some(Burner {
                 local: pos_of(util::get(c, "Local"))?,
-                output: double_of(c, "Output").clamp(0.0, rules::VENT_MAX.max(rules::BURNER_MAX)),
+                output: double_of(c, "Output").clamp(0.0, rules::panel_max(rules::STEAM_VENT).max(rules::panel_max(rules::BURNER))),
                 on: util::boolean(c, "On"),
                 power: 15,
             })
@@ -742,7 +755,7 @@ fn assemble(host: &mut dyn Host, assembler: Pos, who: u128) -> bool {
         say(host, who, "simulated.gui.assembly.exception.nothing_glued", "Glue the blocks to assemble with Super Glue first");
         return true;
     }
-    if found.len() > rules::MAX_BLOCKS {
+    if found.len() > rules::max_blocks() {
         say(host, who, "simulated.gui.assembly.exception.too_large", "Too many blocks to assemble");
         return true;
     }
@@ -1076,7 +1089,8 @@ fn apply_forces(world: &mut SableWorld, ship: &mut Ship, position: DVec3, rotati
             }
             continue;
         } else {
-            rules::thrust(p.rpm, reversed, velocity.dot(axis), centre.y)
+            let block = ship.cells.get(&p.local).map_or("", String::as_str);
+            rules::propeller_thrust(block, p.rpm, reversed, velocity.dot(axis), centre.y)
         };
         if thrust != 0.0 {
             world.apply_force_at(body, axis * thrust, centre);
@@ -1199,7 +1213,7 @@ fn revive(host: &mut dyn Host, pos: Pos, entity: &ModBlockEntity) {
     let Some(pose) = saved else { return };
     let Some(Tag::Compound(structure)) = util::get(&entity.nbt, engine::CONTRAPTION) else { return };
     let Some(moving) = Moving::from_nbt(structure) else { return };
-    if moving.blocks.is_empty() || moving.blocks.len() > rules::MAX_BLOCKS {
+    if moving.blocks.is_empty() || moving.blocks.len() > rules::max_blocks() {
         return;
     }
     let dimension = host.dimension();
@@ -1826,7 +1840,9 @@ fn vent_output(host: &dyn Host, at: Pos, now: Option<i64>) -> f64 {
     if let Some(now) = now {
         boiler::register(host.dimension(), tank.controller, at, boiler::Attached::Engine, now);
     }
-    panel_at(host, at, rules::STEAM_VENT) * f64::from(tank.boiler.engine_efficiency(tank.size).clamp(0.0, 1.0))
+    // `config`: steam lifts `physics.steamStrength` where hot air lifts `hotAirStrength`, so a vent's steam counts as
+    // that share of hot air in the balloon (the same at the defaults).
+    panel_at(host, at, rules::STEAM_VENT) * f64::from(tank.boiler.engine_efficiency(tank.size).clamp(0.0, 1.0)) * rules::steam_share()
 }
 
 /// Where a propeller points: its `facing`; for a Smart Propeller, which has none, its pivot (`axis`), as east or south.
@@ -1839,7 +1855,7 @@ fn pivot_or_facing(state: &State) -> Dir {
     }
 }
 
-/// A propeller on its shaft: a kinetic block with one shaft face, out of its back, that takes `PROPELLER_IMPACT`.
+/// A propeller on its shaft: a kinetic block with one shaft face, out of its back, that takes its `propeller_impact`.
 fn propeller_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     let shafts = if event.entity.id == rules::SMART_PROPELLER {
         // `assumed`: its shaft runs along its pivot axis, through both ends.
@@ -1850,7 +1866,7 @@ fn propeller_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         vec![facing.opposite()]
     };
     let node = create_kinetics::Node {
-        impact: PROPELLER_IMPACT,
+        impact: propeller_impact(event.entity.id.as_str()),
         ..create_kinetics::Node::passive(create_kinetics::Kind::shafts(&shafts))
     };
     let _ = crate::kinetic::tick(host, event.pos, event.entity, node);
@@ -1859,7 +1875,8 @@ fn propeller_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
 // --- `/airship` (operators) ----------------------------------------------------------------------------------------
 
 /// `/airship list` tells how many ships run in the player's dimension; `/airship clear` removes them all, blocks and
-/// all (for test worlds: nothing is put back).
+/// all (for test worlds: nothing is put back); `/airship config` lists the config values in force that differ from the
+/// defaults, `/airship config <key>` tells one (`hotAirStrength` or `physics.hotAirStrength`).
 fn command(host: &mut dyn Host, who: u128, rest: &str) {
     let dimension = host.dimension();
     let line = match rest.trim() {
@@ -1913,7 +1930,17 @@ fn command(host: &mut dyn Host, who: u128, rest: &str) {
             }
             format!("Removed {n} simulated contraption(s)")
         }
-        _ => "/airship [list | clear]".to_owned(),
+        "config" => {
+            let config = create_kinetics::rules::airship_config::current();
+            let changed = create_kinetics::rules::airship_config::describe(&config);
+            if changed.is_empty() { "Airship config: all defaults".to_owned() } else { format!("Airship config:\n{}", changed.join("\n")) }
+        }
+        other if other.starts_with("config ") => {
+            let key = other["config ".len()..].trim();
+            let config = create_kinetics::rules::airship_config::current();
+            create_kinetics::rules::airship_config::lookup(&config, key).unwrap_or_else(|| format!("No airship config key {key}"))
+        }
+        _ => "/airship [list | clear | config [key]]".to_owned(),
     };
     host.tell(who, Text::literal(line));
 }

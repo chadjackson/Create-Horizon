@@ -79,7 +79,8 @@ fn auger_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     let cog = event.entity.id == AUGER_COG;
     let axis = axis_at(&*host, pos);
     let kind = if cog { Kind::Cogwheel(axis) } else { Kind::Shaft(axis) };
-    let node = Node { impact: rules::AUGER_IMPACT, ..Node::passive(kind) };
+    let impact = if cog { create_kinetics::rules::airship_config::current().auger_cog_impact } else { create_kinetics::rules::airship_config::current().auger_shaft_impact };
+    let node = Node { impact: impact as f32, ..Node::passive(kind) };
     let Some((rpm, changed)) = kinetic::tick(host, pos, event.entity, node) else { return };
     // Its place in the line.
     let section =

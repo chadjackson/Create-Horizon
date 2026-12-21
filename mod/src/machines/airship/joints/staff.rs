@@ -142,7 +142,8 @@ pub(super) fn step(world: &mut SableWorld, ships: &HashMap<u64, Ship>, dimension
             h.target = DVec3::from_array(rules::staff_point(l.eye, l.yaw, l.pitch, distance));
         }
         let Some(ship) = ships.get(&h.ship) else { continue };
-        hold(world, &mut h.solver, ground, h.target, ship.body, h.local, h.turn, rules::STAFF_STIFFNESS, rules::STAFF_DAMPING);
+        let (stiffness, damping) = create_kinetics::rules::airship_config::current().staff_hold();
+        hold(world, &mut h.solver, ground, h.target, ship.body, h.local, h.turn, stiffness, damping);
     }
     staff.looks = looks;
 }

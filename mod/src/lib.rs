@@ -648,6 +648,8 @@ const CREATE_RECIPE_TYPES: &[&str] = &[
 
 /// The mod's id up to 0.1.5 (beta1, beta2). It became `create_rs`: the registry keeps `create` for an archived port.
 const OLD_ID: &str = "create";
+/// This mod's id (`horizon-mod.toml`).
+const MOD_ID: &str = "create_rs";
 
 /// Whether a world names the old id as a mod that is no longer loaded.
 fn renamed_from_old_id(mismatches: &[mod_api::ModMismatch]) -> bool {
@@ -746,6 +748,28 @@ impl mod_api::Hooks for Mod {
     fn mod_mismatch(&self, _: mod_api::HostSide, event: &mut mod_api::ModMismatchEvent<'_>) {
         if renamed_from_old_id(event.mismatches) {
             event.resolved.push(OLD_ID.to_owned().into());
+        }
+    }
+
+    /// Simulated's, Aeronautics' and Offroad's server configs (`config/create_rs/<mod>-server.toml`, a world's
+    /// `serverconfig/` copy first), with their keys and defaults: `rules::airship_config`.
+    fn register_configs(&self, _: mod_api::HostSide<'_>, event: &mut mod_api::RegisterConfigsEvent<'_>) {
+        use create_kinetics::rules::airship_config::{self as config, File};
+        for file in File::ALL {
+            event.configs.push(mod_api::Config::new(MOD_ID, mod_api::ConfigKind::Server, &config::default_text(file)).file(file.path()));
+        }
+    }
+
+    fn config_loading(&self, _: mod_api::HostSide<'_>, event: &mut mod_api::ConfigLoadingEvent<'_>) {
+        if event.config.mod_id == MOD_ID {
+            create_kinetics::rules::airship_config::install(&event.config.file, &event.config.text);
+        }
+    }
+
+    /// A config file saved while the world runs: its new values hold from the next tick.
+    fn config_reloading(&self, _: mod_api::HostSide<'_>, event: &mut mod_api::ConfigReloadingEvent<'_>) {
+        if event.config.mod_id == MOD_ID {
+            create_kinetics::rules::airship_config::install(&event.config.file, &event.config.text);
         }
     }
 

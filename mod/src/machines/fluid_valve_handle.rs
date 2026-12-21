@@ -227,7 +227,8 @@ impl Hooks for Handles {
         handle.cooldown = with_cooldowns(|all| all.get(&key).copied().unwrap_or(0));
         let node = Node {
             generated: crank_speed(handle.in_use, handle.clockwise(), facing),
-            capacity: rules::CAPACITY,
+            // `config`: Simulated's `kinetics.stressValues.v2.capacity.steering_wheel` (16) for the Steering Wheel.
+            capacity: if event.entity.id == WHEEL { create_kinetics::rules::airship_config::current().steering_wheel_capacity as f32 } else { rules::CAPACITY },
             ..Node::passive(Kind::Crank(facing))
         };
         let Some((_, mut changed)) = kinetic::tick(host, pos, event.entity, node) else {
