@@ -45,6 +45,14 @@ pub fn is_tire(item: &str) -> bool {
     TIRES.contains(&item)
 }
 
+/// The model the mount draws for tire `tire` (`offroad:item/<tire>/<tire>`, the mod's own name for it, `data`): a
+/// wheel about its middle, its axle along y. The package has no such model; the player's art pack
+/// (`tools/aeronautics_art.py`) brings it, and without it the mount draws its placeholder.
+pub fn tire_model(tire: &str) -> Option<String> {
+    let path = tire.strip_prefix("offroad:").filter(|_| is_tire(tire))?;
+    Some(format!("offroad:item/{path}/{path}"))
+}
+
 /// `data`: a Wheel Mount faces one of the four horizontal directions (its block states have no vertical one).
 pub fn mount_facing(facing: Option<&str>) -> Dir {
     match facing.and_then(Dir::from_name) {
@@ -306,6 +314,14 @@ pub fn suspension(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_tire_has_the_mods_model_name() {
+        assert_eq!(tire_model(TIRE).as_deref(), Some("offroad:item/tire/tire"));
+        assert_eq!(tire_model(MONSTROUS_TIRE).as_deref(), Some("offroad:item/monstrous_tire/monstrous_tire"));
+        assert_eq!(tire_model("offroad:wheel_mount"), None);
+        assert_eq!(TIRES.iter().filter_map(|t| tire_model(t)).count(), 4);
+    }
 
     #[test]
     fn a_tire_rolls_across_its_mounts_facing() {
