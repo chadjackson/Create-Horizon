@@ -114,10 +114,19 @@ dimension and puts nothing back.
 | The two hinged ships don't collide with each other, and a bearing in the world is no collider for ships | assumed (the link block shares the bearing's cell) | coded |
 | A swivel's ship set down leaves its link block behind and lets its bearing go; a bearing whose ship is gone for 10 s lets go too; bearing and ship find each other again after a restart (the bearing keeps the ship's id and its angle) | assumed | coded |
 | A slime ball clicked on a face of one ship and then of another merges them into one ship (one body, one plot): the smaller is turned about the vertical and moved so the glued faces touch | docs ("A Slime Ball can be used to merge any two Simulated Contraptions"), data (`simulated:merging_glue` is `#c:slime_balls`), assumed (the smaller one moves, a real merge, no glue block left, its momentum not kept, one slime ball used outside creative) | coded |
-| Merging Glue refuses two upward or two downward faces, a horizontal face with a vertical one, the same block, the same ship, a block in the way (in front of either face, or where the moved ship's blocks would land), a face whose block isn't solid, and faces more than 8 blocks apart | docs (its lines), assumed (what support and range mean, the 8) | coded |
+| Merging Glue refuses two upward or two downward faces, a horizontal face with a vertical one, the same block, the same ship, a block in the way (in front of either face, or where the moved ship's blocks would land), a face whose block isn't solid, and faces more than 4 blocks apart | docs (its lines), config (`mergingGlueRange` 4), assumed (what support and range mean) | coded |
 | A Spring item clicked on a face, then on another (in the world or on ships), puts a spring block in front of each and joins them: stretched past its length the ends pull together, squeezed they push apart, on whichever ships they are on | docs (its tooltip: "Connects two blocks with a spring"), data (its `facing` and `size` states) | coded |
 | Its length is the ends' distance when made (1 to 16 blocks, else "Too compressed!"/"Too stretched!", more than 24 apart "Out of range!"); a click with a spring lengthens it by 0.5, sneaking shortens it; a wrench steps both ends through small, medium and large: 40, 160 and 640 N per block of stretch, damped by a tenth of that per block/s, kept within what a 20 Hz step can carry for the masses joined | docs (the clicks and their lines), assumed (every number) | coded |
 | A spring end whose partner is gone for 5 s breaks off and drops | assumed | coded |
+| A Swivel Bearing turning faster than 96 RPM stops turning its ship | config (`max_swivel_bearing_speed`), assumed (what "Too Fast" does) | coded |
+| A Torsion Spring relays rotation from its back to its front shaft while its angle stays within its limit either way (0.3 degrees a tick per RPM), and lets go of its output at the limit while the input pushes on | docs (its ponder), config (stress impact 16), assumed (a 90-degree limit: its value panel isn't ported; the input is read from the block behind it) | coded |
+| When the input stops it springs back to its starting angle, driving its output as a generator (capacity 8) at up to 32 RPM; powered by redstone it holds its angle instead | docs (its ponder), config (capacity 8), assumed (the 32 RPM) | coded |
+| A comparator reads the spring's angle as its share of the limit, 0 to 15 | docs ("Redstone Comparators can be used to read the current angle of the spring") | coded |
+| A Rope Coupling clicked on a Rope Connector or Winch and then another (in the world or on ships) ties them with a rope as long as they are apart (at most 40 blocks; two winches refuse); a taut rope holds them no further apart, a slack one does nothing; shears cut it | docs (its ponders), config (`max_rope_range` 40) | coded |
+| A Rope Winch is a kinetic block (stress impact 4) that reels its rope in or out, a block per turn of its shaft; a rope stretched 25 blocks past its length snaps | docs ("Rope Winches reel in and out the attached rope"), config (impact 4, `max_rope_winch_stretch_allowed` 25), assumed (the rate, the direction, the snap) | coded |
+| A redstone signal extends a Docking Connector; two extended ones on different ships (or one in the world), facing each other within 4 blocks, pull together and turn to face each other (1000 N, clamped to 500 blocks/s² and 50 rad/s²), and within 0.5 blocks and 20° lock rigidly, the ships staying two, until either retracts | docs (its ponder), config (strength, clamps, 0.5 and 20°), assumed (redstone extends it, the 4-block reach, the lock's stiffness: the swivel's) | coded |
+| A powered Redstone Magnet pulls or pushes other powered magnets: north pole at its front, south at its back, unlike poles attract and like repel as the inverse square, 1000 N at a block within 8 blocks, scaled by the signal and clamped like the connector's; forces at the poles also turn attracting magnets into line | docs (its ponder), config (strength, clamps), assumed (the law, the reach, the poles) | coded |
+| A Creative Physics Staff click on a ship drags it where the player looks, as far as it was; another lets go; a sneaking click locks it in place or unlocks it; both hold at 2650 s⁻² and 125 s⁻¹ | docs (its tooltip), config (the linear stiffness and damping; the angular 10000/850 are not used apart), adapted (lock is a sneaking click, not a left click) | coded |
 
 ## Differences from the original
 
@@ -129,14 +138,19 @@ dimension and puts nothing back.
 - **Merging** is a real merge: the smaller ship's blocks move into the larger one's plot at once, and no Merging Glue
   block stays between them. A ship joined to another by a swivel isn't let go of when merged.
 - **The Swivel Bearing** has no value panel yet (its redstone mode is the default, `Unpowered -> Locked`), doesn't
-  pass a shaft's rotation through to its ship, doesn't say "Too Fast", and isn't disassembled by itself: a Physics
-  Assembler on its ship sets that ship down. Its ship is a ship like any other (it has its own anchor and plot).
+  pass a shaft's rotation through to its ship, has no friction when unlocked (`swivel_friction` 0.3 isn't used), and
+  isn't disassembled by itself: a Physics Assembler on its ship sets that ship down. Its ship is a ship like any other
+  (it has its own anchor and plot).
+- **Ropes** aren't drawn, and there is no sliding down them with a wrench. **Docking Connectors** don't pass items,
+  fluids or energy, and comparators don't read them. The **Torsion Spring**'s limit is fixed at 90°.
+- **The Creative Physics Staff** locks with a sneaking click instead of a left click, and doesn't turn the ship (Tab)
+  or change the distance (scroll). **The Plunger Launcher** isn't ported: it fires an entity this port doesn't have.
 - **Collision:** the world under a ship is whole cubes for the physics (the ship's own blocks have their real shapes),
   and no block is slippery or fragile.
 - **Placement:** blocks are placed in their default state. The assembler always stands on the floor facing north, and
   a propeller points up until set by a command or wrench.
 - **Only these blocks so far:** Physics Assembler, Hot Air Burner, the 16 envelopes, the Wooden and Andesite
-  Propellers, the Smart Propeller, the Propeller Bearing and its Gyroscopic sibling, Levitite and Pearlescent Levitite, the Steam Vent, the 16 Symmetric Sails, the 16 Envelope Encased Shafts, the Steering Wheel, the Throttle Lever, the Mounted Potato Cannon, the Swivel Bearing (with its link block, and the never-placed Merging Glue block) and the Spring, with the mods' recipes for them (62 recipes and 4 tags imported; the rest wait for their blocks).
+  Propellers, the Smart Propeller, the Propeller Bearing and its Gyroscopic sibling, Levitite and Pearlescent Levitite, the Steam Vent, the 16 Symmetric Sails, the 16 Envelope Encased Shafts, the Steering Wheel, the Throttle Lever, the Mounted Potato Cannon, the Swivel Bearing (with its link block, and the never-placed Merging Glue block), the Spring, the Torsion Spring, the Rope Connector and Rope Winch with the Rope Coupling, the Docking Connector, the Redstone Magnet and the Creative Physics Staff, with the mods' recipes for them (67 recipes and 4 tags imported; the rest wait for their blocks).
 - **Storage plots** sit near the world border (x from 29 000 000), one 256-block square per ship. Near the top or bottom
   of the world, the anchor that draws a ship stays at the limit.
 - **The numbers marked `assumed`** in the table are this port's, not the original's.
@@ -152,9 +166,9 @@ dimension and puts nothing back.
    - Levitite Blend (the fluid that crystallises);
    - Merging Glue, and joining ships (coded: a slime ball merges two ships).
 4. **Simulated's mechanisms:**
-   - joints (the Swivel Bearing and the Spring are coded), the Torsion Spring, ropes, docking and magnets;
+   - joints, springs, ropes, docking and magnets (coded);
    - the sensors, the redstone parts and the Portable Engines;
-   - the Physics Staff and Plunger Launcher.
+   - the Physics Staff (coded) and the Plunger Launcher.
 5. **Offroad:** wheels, suspension, tyres and steering.
 6. **Polish:** art and text from the player's jar, ponder scenes, goggle readouts, config, multiplayer, performance,
    and the Horizon API requests the work turns up.

@@ -27,14 +27,16 @@ pub const SLIME_BALL: &str = "minecraft:slime_ball";
 pub const SWIVEL_STIFFNESS: f64 = 1600.0;
 /// `measured`: the swivel servo's damping (s⁻¹).
 pub const SWIVEL_DAMPING: f64 = 40.0;
-/// `assumed`: a bearing's stress impact, Create's Mechanical Bearing's (4).
+/// `config`: `kinetics.stressValues.v2.impact.swivel_bearing`.
 pub const SWIVEL_IMPACT: f32 = 4.0;
+/// `config`: `blocks.max_swivel_bearing_speed`, RPM: faster, the bearing says "Too Fast" and stops turning its ship.
+pub const SWIVEL_MAX_RPM: f64 = 96.0;
 /// `assumed`: the most blocks a Swivel Bearing takes into its ship.
 pub const SWIVEL_MAX_BLOCKS: usize = 2048;
 /// `assumed`: ticks a bearing waits for its ship (not yet read back after a restart) before it lets it go.
 pub const SWIVEL_PATIENCE: i64 = 200;
-/// `assumed`: how far apart the two glued faces may be, in blocks, when the second is clicked.
-pub const MERGE_RANGE: f64 = 8.0;
+/// `config`: `assembly.mergingGlueRange`: how far apart the two glued faces may be, in blocks.
+pub const MERGE_RANGE: f64 = 4.0;
 /// `assumed`: ticks a first Merging Glue click waits for its second.
 pub const MERGE_PATIENCE: i64 = 600;
 
@@ -45,6 +47,9 @@ pub fn degrees_per_tick(rpm: f64) -> f64 {
 
 /// The bearing's angle after a tick at `rpm`, in degrees (kept unwrapped: the servo follows the long way round).
 pub fn swivel_advance(angle: f64, rpm: f64) -> f64 {
+    if rpm.abs() > SWIVEL_MAX_RPM {
+        return angle;
+    }
     let next = angle + degrees_per_tick(rpm);
     if next.is_finite() { next } else { angle }
 }
@@ -334,6 +339,152 @@ pub fn spring_pull_capped(stiffness: f64, rest: f64, distance: f64, apart_speed:
     if pull.is_finite() { pull } else { 0.0 }
 }
 
+// --- Ropes (`simulated:rope_connector`, `simulated:rope_winch`, the `simulated:rope_coupling` item) ------------------
+
+pub const ROPE_CONNECTOR: &str = "simulated:rope_connector";
+pub const ROPE_WINCH: &str = "simulated:rope_winch";
+pub const ROPE_COUPLING: &str = "simulated:rope_coupling";
+/// `config`: `blocks.max_rope_range`, blocks.
+pub const ROPE_RANGE: f64 = 40.0;
+/// `config`: `blocks.max_rope_winch_stretch_allowed`, blocks: `assumed`, a rope stretched this far past its length snaps.
+pub const ROPE_STRETCH: f64 = 25.0;
+/// `config`: `kinetics.stressValues.v2.impact.rope_winch`.
+pub const WINCH_IMPACT: f32 = 4.0;
+/// `assumed`: the shortest rope a winch reels in to, in blocks.
+pub const ROPE_MIN: f64 = 1.0;
+/// `assumed`: a winch reels one block of rope per turn of its shaft; positive speed reels in.
+pub fn winch_reel(length: f64, rpm: f64) -> f64 {
+    let next = length - rpm / 60.0 / 20.0;
+    if next.is_finite() { next.clamp(ROPE_MIN, ROPE_RANGE) } else { length }
+}
+
+/// Why two rope ends can't be joined (`docs`: "A pair of Rope Winches cannot connect").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RopeRefusal {
+    TwoWinches,
+    SameBlock,
+    OutOfRange,
+}
+
+impl RopeRefusal {
+    pub fn key(self) -> &'static str {
+        match self {
+            RopeRefusal::TwoWinches => "simulated.rope.two_winches",
+            RopeRefusal::SameBlock => "simulated.rope.same_block",
+            RopeRefusal::OutOfRange => "simulated.rope.out_of_range",
+        }
+    }
+
+    pub fn english(self) -> &'static str {
+        match self {
+            RopeRefusal::TwoWinches => "A pair of Rope Winches cannot connect",
+            RopeRefusal::SameBlock => "Same block position!",
+            RopeRefusal::OutOfRange => "Out of range!",
+        }
+    }
+}
+
+/// A rope between ends named `a` and `b`, `distance` apart: its length, or why not.
+pub fn rope_length(a: &str, b: &str, same: bool, distance: f64) -> Result<f64, RopeRefusal> {
+    if same {
+        Err(RopeRefusal::SameBlock)
+    } else if a == ROPE_WINCH && b == ROPE_WINCH {
+        Err(RopeRefusal::TwoWinches)
+    } else if !distance.is_finite() || distance > ROPE_RANGE {
+        Err(RopeRefusal::OutOfRange)
+    } else {
+        Ok(distance.max(ROPE_MIN))
+    }
+}
+
+/// A rope's pull (positive pulls the ends together): nothing while slack; taut, as stiff and damped as a step of `dt`
+/// carries for reduced mass `mass` (`assumed`: a rope barely stretches).
+pub fn rope_pull(length: f64, distance: f64, apart_speed: f64, mass: f64, dt: f64) -> f64 {
+    if distance <= length {
+        return 0.0;
+    }
+    spring_pull_capped(f64::INFINITY, length, distance, apart_speed.max(0.0), mass, dt).max(0.0)
+}
+
+/// Whether a rope this far past its length snaps.
+pub fn rope_snaps(length: f64, distance: f64) -> bool {
+    distance > length + ROPE_STRETCH
+}
+
+// --- the Docking Connector and the Redstone Magnet ---------------------------------------------------------------------
+
+pub const DOCKING: &str = "simulated:docking_connector";
+pub const MAGNET: &str = "simulated:redstone_magnet";
+/// `config`: `physics.dockingConnectorStrength` and `physics.redstoneMagnetStrength`, newtons.
+pub const DOCKING_STRENGTH: f64 = 1000.0;
+pub const MAGNET_STRENGTH: f64 = 1000.0;
+/// `config`: `...LinearAccelerationClamping` (blocks/s²) and `...AngularAccelerationClamping` (rad/s²), the same for both.
+pub const PULL_LINEAR_CLAMP: f64 = 500.0;
+pub const PULL_ANGULAR_CLAMP: f64 = 50.0;
+/// `config`: `physics.docking_connector_angle` (degrees) and `docking_connector_distance` (blocks): within both, two
+/// extended connectors lock.
+pub const DOCKING_LOCK_ANGLE: f64 = 20.0;
+pub const DOCKING_LOCK_DISTANCE: f64 = 0.5;
+/// `assumed`: how far apart two extended connectors start pulling at each other, and how far magnets reach, in blocks.
+pub const DOCKING_REACH: f64 = 4.0;
+pub const MAGNET_REACH: f64 = 8.0;
+
+/// The pull of a docking connector toward another `distance` away (newtons): full strength within reach, eased off as
+/// they meet so they don't slam (`assumed`).
+pub fn docking_pull(distance: f64) -> f64 {
+    if !(distance.is_finite() && distance <= DOCKING_REACH) {
+        return 0.0;
+    }
+    DOCKING_STRENGTH * (distance / DOCKING_LOCK_DISTANCE).min(1.0)
+}
+
+/// Whether two extended connectors, their fronts `distance` apart and their facings `angle` degrees from facing each
+/// other, lock.
+pub fn docks(distance: f64, angle: f64) -> bool {
+    distance <= DOCKING_LOCK_DISTANCE && angle <= DOCKING_LOCK_ANGLE
+}
+
+/// The force between two magnet poles `r` apart with strengths `a` and `b` (signed: north +, south -, scaled by
+/// redstone), along the line from the first to the second: positive pushes them apart (like poles repel). `assumed`:
+/// inverse square, the configured strength at one block, none beyond reach.
+pub fn pole_force(a: f64, b: f64, r: f64) -> f64 {
+    if !(r.is_finite() && r <= MAGNET_REACH) {
+        return 0.0;
+    }
+    MAGNET_STRENGTH * a * b / (r * r).max(0.25)
+}
+
+/// A force and a torque scaled down so they accelerate a body of `mass` and least inertia `inertia` no more than the
+/// configured clamps.
+pub fn clamp_pull(force: [f64; 3], torque: [f64; 3], mass: f64, inertia: f64) -> ([f64; 3], [f64; 3]) {
+    let len = |v: [f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let scale = |v: [f64; 3], limit: f64| {
+        let n = len(v);
+        if n > limit && n > 0.0 { v.map(|c| c * limit / n) } else { v }
+    };
+    (scale(force, PULL_LINEAR_CLAMP * mass.max(0.0)), scale(torque, PULL_ANGULAR_CLAMP * inertia.max(0.0)))
+}
+
+// --- the Creative Physics Staff ------------------------------------------------------------------------------------------
+
+pub const STAFF: &str = "simulated:creative_physics_staff";
+/// `config`: `physics.physics_staff_linear_stiffness` (s⁻²) and `_linear_damping` (s⁻¹): the hold of a dragged or
+/// locked ship. (`physics_staff_angular_stiffness` 10000 and `_angular_damping` 850 are not used apart: one constraint
+/// holds both, at the linear numbers; at a 20 Hz step both are as stiff as the step allows.)
+pub const STAFF_STIFFNESS: f64 = 2650.0;
+pub const STAFF_DAMPING: f64 = 125.0;
+/// `assumed`: the nearest and furthest a dragged ship is held, in blocks.
+pub const STAFF_MIN: f64 = 2.0;
+pub const STAFF_MAX: f64 = 32.0;
+
+/// Where a player at eye `eye` looking along yaw/pitch (degrees, Minecraft's) holds a ship `distance` away.
+pub fn staff_point(eye: [f64; 3], yaw: f64, pitch: f64, distance: f64) -> [f64; 3] {
+    let (y, p) = (yaw.to_radians(), pitch.to_radians());
+    let look = [-y.sin() * p.cos(), -p.sin(), y.cos() * p.cos()];
+    let d = distance.clamp(STAFF_MIN, STAFF_MAX);
+    [eye[0] + look[0] * d, eye[1] + look[1] * d, eye[2] + look[2] * d]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -438,5 +589,56 @@ mod tests {
         assert_eq!(spring_pull_capped(40.0, 3.0, 4.0, 0.0, 100.0, 0.05), 40.0);
         assert!(spring_pull_capped(640.0, 3.0, 4.0, 0.0, 2.0, 0.05) <= 2.0 / (4.0 * 0.0025) + 1e-9);
         assert_eq!(spring_pull_capped(640.0, 3.0, 4.0, 0.0, 0.0, 0.05), 0.0);
+    }
+
+    #[test]
+    fn a_swivel_too_fast_stops_turning_its_ship_and_merging_reaches_four_blocks() {
+        assert_eq!(swivel_advance(10.0, 128.0), 10.0);
+        assert!(swivel_advance(10.0, 96.0) > 10.0);
+        assert_eq!(MERGE_RANGE, 4.0);
+    }
+
+    #[test]
+    fn a_rope_joins_a_winch_or_connector_pulls_only_when_taut_and_a_winch_reels_it() {
+        assert_eq!(rope_length(ROPE_WINCH, ROPE_CONNECTOR, false, 6.0), Ok(6.0));
+        assert_eq!(rope_length(ROPE_CONNECTOR, ROPE_CONNECTOR, false, 0.2), Ok(ROPE_MIN));
+        assert_eq!(rope_length(ROPE_WINCH, ROPE_WINCH, false, 6.0), Err(RopeRefusal::TwoWinches));
+        assert_eq!(rope_length(ROPE_WINCH, ROPE_CONNECTOR, false, 41.0), Err(RopeRefusal::OutOfRange));
+        assert_eq!(rope_length(ROPE_WINCH, ROPE_CONNECTOR, true, 6.0), Err(RopeRefusal::SameBlock));
+        assert_eq!(rope_pull(6.0, 5.0, 3.0, 10.0, 0.05), 0.0);
+        let taut = rope_pull(6.0, 6.5, 0.0, 10.0, 0.05);
+        assert!((taut - 10.0 / (4.0 * 0.0025) * 0.5).abs() < 1e-9, "{taut}");
+        // 60 RPM is a turn a second: a twentieth of a block a tick, in.
+        assert!((winch_reel(6.0, 60.0) - 5.95).abs() < 1e-12);
+        assert!((winch_reel(6.0, -60.0) - 6.05).abs() < 1e-12);
+        assert_eq!(winch_reel(1.0, 600.0), ROPE_MIN);
+        assert!(rope_snaps(6.0, 31.5) && !rope_snaps(6.0, 30.0));
+    }
+
+    #[test]
+    fn docking_connectors_pull_lock_within_the_configured_angle_and_distance() {
+        assert_eq!(docking_pull(5.0), 0.0);
+        assert_eq!(docking_pull(3.0), DOCKING_STRENGTH);
+        assert!(docking_pull(0.25) < DOCKING_STRENGTH);
+        assert!(docks(0.4, 15.0) && !docks(0.6, 5.0) && !docks(0.3, 25.0));
+    }
+
+    #[test]
+    fn magnet_poles_repel_alike_and_attract_unlike_and_pulls_are_clamped() {
+        assert_eq!(pole_force(1.0, 1.0, 1.0), MAGNET_STRENGTH);
+        assert_eq!(pole_force(1.0, -1.0, 2.0), -MAGNET_STRENGTH / 4.0);
+        assert_eq!(pole_force(1.0, 1.0, 9.0), 0.0);
+        let (f, t) = clamp_pull([0.0, 3000.0, 0.0], [0.0, 0.0, 10.0], 2.0, 0.1);
+        assert_eq!(f, [0.0, 1000.0, 0.0]);
+        assert!((t[2] - 5.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_staff_holds_a_ship_where_the_player_looks() {
+        // Yaw 0 looks south (+z), pitch 90 straight down.
+        let p = staff_point([0.0, 64.0, 0.0], 0.0, 0.0, 5.0);
+        assert!((p[2] - 5.0).abs() < 1e-9 && p[0].abs() < 1e-9);
+        let down = staff_point([0.0, 64.0, 0.0], 0.0, 90.0, 100.0);
+        assert!((down[1] - (64.0 - STAFF_MAX)).abs() < 1e-9);
     }
 }

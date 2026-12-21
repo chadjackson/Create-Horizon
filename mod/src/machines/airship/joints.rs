@@ -51,14 +51,19 @@ use crate::{kinetic, util};
 
 use super::{LEVELS, SHIPS, Ship, lock};
 
+mod pulls;
+mod ropes;
 mod springs;
+mod staff;
 
 pub use springs::SPRING;
 
-pub use rules::{LINK, MERGING_GLUE, SWIVEL};
+pub use rules::{DOCKING, LINK, MAGNET, MERGING_GLUE, ROPE_CONNECTOR, ROPE_WINCH, SWIVEL};
 
 /// Of the joint blocks, those with no item (the link block drops the bearing; Merging Glue is a slime ball).
 pub const BLOCK_ONLY: &[&str] = &[LINK, MERGING_GLUE];
+/// Simulated's items with no block of their own.
+pub const ITEMS: &[&str] = &[rules::ROPE_COUPLING, rules::STAFF];
 
 /// The bearing's block entity: the id of its ship (0 for none), its angle in degrees, how long its ship is missing.
 const CHILD: &str = "Child";
@@ -227,6 +232,34 @@ fn ground(table: &mut Table, world: &mut SableWorld, dimension: &str) -> Option<
 
 /// The one inertia the solver takes for a body: its smallest moment about its centre of mass (`assumed`: the mean
 /// overrates how a long ship turns about its length, and the solver then overshoots and drifts).
+/// The level's fixed body (for joints to the world), made on first use.
+fn ground_body(world: &mut SableWorld, dimension: &str) -> Option<BodyId> {
+    let mut table = lock(&TABLE);
+    ground(&mut table, world, dimension)
+}
+
+/// One step of a fixed joint between `a` (at its local `anchor_a`, its frame turned by `turn`) and `b` (at
+/// `anchor_b`), stiffness `k` (s⁻²) and damping `d` (s⁻¹), through `solver`'s memory.
+#[allow(clippy::too_many_arguments)]
+fn hold(world: &mut SableWorld, solver: &mut ConstraintSolver, a: BodyId, anchor_a: DVec3, b: BodyId, anchor_b: DVec3, turn: DQuat, k: f64, d: f64) {
+    if a == b {
+        return;
+    }
+    for body in [a, b] {
+        if let Some(i) = least_inertia(world, body) {
+            solver.set_inertia(body, i);
+        }
+    }
+    solver.max_correction_velocity = MAX_CORRECTION;
+    let spec = ConstraintSpec::fixed_at(HINGE, a, b, anchor_a, anchor_b).with_stiffness(k).with_damping(d);
+    let mut sink = Turned { world: &mut *world, body: a, turn, axis: DVec3::Y, rate: 0.0, anchor: anchor_a };
+    solver.solve(&[spec], &mut sink, rules_tick());
+    world.wake_body(b, false);
+    if world.body_kind(a) == Some(BodyKind::Dynamic) {
+        world.wake_body(a, false);
+    }
+}
+
 fn least_inertia(world: &SableWorld, body: BodyId) -> Option<f64> {
     let m = world.body_mass_properties(body)?.inertia_about_com();
     let least = m.x_axis.x.min(m.y_axis.y).min(m.z_axis.z);
@@ -237,6 +270,9 @@ fn least_inertia(world: &SableWorld, body: BodyId) -> Option<f64> {
 /// back, and the hinged bodies kept from colliding with each other.
 pub(super) fn step(world: &mut SableWorld, ships: &HashMap<u64, Ship>, dimension: &str, now: i64) {
     springs::step(world, ships, dimension, now);
+    ropes::step(world, ships, dimension, now);
+    pulls::step(world, ships, dimension, now);
+    staff::step(world, ships, dimension, now);
     let mut table = lock(&TABLE);
     let idle = !table.swivels.values().any(|s| s.dimension == dimension)
         && table.applied.get(dimension).is_none_or(|a| a.is_empty());
@@ -430,7 +466,8 @@ fn swivel_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         j.parent = parent;
         j.facing = facing;
         j.target = angle.to_radians();
-        j.rate = if locked { rules::degrees_per_tick(f64::from(rpm)).to_radians() * 20.0 } else { 0.0 };
+        let fast = f64::from(rpm).abs() > rules::SWIVEL_MAX_RPM;
+        j.rate = if locked && !fast { rules::degrees_per_tick(f64::from(rpm)).to_radians() * 20.0 } else { 0.0 };
         j.locked = locked;
         j.seen = now;
         angle
@@ -540,6 +577,17 @@ fn say(host: &mut dyn Host, who: u128, key: &str, english: &str) {
 /// `structure_click.rs`. True when it was a Merging Glue click (a slime ball in hand).
 pub fn clicked(host: &mut dyn Host, anchor: Pos, local: Pos, face: Dir, held: Option<&ItemStack>, who: u128) -> bool {
     let Some(item) = held.map(|s| s.item.to_string()) else { return false };
+    if item == rules::STAFF {
+        let Some(id) = super::ship_of_anchor(&*host, anchor) else { return false };
+        return staff::clicked(host, id, local, who);
+    }
+    if item == rules::ROPE_COUPLING || item == ropes::SHEARS {
+        let Some(id) = super::ship_of_anchor(&*host, anchor) else { return false };
+        let name = lock(&SHIPS).get(&id).and_then(|s| s.cells.get(&local).cloned()).unwrap_or_default();
+        if ropes::clicked(host, Parent::Ship(id, local), &name, &item, who) {
+            return true;
+        }
+    }
     if item == SPRING || item == util::WRENCH {
         let Some(id) = super::ship_of_anchor(&*host, anchor) else { return false };
         let name = lock(&SHIPS).get(&id).and_then(|s| s.cells.get(&local).cloned()).unwrap_or_default();
@@ -723,6 +771,9 @@ fn command(host: &mut dyn Host, who: u128) {
         ));
     }
     drop(table);
+    lines.extend(ropes::describe(&dimension));
+    lines.extend(pulls::describe(&dimension));
+    lines.extend(staff::describe(&dimension));
     host.tell(who, Text::literal(lines.join("\n")));
 }
 
@@ -742,12 +793,25 @@ impl Hooks for Joints {
     }
 
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
+        if let Flow::Cancel = ropes::right_click_block(host, event) {
+            return Flow::Cancel;
+        }
         springs::right_click_block(host, event)
+    }
+
+    fn player_tick(&self, host: &mut dyn Host, _: &mut crate::compat::PlayerTickEvent) {
+        staff::player_tick(host);
     }
 
     fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
         if let Some(spring) = springs::block_entity(event) {
             return Some(spring);
+        }
+        if let Some(rope) = ropes::block_entity(event) {
+            return Some(rope);
+        }
+        if let Some(pull) = pulls::block_entity(event) {
+            return Some(pull);
         }
         (event.block == SWIVEL).then(|| {
             let mut nbt = kinetic::new_entity();
@@ -757,7 +821,7 @@ impl Hooks for Joints {
     }
 
     fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
-        if event.block == SWIVEL || event.block == SPRING {
+        if [SWIVEL, SPRING, ROPE_CONNECTOR, ROPE_WINCH, DOCKING, MAGNET].contains(&event.block) {
             event.ticks = true;
         }
     }
@@ -767,6 +831,10 @@ impl Hooks for Joints {
             swivel_tick(host, event);
         } else if event.entity.id == SPRING {
             springs::tick(host, event);
+        } else if event.entity.id == ROPE_CONNECTOR || event.entity.id == ROPE_WINCH {
+            ropes::tick(host, event);
+        } else if event.entity.id == DOCKING || event.entity.id == MAGNET {
+            pulls::tick(host, event);
         }
     }
 }

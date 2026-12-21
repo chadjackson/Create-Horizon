@@ -23,6 +23,13 @@
     "simulated:black_symmetric_sail",
     "simulated:honey_glue",
     "simulated:swivel_bearing",
-    "simulated:spring"
+    "simulated:spring",
+    "simulated:torsion_spring",
+    "simulated:rope_connector",
+    "simulated:rope_winch",
+    "simulated:docking_connector",
+    "simulated:redstone_magnet",
+    "simulated:rope_coupling",
+    "simulated:creative_physics_staff"
   ]
 }
