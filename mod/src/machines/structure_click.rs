@@ -567,6 +567,38 @@ fn find(host: &mut dyn mod_api::ServerHost, who: u128, limit: Option<f64>, game_
     best
 }
 
+/// The structure block a ray from `eye` along `look` (of length 1) meets within `range`, past a player's reach (the
+/// Plunger Launcher, `airship/joints/plungers.rs`): its controller, the world point hit and how far, by the same
+/// outlines and poses as a click.
+pub(crate) fn ray_structures(host: &mut dyn mod_api::ServerHost, eye: [f64; 3], look: [f64; 3], range: f64) -> Option<(Pos, [f64; 3], f64)> {
+    let dimension = host.dimension();
+    let level = host.level(dimension)?;
+    let now = level.game_time(&*host)?;
+    let target = [0, 1, 2].map(|i| eye[i] + look[i] * range);
+    let mut best: Option<(Pos, [f64; 3], f64)> = None;
+    for (controller, entry) in registry::active(Side::Server, dimension, now) {
+        let pose = entry.pose(now);
+        let bounds = entry.solid.world_bounds(&pose);
+        if (0..3).any(|i| eye[i].max(target[i]) + 1.0 < bounds.min[i] || eye[i].min(target[i]) - 1.0 > bounds.max[i]) {
+            continue;
+        }
+        let from = pose.to_local_vector(eye, 1.0, false);
+        let to = pose.to_local_vector(target, 1.0, false);
+        let Some(entity) = Host::mod_block_entity(&Adapter::Server(&mut *host), controller) else { continue };
+        let Some(live) = engine::live(dimension, controller, &entity.nbt) else { continue };
+        let shapes: Vec<_> =
+            live.moving.blocks.iter().map(|b| shapes::outline_of(&*host, level, controller, &b.state)).collect();
+        let blocks = live.moving.blocks.iter().zip(&shapes).map(|(b, boxes)| ClickBlock { local: b.local, boxes });
+        let Some(hit) = rules::ray_trace(blocks, from, to) else { continue };
+        let world = pose.to_global_vector(hit.point, 1.0, false);
+        let d = distance(eye, world);
+        if best.as_ref().is_none_or(|(_, _, b)| d < *b) {
+            best = Some((controller, world, d));
+        }
+    }
+    best
+}
+
 // --- the click -----------------------------------------------------------------------------------------------------
 
 /// `handlePlayerInteraction` for the structure block the player's ray meets within `limit`. True when the

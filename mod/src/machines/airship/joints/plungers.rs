@@ -25,7 +25,7 @@ use cogtopia_physics_api::{BodyId, BodyKind, ForceSink};
 use create_kinetics::rules::airship_joints as joint_rules;
 use create_kinetics::rules::plunger::{self as rules, Hit, PLUNGER_LAUNCHER, Shot, Wear};
 use create_kinetics::rules::sandpaper::view_vector;
-use glam::DVec3;
+use glam::{DQuat, DVec3};
 use sable_core::SableWorld;
 
 use crate::compat::{ClipBlock, ClipFluid, Flow, Host, InventoryTickEvent, ItemStack};
@@ -63,6 +63,8 @@ struct Table {
 }
 
 static PLUNGERS: LazyLock<Mutex<Table>> = LazyLock::new(Mutex::default);
+/// What the last shot found, for `/shipjoints` (tests).
+static LAST_SHOT: LazyLock<Mutex<String>> = LazyLock::new(Mutex::default);
 /// Shots waiting to be written to the held launcher, by player.
 static WEAR: LazyLock<Mutex<HashMap<u128, u32>>> = LazyLock::new(Mutex::default);
 static WEAR_COUNT: AtomicUsize = AtomicUsize::new(0);
@@ -87,33 +89,73 @@ fn world_hit(host: &mut dyn Host, eye: [f64; 3], look: [f64; 3]) -> Option<(Plun
     Some((Plunger { at: Parent::World(hit.block), offset }, dot(d, d).sqrt()))
 }
 
-/// The flying ship's block the ray hits first, within range: the plunger and how far. Each ship's cells are walked
-/// in its own frame (`rules::first_cell`), as whole cubes: the physics world's ray cast didn't report ship bodies
-/// in the game (the first test's shot at a raft passed through it to the floor behind).
-fn ship_hit(dimension: &str, eye: [f64; 3], look: [f64; 3]) -> Option<(Plunger, f64)> {
+/// A ray from `eye` along `look` (of length 1) through a ship whose body is at `p`, turned `q`: the first of its
+/// cells (`solid`, in the ship's frame, each a whole cube) it meets within range, how far, and the point hit from
+/// that cell's centre (`rules::first_cell`).
+fn hit_in_frame(eye: DVec3, look: DVec3, p: DVec3, q: DQuat, solid: &dyn Fn([i32; 3]) -> bool) -> Option<([i32; 3], f64, DVec3)> {
+    let inverse = q.inverse();
+    let origin = inverse * (eye - p);
+    let dir = inverse * look;
+    let (cell, t) = rules::first_cell(origin.to_array(), dir.to_array(), rules::RANGE, solid)?;
+    let centre = DVec3::new(f64::from(cell[0]), f64::from(cell[1]), f64::from(cell[2])) + DVec3::splat(0.5);
+    Some((cell, t, origin + dir * t - centre))
+}
+
+/// The ship cell of `ship` a world point on its surface is on, nudged a little back along the ray into the block, and
+/// the point from that cell's centre (in the ship's frame, as `world_point` reads it back).
+fn cell_at(ship: &Ship, world: Option<&SableWorld>, point: DVec3, look: DVec3) -> Option<([i32; 3], DVec3)> {
+    let (p, q) = world.and_then(|w| w.body_world_transform(ship.body)).or(ship.prev)?;
+    let local = q.inverse() * (point - p);
+    let inside = q.inverse() * (point + look * 1e-3 - p);
+    let c = inside.floor();
+    let cell = [c.x as i32, c.y as i32, c.z as i32];
+    let centre = DVec3::new(f64::from(cell[0]), f64::from(cell[1]), f64::from(cell[2])) + DVec3::splat(0.5);
+    Some((cell, local - centre))
+}
+
+/// The flying ship's block the ray hits first, within range: the plunger and how far, and a line for `/shipjoints`
+/// (what each way of looking found). Two ways: each ship's cells walked in its own frame ([`hit_in_frame`]), and the
+/// structures' click ray past reach (`structure_click::ray_structures`, the outlines a click meets); the nearer wins.
+/// The physics world's ray cast isn't used: in the game it never reported a ship's body.
+fn ship_hit(host: &mut dyn Host, eye: [f64; 3], look: [f64; 3]) -> (Option<(Plunger, f64)>, String) {
+    let dimension = host.dimension().to_owned();
+    let (eye_v, look_v) = (DVec3::from_array(eye), DVec3::from_array(look).normalize_or_zero());
+    let structure = crate::machines::structure_click::ray_structures(host.new_server(), eye, look_v.to_array(), rules::RANGE);
+    let anchored = structure.and_then(|(controller, point, d)| {
+        super::super::ship_of_anchor(&*host, controller).map(|id| (id, DVec3::from_array(point), d))
+    });
     let levels = lock(&LEVELS);
     let ships = lock(&SHIPS);
-    let world = levels.get(dimension).and_then(|l| l.world.as_ref());
-    let (eye, look) = (DVec3::from_array(eye), DVec3::from_array(look).normalize_or_zero());
+    let world = levels.get(&dimension).and_then(|l| l.world.as_ref());
     let mut best: Option<(Plunger, f64)> = None;
+    let mut seen = 0;
     for (id, ship) in ships.iter() {
         if ship.dimension != dimension || ship.cells.is_empty() {
             continue;
         }
+        seen += 1;
         let Some((p, q)) = world.and_then(|w| w.body_world_transform(ship.body)).or(ship.prev) else { continue };
-        let inverse = q.inverse();
-        let origin = inverse * (eye - p);
-        let dir = inverse * look;
         let solid = |c: [i32; 3]| ship.cells.get(&c).is_some_and(|name| !name.ends_with(":air"));
-        let Some((cell, t)) = rules::first_cell(origin.to_array(), dir.to_array(), rules::RANGE, &solid) else { continue };
-        if best.as_ref().is_some_and(|(_, d)| *d <= t) {
-            continue;
+        let Some((cell, t, offset)) = hit_in_frame(eye_v, look_v, p, q, &solid) else { continue };
+        if best.as_ref().is_none_or(|(_, d)| t < *d) {
+            best = Some((Plunger { at: Parent::Ship(*id, cell), offset }, t));
         }
-        let local = origin + dir * t;
-        let centre = DVec3::new(f64::from(cell[0]), f64::from(cell[1]), f64::from(cell[2])) + DVec3::splat(0.5);
-        best = Some((Plunger { at: Parent::Ship(*id, cell), offset: local - centre }, t));
     }
-    best
+    let walked = best.as_ref().map(|(_, d)| *d);
+    if let Some((id, point, d)) = anchored
+        && best.as_ref().is_none_or(|(_, b)| d < *b)
+        && let Some(ship) = ships.get(&id)
+        && let Some((cell, offset)) = cell_at(ship, world, point, look_v)
+    {
+        best = Some((Plunger { at: Parent::Ship(id, cell), offset }, d));
+    }
+    let line = format!(
+        "last shot: eye ({:.2}, {:.2}, {:.2}) look ({:.3}, {:.3}, {:.3}); {seen} ship(s) walked, hit {}; structure ray {}",
+        eye[0], eye[1], eye[2], look_v.x, look_v.y, look_v.z,
+        walked.map_or("none".to_owned(), |d| format!("at {d:.2}")),
+        structure.map_or("none".to_owned(), |(c, _, d)| format!("{c:?} at {d:.2}{}", if anchored.is_some() { " (a ship)" } else { "" })),
+    );
+    (best, line)
 }
 
 /// How far apart two plungers are now (infinite when either is lost).
@@ -157,7 +199,8 @@ pub(super) fn use_item(host: &mut dyn Host, stack: &ItemStack) -> Flow {
     let look = view_vector(player.yaw, player.pitch);
     let eye = [player.position[0], player.position[1] + f64::from(player.eye_height), player.position[2]];
     let world = world_hit(host, eye, look);
-    let ship = ship_hit(&dimension, eye, look);
+    let (ship, line) = ship_hit(host, eye, look);
+    *lock(&LAST_SHOT) = format!("{line}; world {}", world.as_ref().map_or("none".to_owned(), |(p, d)| format!("{:?} at {d:.2}", p.at)));
     let plunger = match rules::nearer(world.as_ref().map(|w| w.1), ship.as_ref().map(|s| s.1)) {
         Some(Hit::World) => world.map(|w| w.0),
         Some(Hit::Ship) => ship.map(|s| s.0),
@@ -276,6 +319,10 @@ pub(super) fn describe(dimension: &str) -> Vec<String> {
         .filter(|(d, _)| d == dimension)
         .map(|(_, p)| format!("  plunger waiting on {}", place(p)))
         .collect();
+    let last = lock(&LAST_SHOT).clone();
+    if !last.is_empty() {
+        out.push(format!("  plunger {last}"));
+    }
     for pair in table.pairs.iter().filter(|p| p.dimension == dimension) {
         out.push(format!(
             "  plunger rope: {} to {}, length {:.2}, distance {:.2}",
@@ -286,4 +333,51 @@ pub(super) fn describe(dimension: &str) -> Vec<String> {
         ));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::machines::contraption::{MovedBlock, Moving};
+    use create_kinetics::rules::contraption::State;
+
+    /// The in-game scene's raft: the assembler at the ship's origin and planks east of it, a body spawned as an
+    /// assembly spawns it (`body_desc` at the assembler's cell).
+    fn raft() -> (SableWorld, BodyId, HashMap<[i32; 3], String>) {
+        let mut blocks = vec![MovedBlock { local: [0, 0, 0], state: State::new("simulated:physics_assembler"), data: None }];
+        for x in 1..=3 {
+            for z in -1..=1 {
+                blocks.push(MovedBlock { local: [x, 0, z], state: State::new("minecraft:oak_planks"), data: None });
+            }
+        }
+        let moving = Moving { blocks, ..Moving::default() };
+        let cells = moving.blocks.iter().map(|b| (b.local, b.state.name.clone())).collect();
+        let mut world = super::super::super::new_world();
+        let desc = super::super::super::body_desc(&moving, DVec3::new(839.0, 100.0, 4401.0), DQuat::IDENTITY);
+        let body = world.spawn_body(desc).expect("a body");
+        (world, body, cells)
+    }
+
+    #[test]
+    fn a_shot_from_outside_a_ship_meets_its_nearest_block() {
+        let (world, body, cells) = raft();
+        let (p, q) = world.body_world_transform(body).expect("its pose");
+        assert!((p - DVec3::new(839.0, 100.0, 4401.0)).length() < 1e-9, "{p}");
+        let solid = |c: [i32; 3]| cells.contains_key(&c);
+        // As in the scene: 7.5 blocks west of the assembler, aimed at the plank east of it.
+        let eye = DVec3::new(831.5, 101.62, 4401.5);
+        let look = (DVec3::new(840.5, 100.5, 4401.5) - eye).normalize();
+        let (cell, t, offset) = hit_in_frame(eye, look, p, q, &solid).expect("the raft is hit");
+        assert_eq!(cell, [0, 0, 0]);
+        // The point hit is on the assembler's west face, where `world_point` puts it back.
+        let back = p + q * (DVec3::new(0.5, 0.5, 0.5) + offset);
+        assert!((back - (eye + look * t)).length() < 1e-9);
+        assert!((back.x - 839.0).abs() < 1e-9 && back.y > 100.0 && back.y < 101.0, "{back}");
+        // Turned a quarter about the vertical, the same raft is met from the north instead.
+        let turned = DQuat::from_rotation_y(std::f64::consts::FRAC_PI_2);
+        let from_north = DVec3::new(840.5, 100.5, 4392.5);
+        assert!(hit_in_frame(from_north, DVec3::Z, p, turned, &solid).is_some());
+        // Aimed past it, nothing.
+        assert!(hit_in_frame(eye, DVec3::new(0.0, 1.0, 0.0), p, q, &solid).is_none());
+    }
 }
