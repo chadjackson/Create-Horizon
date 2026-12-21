@@ -51,6 +51,7 @@ use crate::{kinetic, util};
 
 use super::{LEVELS, SHIPS, Ship, lock};
 
+mod plungers;
 mod pulls;
 mod ropes;
 mod springs;
@@ -63,7 +64,7 @@ pub use rules::{DOCKING, LINK, MAGNET, MERGING_GLUE, ROPE_CONNECTOR, ROPE_WINCH,
 /// Of the joint blocks, those with no item (the link block drops the bearing; Merging Glue is a slime ball).
 pub const BLOCK_ONLY: &[&str] = &[LINK, MERGING_GLUE];
 /// Simulated's items with no block of their own.
-pub const ITEMS: &[&str] = &[rules::ROPE_COUPLING, rules::STAFF];
+pub const ITEMS: &[&str] = &[rules::ROPE_COUPLING, rules::STAFF, create_kinetics::rules::plunger::PLUNGER_LAUNCHER];
 
 /// The bearing's block entity: the id of its ship (0 for none), its angle in degrees, how long its ship is missing.
 const CHILD: &str = "Child";
@@ -271,6 +272,7 @@ fn least_inertia(world: &SableWorld, body: BodyId) -> Option<f64> {
 pub(super) fn step(world: &mut SableWorld, ships: &HashMap<u64, Ship>, dimension: &str, now: i64) {
     springs::step(world, ships, dimension, now);
     ropes::step(world, ships, dimension, now);
+    plungers::step(world, ships, dimension, now);
     pulls::step(world, ships, dimension, now);
     staff::step(world, ships, dimension, now);
     let mut table = lock(&TABLE);
@@ -772,6 +774,7 @@ fn command(host: &mut dyn Host, who: u128) {
     }
     drop(table);
     lines.extend(ropes::describe(&dimension));
+    lines.extend(plungers::describe(&dimension));
     lines.extend(pulls::describe(&dimension));
     lines.extend(staff::describe(&dimension));
     host.tell(who, Text::literal(lines.join("\n")));
@@ -801,6 +804,15 @@ impl Hooks for Joints {
 
     fn player_tick(&self, host: &mut dyn Host, _: &mut crate::compat::PlayerTickEvent) {
         staff::player_tick(host);
+    }
+
+    /// The Plunger Launcher (`plungers.rs`).
+    fn use_item(&self, host: &mut dyn Host, event: &mut crate::compat::UseItemEvent<'_>) -> Flow {
+        plungers::use_item(host, event.stack)
+    }
+
+    fn inventory_tick(&self, host: &mut dyn Host, event: &mut crate::compat::InventoryTickEvent) {
+        plungers::inventory_tick(host, event);
     }
 
     fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {

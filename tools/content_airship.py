@@ -639,6 +639,40 @@ for name, title in (("small_tire", "Small Tire"), ("tire", "Tire"), ("large_tire
     names["offroad"][f"item.offroad.{name}"] = title
     tab["offroad"].append(f"offroad:{name}")
 
+# Offroad's Borehead Bearing and Rock Cutting Wheel (`machines/borehead.rs`): the mod's states (`facing`,
+# `axis_along_first`, as Create's Deployer). The bearing's top and shaft are drawn by its block entity over a casing;
+# the wheel is a placeholder cube (it is drawn the same on the turning structure).
+declare("offroad", "borehead_bearing", {
+    "template": "minecraft:glass", "item": True,
+    "properties": props(3.0, "minecraft:iron_block", 6),
+    "state_properties": {"facing": {"type": "enum", "values": FACINGS}, "axis_along_first": {"type": "boolean"}},
+    "default_state": {"facing": "up", "axis_along_first": "false"},
+    "shapes": FULL,
+}, None, {"all": "minecraft:block/polished_andesite"},
+    {f"axis_along_first={a},facing={d}": {"model": "offroad:block/borehead_bearing"}
+     for a in ("false", "true") for d in FACINGS})
+names["offroad"]["block.offroad.borehead_bearing"] = "Borehead Bearing"
+tab["offroad"].append("offroad:borehead_bearing")
+declare("offroad", "rockcutting_wheel", {
+    "template": "minecraft:glass", "item": True,
+    "properties": props(3.0, "minecraft:iron_block", 6),
+    "state_properties": {"facing": {"type": "enum", "values": FACINGS}, "axis_along_first": {"type": "boolean"}},
+    "default_state": {"facing": "up", "axis_along_first": "false"},
+    "shapes": FULL,
+}, {"parent": "minecraft:block/block", "textures": {"side": "minecraft:block/iron_block",
+                                                    "front": "minecraft:block/chiseled_stone_bricks",
+                                                    "particle": "minecraft:block/iron_block"},
+    "elements": [{"from": [0, 0, 0], "to": [16, 16, 16],
+                  "faces": {f: {"texture": "#front" if f in ("up", "down") else "#side", "cullface": f}
+                            for f in ALL_FACES}}]},
+    None, {f"axis_along_first={a},facing={d}": {"model": "offroad:block/rockcutting_wheel", **FACING_TURNS[d]}
+           for a in ("false", "true") for d in FACINGS})
+names["offroad"]["block.offroad.rockcutting_wheel"] = "Rock Cutting Wheel"
+tab["offroad"].append("offroad:rockcutting_wheel")
+# The blocks it cuts faster (the mod's tags, data): ores, and ancient debris most (`rules::borehead::effectiveness`).
+write(ROOT / "data" / "offroad" / "tags" / "block" / "borehead_effective.json", {"values": ["#c:ores"]})
+write(ROOT / "data" / "offroad" / "tags" / "block" / "borehead_super_effective.json", {"values": ["minecraft:ancient_debris"]})
+
 # Torsion Spring: the mod's states (`facing`, `powered`); a kinetic relay from its back to its front within an angle.
 declare("simulated", "torsion_spring", {
     "template": "minecraft:glass", "item": True,
@@ -702,6 +736,17 @@ for name, template, texture, title, stack in (("rope_coupling", "minecraft:lead"
     names["simulated"][f"item.simulated.{name}"] = title
     tab["simulated"].append(f"simulated:{name}")
 
+# The Plunger Launcher: an item with no block, one in a stack, 100 shots (`maxPlungerLauncherShots`, config), as the
+# Potato Cannon's durability is declared (`machines/airship/joints/plungers.rs`).
+write(ROOT / "data" / "simulated" / "horizon" / "item" / "plunger_launcher.json",
+      {"template": "minecraft:iron_ingot", "max_stack_size": 1, "components": {"minecraft:max_damage": 100}})
+write(ROOT / "assets" / "simulated" / "models" / "item" / "plunger_launcher.json",
+      {"parent": "minecraft:item/handheld", "textures": {"layer0": "minecraft:item/crossbow_standby"}})
+write(ROOT / "assets" / "simulated" / "items" / "plunger_launcher.json",
+      {"model": {"type": "minecraft:model", "model": "simulated:item/plunger_launcher"}})
+names["simulated"]["item.simulated.plunger_launcher"] = "Plunger Launcher"
+tab["simulated"].append("simulated:plunger_launcher")
+
 # The port's own lines (the mods' language files are their art and stay in their jar).
 names["simulated"].update({
     "simulated.gui.assembly.exception.nothing_glued": "Glue the blocks to assemble with Super Glue first",
@@ -737,6 +782,7 @@ names["simulated"].update({
     "simulated.gui.assembly.exception.outOfWorld": "Cannot disassemble out of the world!",
     "itemGroup.simulated.base": "Create Simulated",
     "simulated.nameplate.waxed": "The Nameplate is locked",
+    "simulated.plunger_launcher.clear_plungers": "Cleared launched plungers!",
 })
 names["aeronautics"].update({
     "aeronautics.burner.on": "Hot Air Burner lit",
@@ -748,6 +794,11 @@ names["aeronautics"].update({
 })
 names["offroad"].update({
     "item.offroad.tire.placement_error": "Must be placed on the front of a Wheel Mount!",
+    "offroad.exceptions.borehead_bearing.insuffecient_inventory_blocks":
+        "Attached structure does not include any inventory blocks.",
+    "offroad.exceptions.borehead_bearing.insuffecient_rockcutting_wheels":
+        "Attached structure does not include any Rock Cutting Wheels:\nA minimum of one is required.",
+    "offroad.exceptions.borehead_bearing.too_many_items": "This contraption is unable to excavate.",
     "itemGroup.offroad.base": "Offroad",
 })
 for ns in ("simulated", "aeronautics", "offroad"):

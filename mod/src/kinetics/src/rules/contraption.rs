@@ -205,6 +205,10 @@ pub enum Fail {
     NoContacts,
     TooManyContacts,
     ColumnConflict,
+    /// Offroad's Borehead Bearing (`rules::borehead`): no inventory, no Rock Cutting Wheel, or its storage is full.
+    NoBoreheadStorage,
+    NoRockCuttingWheels,
+    BoreheadFull,
 }
 
 impl Fail {
@@ -227,6 +231,13 @@ impl Fail {
             Fail::ColumnConflict => {
                 "Another Elevator is already targeting this column of contacts".to_owned()
             }
+            Fail::NoBoreheadStorage => "Attached structure does not include any inventory blocks.".to_owned(),
+            Fail::NoRockCuttingWheels => {
+                "Attached structure does not include any Rock Cutting Wheels:\nA minimum of one is required.".to_owned()
+            }
+            Fail::BoreheadFull => "This contraption is unable to excavate. There is insufficient storage to gather \
+                                   more blocks. Remove excess items in order to continue excavating."
+                .to_owned(),
             Fail::NotEnoughSails(n) => format!(
                 "Attached structure does not include enough sail-like blocks: {n}
 A minimum of {} are required",
@@ -519,9 +530,12 @@ pub fn not_supportive(world: &dyn World, state: &State, facing: Dir) -> bool {
     is_brittle(world, state)
 }
 
-/// `BlockState.canStickTo` of both ways: slime and honey stick to everything but each other.
+/// `BlockState.canStickTo` of both ways: slime and honey stick to everything but each other. Offroad's Rock Cutting
+/// Wheels "automatically attach to blocks and each other without need of Super Glue" (its ponder).
 pub fn can_stick_to(a: &State, b: &State) -> bool {
-    let sticky = |s: &State| s.is("minecraft:slime_block") || s.is("minecraft:honey_block");
+    let sticky = |s: &State| {
+        s.is("minecraft:slime_block") || s.is("minecraft:honey_block") || s.is(crate::rules::borehead::WHEEL)
+    };
     if (a.is("minecraft:slime_block") && b.is("minecraft:honey_block"))
         || (a.is("minecraft:honey_block") && b.is("minecraft:slime_block"))
     {

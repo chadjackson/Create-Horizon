@@ -167,6 +167,8 @@ pub const BLOCKS: &[&str] = &[
     "simulated:red_handle",
     "simulated:black_handle",
     crate::machines::wheel_mount::ID,
+    crate::machines::borehead::BEARING,
+    crate::machines::borehead::WHEEL,
     joints::ROPE_CONNECTOR,
     joints::ROPE_WINCH,
     joints::DOCKING,
@@ -235,7 +237,7 @@ pub const BLOCK_ENTITIES: &[&str] =
       // The burner and the vent keep their value panel's setting (`ScrollValue`).
       rules::BURNER, rules::STEAM_VENT,
       "simulated:auger_shaft", "simulated:auger_cog", "simulated:navigation_table", "simulated:white_nameplate", "simulated:orange_nameplate", "simulated:magenta_nameplate", "simulated:light_blue_nameplate", "simulated:yellow_nameplate", "simulated:lime_nameplate", "simulated:pink_nameplate", "simulated:gray_nameplate", "simulated:light_gray_nameplate", "simulated:cyan_nameplate", "simulated:purple_nameplate", "simulated:blue_nameplate", "simulated:brown_nameplate", "simulated:green_nameplate", "simulated:red_nameplate", "simulated:black_nameplate",
-      crate::machines::wheel_mount::ID,
+      crate::machines::wheel_mount::ID, crate::machines::borehead::BEARING,
       joints::ROPE_CONNECTOR, joints::ROPE_WINCH, joints::DOCKING, joints::MAGNET, crate::machines::torsion_spring::ID,
       "aeronautics:white_envelope_encased_shaft",
       "aeronautics:orange_envelope_encased_shaft",

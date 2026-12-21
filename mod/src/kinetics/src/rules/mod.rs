@@ -27,6 +27,7 @@ pub mod belt_look;
 pub mod belt_shapes;
 pub mod belt_slope;
 pub mod blueprint;
+pub mod borehead;
 pub mod bracket;
 pub mod burner;
 pub mod burner_effects;

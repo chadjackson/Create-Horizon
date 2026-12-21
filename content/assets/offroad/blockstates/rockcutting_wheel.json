@@ -1,0 +1,56 @@
+{
+  "variants": {
+    "axis_along_first=false,facing=north": {
+      "model": "offroad:block/rockcutting_wheel",
+      "x": 90
+    },
+    "axis_along_first=false,facing=south": {
+      "model": "offroad:block/rockcutting_wheel",
+      "x": 90,
+      "y": 180
+    },
+    "axis_along_first=false,facing=east": {
+      "model": "offroad:block/rockcutting_wheel",
+      "x": 90,
+      "y": 90
+    },
+    "axis_along_first=false,facing=west": {
+      "model": "offroad:block/rockcutting_wheel",
+      "x": 90,
+      "y": 270
+    },
+    "axis_along_first=false,facing=up": {
+      "model": "offroad:block/rockcutting_wheel"
+    },
+    "axis_along_first=false,facing=down": {
+      "model": "offroad:block/rockcutting_wheel",
+      "x": 180
+    },
+    "axis_along_first=true,facing=north": {
+      "model": "offroad:block/rockcutting_wheel",
+      "x": 90
+    },
+    "axis_along_first=true,facing=south": {
+      "model": "offroad:block/rockcutting_wheel",
+      "x": 90,
+      "y": 180
+    },
+    "axis_along_first=true,facing=east": {
+      "model": "offroad:block/rockcutting_wheel",
+      "x": 90,
+      "y": 90
+    },
+    "axis_along_first=true,facing=west": {
+      "model": "offroad:block/rockcutting_wheel",
+      "x": 90,
+      "y": 270
+    },
+    "axis_along_first=true,facing=up": {
+      "model": "offroad:block/rockcutting_wheel"
+    },
+    "axis_along_first=true,facing=down": {
+      "model": "offroad:block/rockcutting_wheel",
+      "x": 180
+    }
+  }
+}
