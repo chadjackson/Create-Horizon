@@ -232,6 +232,9 @@ dimension and puts nothing back.
 | The Gyroscopic Mechanism and the Engine Assembly are made by sequenced assembly from an iron sheet (5 loops of deploying a cogwheel, a shaft and a brass nugget; 8 loops of cutting and pressing), through their incomplete forms, which show the assembly's progress bar and tooltip; the Gyroscopic Propeller Bearing, Smart Propeller, Gimbal Sensor and Red Portable Engine are crafted from them | data (the mods' recipes, imported) | coded |
 | Aviator's Goggles (leather and Engineer's Goggles) are worn on the head and show what Engineer's Goggles show | docs (its tooltip is the goggles'), data (its recipe) | coded; the mod puts it in `#minecraft:head_armor`, `#minecraft:freeze_immune_wearables` and `#c:armors`, which aren't imported (the import writes only the mods' own namespaces), so it doesn't keep powder snow off |
 | A Contraption Diagram (paper and a Physics Assembler) clicked on a flying ship's block tells its total mass ("Total mass: … kpg") and its centre of mass in the world; on a block of the world it says "This Diagram must be on a Simulated Contraption to be inspected..." | docs (its tooltip and lines), data (its recipe) | coded; `adapted`: told in chat, not hung on the ship as a diagram; its force arrows and "Configure Diagram" aren't ported |
+| A ship's whole cubes of one material (friction, bounce and weight alike) collide as a few merged boxes: it weighs, turns and rests as its blocks would one by one | assumed (`perf`: the plan's "merged into fewer boxes for speed") | coded |
+| The world round a moving ship is read again only where it moved to; a block placed where it was read is solid to the ship from the next tick (one taken away stays until the terrain is read afresh, every 10 s, as before) | assumed (`perf`) | coded |
+| A client doesn't draw a ship's blocks walled in on all six sides by its opaque whole cubes (`isSolidRender`), which no one can see | assumed (`perf`) | coded |
 
 ### Offroad
 
@@ -282,6 +285,36 @@ found its structure.
 | The mods' five tags are in the index: Breaks When Crystallizing (clay, mud, packed mud, coarse dirt), Navigation Items (the Redstone Magnet, compass, recovery compass), Physics Behavior, Physics Sensor Blocks and Thrust Producing Blocks | docs (the tags' names and descriptions), data (`#aeronautics:levitite_breakable`, `#simulated:rotate_with_nav_arrow`), assumed (which blocks the last three hold, from their descriptions; their icons) | coded |
 | The timing, camera, outlines and motions of every scene, and the speeds and angles they show (a rotor at 18° a tick, tilts of 12 to 20°, the moves of ships across their plates, the drives' RPM where the structure saves none) | assumed | coded |
 | Scenes that show flight (levitite, propellers, gyroscopic bearings, air pressure, nozzle, sails, the assembler's contraptions, swivels, ropes, docking, magnets, sensors on the move, the Borehead Bearing) move their contraption a few blocks as a set motion over its plate; hot air and steam fill a balloon as outlines; ropes and lasers are lines; Nixie Tubes show no number. Each scene says why in its `adapted` note (`rules/ponder_airship/`) | assumed | adapted |
+
+## Performance
+
+Measured without the game by `mod/src/machines/airship/bench.rs` (`cargo test --release --lib -- --ignored --nocapture
+airship_bench` in the package's check copy): a filled plank hull with a 7 × 7 × 7 envelope balloon over a lit burner,
+four turning propellers, a Propeller Bearing with sails and four levitite, resting on a stone floor. Milliseconds, the
+median of several runs, before → after this stage's changes:
+
+| Blocks | Colliders | Body (assembly, rebuild) | Forces a tick | Physics step | Terrain read (fresh / moved a block) | Blocks drawn a frame |
+|---|---|---|---|---|---|---|
+| 2 258 | 2 258 → 19 | 3.96 → 0.47 | 0.28 → 0.08 | 2.75 → 0.29 | 5.53 → 1.83 / 1.43 → 0.18 | 2 258 → 1 000 |
+| 5 143 | 5 143 → 19 | 10.9 → 0.98 | 0.63 → 0.20 | 5.52 → 0.51 | 7.09 → 2.83 / 1.76 → 0.29 | 5 143 → 1 720 |
+| 10 394 | 10 394 → 19 | 17.4 → 2.01 | 1.31 → 0.41 | 11.4 → 0.84 | 12.6 → 4.38 / 3.89 → 0.40 | 10 394 → 2 746 |
+
+(A ship holds at most 4 096 blocks in the game; the larger ones are for the trend. The test world answers block reads
+at once, so the game's terrain reads cost more than these.) What changed:
+
+- **Merged colliders:** a ship's whole cubes of one material are merged into boxes by a greedy sweep
+  (`rules::merge_cubes`): the same mass, centre of mass and inertia (tested to 10⁻⁴), and a ship rests where one built
+  a collider a block rests (tested). Other shapes keep a collider a box. Each state's shape and physics are worked out
+  once per body.
+- **The tick's forces** read a tally of the ship's blocks (levitite and their middle, airtight blocks, each
+  propeller's block, reversal and sails), counted when its blocks change, instead of walking every block each tick.
+- **Terrain:** a moved box reads only the cells it hadn't read since the terrain was last cleared (the colliders of
+  the rest are still there), each block name judged once; the `block_changed` hook notes world blocks placed while
+  ships fly, so a new block under a ship is not missed.
+- **The plot read** every two seconds stops early when nothing in the plot changed (its balloons and parts are not
+  worked out again).
+- **Drawing:** blocks no one can see aren't drawn (worked out once per structure). Each frame still compares the
+  anchor's structure data with the one parsed (`engine::parsed`), 0.06 ms at 2 000 blocks.
 
 ## Differences from the original
 
@@ -353,4 +386,5 @@ found its structure.
 6. **Polish:** done: art and text from the player's jar (every block and item, checked), goggle readouts (Create's
    goggles and the Aviator's Goggles' entry point), the mods' config files, and drafts of the Horizon API requests
    (`docs/horizon-api-requests.md`). Done too: the 54 Ponder scenes, as the port's storyboards
-   (coded). Still to do: multiplayer, performance.
+   (coded). Done too: performance (merged colliders, a tally of the tick's forces, terrain read where a ship moved,
+   unseen blocks not drawn; [Performance](#performance), coded). Still to do: multiplayer.

@@ -638,6 +638,53 @@ pub fn collider_boxes(boxes: &[([f64; 3], [f64; 3])], mass: f64) -> Vec<Collider
     kept.into_iter().map(|(min, max)| ColliderBox { min, max, density: mass / volume }).collect()
 }
 
+/// Whether a block's colliders are one whole cube: such blocks of one material can be merged ([`merge_cubes`]).
+pub fn is_whole_cube(boxes: &[ColliderBox]) -> bool {
+    matches!(boxes, [b] if b.min == [0.0; 3] && b.max == [1.0; 3])
+}
+
+/// Whole-cube cells merged into as few boxes as a greedy sweep finds: `cells` gives each cell's material (blocks of
+/// one material weigh, slide and bounce alike), and each box is `(min, max)` in cells (both inclusive) and its material.
+/// Every cell is in exactly one box, and a box holds one material only, so the boxes weigh what the cells weigh, with
+/// the same centre of mass and inertia (a box's are the sum of its cells'). The sweep takes the lowest cell left (by
+/// y, then z, then x), runs along x, then widens along z and up along y while every cell is left and alike. `perf`:
+/// a ship's hull of N plank blocks becomes a handful of boxes for the physics.
+pub fn merge_cubes(cells: &std::collections::HashMap<Pos, usize>) -> Vec<(Pos, Pos, usize)> {
+    let mut order: Vec<Pos> = cells.keys().copied().collect();
+    order.sort_unstable_by_key(|p| (p[1], p[2], p[0]));
+    let mut left: std::collections::HashSet<Pos> = cells.keys().copied().collect();
+    let free = |left: &std::collections::HashSet<Pos>, p: Pos, m: usize| left.contains(&p) && cells.get(&p) == Some(&m);
+    let mut out = Vec::new();
+    for start in order {
+        if !left.contains(&start) {
+            continue;
+        }
+        let m = cells[&start];
+        let [x0, y0, z0] = start;
+        let mut x1 = x0;
+        while free(&left, [x1 + 1, y0, z0], m) {
+            x1 += 1;
+        }
+        let mut z1 = z0;
+        while (x0..=x1).all(|x| free(&left, [x, y0, z1 + 1], m)) {
+            z1 += 1;
+        }
+        let mut y1 = y0;
+        while (x0..=x1).all(|x| (z0..=z1).all(|z| free(&left, [x, y1 + 1, z], m))) {
+            y1 += 1;
+        }
+        for x in x0..=x1 {
+            for y in y0..=y1 {
+                for z in z0..=z1 {
+                    left.remove(&[x, y, z]);
+                }
+            }
+        }
+        out.push((start, [x1, y1, z1], m));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -785,6 +832,41 @@ mod tests {
         let fence = collider_boxes(&[([0.375, 0.0, 0.375], [0.625, 1.5, 0.625]), ([f64::NAN, 0.0, 0.0], [1.0; 3])], 1.0);
         assert_eq!(fence.len(), 1);
         assert_eq!(fence[0].max[1], 1.0);
+        assert!(is_whole_cube(&cube) && !is_whole_cube(&slab) && !is_whole_cube(&stairs));
+    }
+
+    #[test]
+    fn whole_cubes_of_one_material_merge_into_few_boxes_that_cover_each_cell_once() {
+        use std::collections::HashMap;
+        // A filled 6 x 4 x 5 hull of one material is one box.
+        let mut cells: HashMap<Pos, usize> = HashMap::new();
+        for x in 0..6 {
+            for y in 0..4 {
+                for z in 0..5 {
+                    cells.insert([x, y, z], 0);
+                }
+            }
+        }
+        assert_eq!(merge_cubes(&cells), vec![([0, 0, 0], [5, 3, 4], 0)]);
+        // Another material in one corner, a hole in the middle, and a cell off on its own: every cell in exactly one
+        // box of its own material, and still few boxes.
+        cells.insert([0, 3, 0], 1);
+        cells.remove(&[2, 1, 2]);
+        cells.insert([9, 0, 0], 0);
+        let boxes = merge_cubes(&cells);
+        let mut covered: HashMap<Pos, usize> = HashMap::new();
+        for (min, max, m) in &boxes {
+            for x in min[0]..=max[0] {
+                for y in min[1]..=max[1] {
+                    for z in min[2]..=max[2] {
+                        assert!(covered.insert([x, y, z], *m).is_none(), "{:?} twice", [x, y, z]);
+                    }
+                }
+            }
+        }
+        assert_eq!(covered, cells);
+        assert!(boxes.len() <= 10, "{} boxes", boxes.len());
+        assert!(merge_cubes(&HashMap::new()).is_empty());
     }
 
     #[test]
