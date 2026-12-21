@@ -333,9 +333,19 @@ pub(super) fn right_click_block(host: &mut dyn Host, event: &mut RightClickBlock
     }
     let name = host.block(event.pos);
     let Some(face) = Dir::from_normal(event.face) else { return Flow::Continue };
+    // The off hand's turn of a click already taken here comes a tick or two later: it is no second click (which would
+    // be refused as "Same block position!" and drop the first end).
+    if util::click_repeated(&*host, player.uuid, event.pos) {
+        return Flow::Cancel;
+    }
     let dimension = host.dimension().to_owned();
     let Some(at) = locate(&dimension, event.pos) else { return Flow::Continue };
-    if clicked(host, at, &name, face, &item, player.uuid) { Flow::Cancel } else { Flow::Continue }
+    if clicked(host, at, &name, face, &item, player.uuid) {
+        util::click_taken(&*host, player.uuid, event.pos);
+        Flow::Cancel
+    } else {
+        Flow::Continue
+    }
 }
 
 pub(super) fn block_entity(event: &BlockEntityEvent<'_>) -> Option<(String, Compound)> {
