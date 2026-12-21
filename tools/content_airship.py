@@ -176,6 +176,17 @@ declare("simulated", "throttle_lever", {
 names["simulated"]["block.simulated.throttle_lever"] = "Throttle Lever"
 tab["simulated"].append("simulated:throttle_lever")
 
+# Levitite and Pearlescent Levitite: crystal blocks that float a ship (`#aeronautics:levitite`).
+for name, texture, title in (("levitite", "minecraft:block/purpur_block", "Levitite"),
+                             ("pearlescent_levitite", "minecraft:block/end_stone_bricks", "Pearlescent Levitite")):
+    declare("aeronautics", name, {
+        "template": "minecraft:glass", "item": True,
+        "properties": {**props(1.5, "minecraft:amethyst_block", 16, requires_tool=True), "occludes": True},
+        "shapes": FULL,
+    }, None, {"all": texture}, {"": {"model": f"aeronautics:block/{name}"}})
+    names["aeronautics"][f"block.aeronautics.{name}"] = title
+    tab["aeronautics"].append(f"aeronautics:{name}")
+
 # Symmetric Sails: thin panels like Create's sails (same `facing` and shapes), one per dye colour.
 SAIL_BOXES = {"north": [0, 0, 0.375, 1, 1, 0.6875], "south": [0, 0, 0.3125, 1, 1, 0.625],
               "east": [0.3125, 0, 0, 0.625, 1, 1], "west": [0.375, 0, 0, 0.6875, 1, 1],

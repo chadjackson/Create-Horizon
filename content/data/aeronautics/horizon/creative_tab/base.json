@@ -23,6 +23,8 @@
     "aeronautics:black_envelope",
     "aeronautics:propeller_bearing",
     "aeronautics:gyroscopic_propeller_bearing",
-    "aeronautics:smart_propeller"
+    "aeronautics:smart_propeller",
+    "aeronautics:levitite",
+    "aeronautics:pearlescent_levitite"
   ]
 }

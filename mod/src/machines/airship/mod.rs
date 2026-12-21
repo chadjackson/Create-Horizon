@@ -100,6 +100,8 @@ pub const BLOCKS: &[&str] = &[
     "aeronautics:propeller_bearing",
     "aeronautics:gyroscopic_propeller_bearing",
     "aeronautics:smart_propeller",
+    "aeronautics:levitite",
+    "aeronautics:pearlescent_levitite",
     "simulated:throttle_lever",
     "simulated:white_symmetric_sail",
     "simulated:orange_symmetric_sail",
@@ -796,6 +798,20 @@ fn apply_forces(world: &mut SableWorld, ship: &mut Ship, position: DVec3, rotati
         }
     }
     let velocity = world.state(body).map_or(DVec3::ZERO, |s| s.linear_velocity);
+    // Levitite: holds the ship up (never more than its weight) and resists slow motion, at the levitite's centre.
+    let levitite: Vec<Pos> = ship.cells.iter().filter(|(_, name)| rules::is_levitite(name)).map(|(p, _)| *p).collect();
+    if !levitite.is_empty() {
+        let mass = world.state(body).map_or(0.0, |s| s.mass);
+        let force = DVec3::from_array(rules::levitite_force(levitite.len(), mass, velocity.to_array()));
+        if force.length_squared() > 0.0 {
+            let n = levitite.len() as f64;
+            let mid = levitite.iter().fold(DVec3::ZERO, |a, p| a + DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2])))
+                / n
+                + DVec3::splat(0.5);
+            world.apply_force_at(body, force, position + rotation * mid);
+            pushed = true;
+        }
+    }
     // The envelopes' and wool's air drag (`aeronautics:simple_drag`), through the centre of mass.
     let airtight = ship.cells.values().filter(|name| rules::is_airtight(name)).count();
     let drag = DVec3::from_array(rules::drag(airtight, velocity.to_array()));

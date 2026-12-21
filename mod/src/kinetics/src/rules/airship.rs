@@ -376,6 +376,48 @@ pub fn bearing_thrust(rpm: f64, sails: u32, reversed: bool, axial_speed: f64, y:
     sign * law * left * pressure(y)
 }
 
+// --- levitite -----------------------------------------------------------------------------------------------------
+
+/// `data` (`#aeronautics:levitite`): the blocks that float a ship.
+pub fn is_levitite(block: &str) -> bool {
+    block == "aeronautics:levitite" || block == "aeronautics:pearlescent_levitite"
+}
+
+/// `data` (`aeronautics:floating_materials/levitite`): `lift_strength`, read here as the ship mass one block holds up
+/// (`assumed`: the unit isn't given), with `prevent_self_lift` (`docs`: "Simulated Contraptions cannot gain altitude
+/// using Levitite alone").
+pub const LEVITITE_LIFT: f64 = 10.0;
+/// `data`: the speed, in blocks a second, at which its resistance goes from the slow to the fast values (`docs`: "At low
+/// movement speeds, Levitite significantly resists motion. This resistance drops at higher movement speeds").
+pub const LEVITITE_TRANSITION: f64 = 3.0;
+/// `data`: its slow and fast resistance, up and down and sideways, per second (`assumed`: a deceleration of that many
+/// times the speed, scaled with gravity as `scale_friction_with_gravity` says, against standard gravity 9.81).
+pub const LEVITITE_VERTICAL: (f64, f64) = (2.0, 0.1);
+pub const LEVITITE_HORIZONTAL: (f64, f64) = (1.5, 0.05);
+
+/// The force levitite puts on a ship of mass `mass` moving at `velocity`, with `blocks` levitite blocks: up, as much as
+/// they hold and never more than its weight; and against the motion, strongly when slow. The resistance is in the
+/// share of the ship's weight the levitite holds.
+pub fn levitite_force(blocks: usize, mass: f64, velocity: [f64; 3]) -> [f64; 3] {
+    if blocks == 0 || !mass.is_finite() || mass <= 0.0 || !velocity.iter().all(|v| v.is_finite()) {
+        return [0.0; 3];
+    }
+    let held = (blocks as f64 * LEVITITE_LIFT).min(mass);
+    let share = held / mass;
+    let resistance = |(slow, fast): (f64, f64), speed: f64| {
+        let k = (speed.abs() / LEVITITE_TRANSITION).clamp(0.0, 1.0);
+        (slow + (fast - slow) * k) * GRAVITY / 9.81
+    };
+    let horizontal = (velocity[0] * velocity[0] + velocity[2] * velocity[2]).sqrt();
+    let kv = resistance(LEVITITE_VERTICAL, velocity[1]);
+    let kh = resistance(LEVITITE_HORIZONTAL, horizontal);
+    [
+        -mass * share * kh * velocity[0],
+        held * GRAVITY - mass * share * kv * velocity[1],
+        -mass * share * kh * velocity[2],
+    ]
+}
+
 // --- disassembly -------------------------------------------------------------------------------------------------
 
 /// Why a ship can't be set down, as the mod words it (`docs`, Simulated's `simulated.gui.assembly.exception.*`).
@@ -704,5 +746,24 @@ mod tests {
         assert!(bearing_thrust(64.0, 8, false, 3.2, 63.0) < want / 2.0 + 1e-9);
         assert_eq!(bearing_thrust(64.0, 8, false, 6.4, 63.0), 0.0);
         assert!(is_sail("create:sail_frame") && !is_sail("create:sail_frame_x") && !is_sail("minecraft:white_wool"));
+    }
+
+    #[test]
+    fn levitite_holds_a_ship_up_but_never_lifts_it_and_resists_slow_motion() {
+        // Enough levitite: it holds the whole weight, and no more.
+        let still = levitite_force(3, 20.0, [0.0; 3]);
+        assert!((still[1] - 20.0 * GRAVITY).abs() < 1e-9 && still[0] == 0.0 && still[2] == 0.0);
+        assert_eq!(levitite_force(30, 20.0, [0.0; 3])[1], still[1]);
+        // Too little: only its share.
+        assert!((levitite_force(1, 20.0, [0.0; 3])[1] - 10.0 * GRAVITY).abs() < 1e-9);
+        // Moving slowly it pushes back hard; quickly, a twentieth as hard for each unit of speed.
+        let slow = levitite_force(3, 20.0, [0.5, 0.0, 0.0])[0] / 0.5;
+        let fast = levitite_force(3, 20.0, [6.0, 0.0, 0.0])[0] / 6.0;
+        assert!(slow < 0.0 && fast < 0.0 && slow / fast > 10.0);
+        // Falling, it brakes the fall.
+        assert!(levitite_force(3, 20.0, [0.0, -1.0, 0.0])[1] > still[1]);
+        assert_eq!(levitite_force(0, 20.0, [1.0; 3]), [0.0; 3]);
+        assert_eq!(levitite_force(3, f64::NAN, [1.0; 3]), [0.0; 3]);
+        assert!(is_levitite("aeronautics:pearlescent_levitite") && !is_levitite("aeronautics:levitite_blend"));
     }
 }
