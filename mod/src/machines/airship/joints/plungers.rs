@@ -2,8 +2,9 @@
 //! `create_kinetics::rules::plunger`).
 //!
 //! - **A click** fires a plunger along the player's look, up to 64 blocks (`config`). `adapted`: there is no plunger
-//!   entity in flight; the shot is a ray (the world's blocks through the level's own clip, a flying ship's through the
-//!   physics world) and the plunger sticks at once where the nearer one hits, at that very point of the block.
+//!   entity in flight; the shot is a ray (the world's blocks through the level's own clip, a ship's blocks by a walk
+//!   through its cells in its own frame, each a whole cube) and the plunger sticks at once where the nearer one hits,
+//!   at that very point of the block.
 //! - **Two shots connect** ("Two fired Plungers will connect and pull attached blocks together"): the player's first
 //!   plunger waits, the second is tied to it by a rope as long as they are apart, which then reels in (`assumed`: 2
 //!   blocks a second, down to a block) and pulls what the ends are on together as a Rope Connector's rope does
@@ -20,7 +21,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-use cogtopia_physics_api::{BodyId, BodyKind, ForceSink, RayFilter};
+use cogtopia_physics_api::{BodyId, BodyKind, ForceSink};
 use create_kinetics::rules::airship_joints as joint_rules;
 use create_kinetics::rules::plunger::{self as rules, Hit, PLUNGER_LAUNCHER, Shot, Wear};
 use create_kinetics::rules::sandpaper::view_vector;
@@ -86,25 +87,33 @@ fn world_hit(host: &mut dyn Host, eye: [f64; 3], look: [f64; 3]) -> Option<(Plun
     Some((Plunger { at: Parent::World(hit.block), offset }, dot(d, d).sqrt()))
 }
 
-/// The flying ship's block the ray hits first, within range: the plunger and how far.
+/// The flying ship's block the ray hits first, within range: the plunger and how far. Each ship's cells are walked
+/// in its own frame (`rules::first_cell`), as whole cubes: the physics world's ray cast didn't report ship bodies
+/// in the game (the first test's shot at a raft passed through it to the floor behind).
 fn ship_hit(dimension: &str, eye: [f64; 3], look: [f64; 3]) -> Option<(Plunger, f64)> {
     let levels = lock(&LEVELS);
     let ships = lock(&SHIPS);
-    let world = levels.get(dimension).and_then(|l| l.world.as_ref())?;
-    let hit = world.raycast_world(DVec3::from_array(eye), DVec3::from_array(look), rules::RANGE, RayFilter::default())?;
-    let body = hit.body?;
-    let (id, _) = ships.iter().find(|(_, s)| s.dimension == dimension && s.body == body)?;
-    if !hit.distance.is_finite() || !hit.point.is_finite() {
-        return None;
+    let world = levels.get(dimension).and_then(|l| l.world.as_ref());
+    let (eye, look) = (DVec3::from_array(eye), DVec3::from_array(look).normalize_or_zero());
+    let mut best: Option<(Plunger, f64)> = None;
+    for (id, ship) in ships.iter() {
+        if ship.dimension != dimension || ship.cells.is_empty() {
+            continue;
+        }
+        let Some((p, q)) = world.and_then(|w| w.body_world_transform(ship.body)).or(ship.prev) else { continue };
+        let inverse = q.inverse();
+        let origin = inverse * (eye - p);
+        let dir = inverse * look;
+        let solid = |c: [i32; 3]| ship.cells.get(&c).is_some_and(|name| !name.ends_with(":air"));
+        let Some((cell, t)) = rules::first_cell(origin.to_array(), dir.to_array(), rules::RANGE, &solid) else { continue };
+        if best.as_ref().is_some_and(|(_, d)| *d <= t) {
+            continue;
+        }
+        let local = origin + dir * t;
+        let centre = DVec3::new(f64::from(cell[0]), f64::from(cell[1]), f64::from(cell[2])) + DVec3::splat(0.5);
+        best = Some((Plunger { at: Parent::Ship(*id, cell), offset: local - centre }, t));
     }
-    let (p, q) = world.body_world_transform(body)?;
-    let local = q.inverse() * (hit.point - p);
-    // The cell the point is on: just inside the face hit.
-    let inside = local - q.inverse() * hit.normal * 1e-3;
-    let cell = inside.floor();
-    let cell = [cell.x as i32, cell.y as i32, cell.z as i32];
-    let offset = local - (DVec3::new(f64::from(cell[0]), f64::from(cell[1]), f64::from(cell[2])) + DVec3::splat(0.5));
-    Some((Plunger { at: Parent::Ship(*id, cell), offset }, hit.distance))
+    best
 }
 
 /// How far apart two plungers are now (infinite when either is lost).
