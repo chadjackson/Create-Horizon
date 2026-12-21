@@ -1,0 +1,76 @@
+{
+  "variants": {
+    "facing=north,on_floor=false,waterlogged=false": {
+      "model": "simulated:block/steering_wheel",
+      "y": 0
+    },
+    "facing=north,on_floor=false,waterlogged=true": {
+      "model": "simulated:block/steering_wheel",
+      "y": 0
+    },
+    "facing=north,on_floor=true,waterlogged=false": {
+      "model": "simulated:block/steering_wheel",
+      "x": 90,
+      "y": 0
+    },
+    "facing=north,on_floor=true,waterlogged=true": {
+      "model": "simulated:block/steering_wheel",
+      "x": 90,
+      "y": 0
+    },
+    "facing=east,on_floor=false,waterlogged=false": {
+      "model": "simulated:block/steering_wheel",
+      "y": 90
+    },
+    "facing=east,on_floor=false,waterlogged=true": {
+      "model": "simulated:block/steering_wheel",
+      "y": 90
+    },
+    "facing=east,on_floor=true,waterlogged=false": {
+      "model": "simulated:block/steering_wheel",
+      "x": 90,
+      "y": 90
+    },
+    "facing=east,on_floor=true,waterlogged=true": {
+      "model": "simulated:block/steering_wheel",
+      "x": 90,
+      "y": 90
+    },
+    "facing=south,on_floor=false,waterlogged=false": {
+      "model": "simulated:block/steering_wheel",
+      "y": 180
+    },
+    "facing=south,on_floor=false,waterlogged=true": {
+      "model": "simulated:block/steering_wheel",
+      "y": 180
+    },
+    "facing=south,on_floor=true,waterlogged=false": {
+      "model": "simulated:block/steering_wheel",
+      "x": 90,
+      "y": 180
+    },
+    "facing=south,on_floor=true,waterlogged=true": {
+      "model": "simulated:block/steering_wheel",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west,on_floor=false,waterlogged=false": {
+      "model": "simulated:block/steering_wheel",
+      "y": 270
+    },
+    "facing=west,on_floor=false,waterlogged=true": {
+      "model": "simulated:block/steering_wheel",
+      "y": 270
+    },
+    "facing=west,on_floor=true,waterlogged=false": {
+      "model": "simulated:block/steering_wheel",
+      "x": 90,
+      "y": 270
+    },
+    "facing=west,on_floor=true,waterlogged=true": {
+      "model": "simulated:block/steering_wheel",
+      "x": 90,
+      "y": 270
+    }
+  }
+}

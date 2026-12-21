@@ -168,7 +168,13 @@ pub(crate) fn switch_block(
 }
 
 fn is_mine(block: &str) -> bool {
-    VARIANTS.iter().any(|(id, _, _)| *id == block)
+    VARIANTS.iter().any(|(id, _, _)| *id == block) || is_envelope_shaft(block)
+}
+
+/// Aeronautics' Envelope Encased Shafts (`aeronautics:<colour>_envelope_encased_shaft`): a shaft through an
+/// envelope (airtight, so a balloon's wall: `rules/airship.rs::is_envelope`), turning as a shaft does.
+pub fn is_envelope_shaft(block: &str) -> bool {
+    block.starts_with("aeronautics:") && block.ends_with("_envelope_encased_shaft")
 }
 
 fn bool_name(value: bool) -> &'static str {

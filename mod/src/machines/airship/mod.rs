@@ -100,9 +100,27 @@ pub const BLOCKS: &[&str] = &[
     "aeronautics:propeller_bearing",
     "aeronautics:gyroscopic_propeller_bearing",
     "aeronautics:smart_propeller",
+    "aeronautics:steam_vent",
     "aeronautics:levitite",
     "aeronautics:pearlescent_levitite",
     "simulated:throttle_lever",
+    "simulated:steering_wheel",
+    "aeronautics:white_envelope_encased_shaft",
+    "aeronautics:orange_envelope_encased_shaft",
+    "aeronautics:magenta_envelope_encased_shaft",
+    "aeronautics:light_blue_envelope_encased_shaft",
+    "aeronautics:yellow_envelope_encased_shaft",
+    "aeronautics:lime_envelope_encased_shaft",
+    "aeronautics:pink_envelope_encased_shaft",
+    "aeronautics:gray_envelope_encased_shaft",
+    "aeronautics:light_gray_envelope_encased_shaft",
+    "aeronautics:cyan_envelope_encased_shaft",
+    "aeronautics:purple_envelope_encased_shaft",
+    "aeronautics:blue_envelope_encased_shaft",
+    "aeronautics:brown_envelope_encased_shaft",
+    "aeronautics:green_envelope_encased_shaft",
+    "aeronautics:red_envelope_encased_shaft",
+    "aeronautics:black_envelope_encased_shaft",
     "simulated:white_symmetric_sail",
     "simulated:orange_symmetric_sail",
     "simulated:magenta_symmetric_sail",
@@ -140,7 +158,24 @@ pub const BLOCKS: &[&str] = &[
 /// impact is 4).
 pub const BLOCK_ENTITIES: &[&str] =
     &[ANCHOR, "aeronautics:wooden_propeller", "aeronautics:andesite_propeller", rules::SMART_PROPELLER, rules::PROPELLER_BEARING, rules::GYRO_BEARING,
-      crate::machines::analog_lever::THROTTLE];
+      crate::machines::analog_lever::THROTTLE, crate::machines::fluid_valve_handle::WHEEL,
+      "aeronautics:white_envelope_encased_shaft",
+      "aeronautics:orange_envelope_encased_shaft",
+      "aeronautics:magenta_envelope_encased_shaft",
+      "aeronautics:light_blue_envelope_encased_shaft",
+      "aeronautics:yellow_envelope_encased_shaft",
+      "aeronautics:lime_envelope_encased_shaft",
+      "aeronautics:pink_envelope_encased_shaft",
+      "aeronautics:gray_envelope_encased_shaft",
+      "aeronautics:light_gray_envelope_encased_shaft",
+      "aeronautics:cyan_envelope_encased_shaft",
+      "aeronautics:purple_envelope_encased_shaft",
+      "aeronautics:blue_envelope_encased_shaft",
+      "aeronautics:brown_envelope_encased_shaft",
+      "aeronautics:green_envelope_encased_shaft",
+      "aeronautics:red_envelope_encased_shaft",
+      "aeronautics:black_envelope_encased_shaft",
+    ];
 
 /// `config`: `kinetics.stressValues.v2.impact` of the wooden and andesite propellers.
 const PROPELLER_IMPACT: f32 = 4.0;
@@ -152,6 +187,8 @@ struct Burner {
     local: Pos,
     output: f64,
     on: bool,
+    /// Its redstone level, 0 to 15: a Steam Vent scales its output by it; a burner is full (15) when on.
+    power: u8,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -448,6 +485,7 @@ fn read_parts(nbt: &Compound) -> (Vec<Burner>, Vec<Propeller>, Vec<f64>) {
                 local: pos_of(util::get(c, "Local"))?,
                 output: double_of(c, "Output").clamp(0.0, rules::BURNER_MAX),
                 on: util::boolean(c, "On"),
+                power: 15,
             })
         })
         .collect();
@@ -584,7 +622,11 @@ fn assemble(host: &mut dyn Host, assembler: Pos, who: u128) -> bool {
     for (pos, state) in &found {
         if state.name == rules::BURNER {
             let on = host.neighbor_signal(dimension, *pos) > 0 || state.get("powered") == Some("true");
-            burners.push(Burner { local: local_of(*pos), output: rules::BURNER_DEFAULT, on });
+            burners.push(Burner { local: local_of(*pos), output: rules::BURNER_DEFAULT, on, power: 15 });
+        } else if state.name == rules::STEAM_VENT {
+            let power = host.neighbor_signal(dimension, *pos).clamp(0, 15) as u8;
+            let output = vent_output(&*host, *pos, None);
+            burners.push(Burner { local: local_of(*pos), output, on: power > 0, power });
         } else if rules::is_propeller(state.name.as_str()) {
             let facing = pivot_or_facing(state);
             let rpm = drive_speed(&*host, *pos, facing);
@@ -786,7 +828,7 @@ fn apply_forces(world: &mut SableWorld, ship: &mut Ship, position: DVec3, rotati
     let mut pushed = false;
     for lifting in &mut ship.lifting {
         let outputs: Vec<(f64, u8)> =
-            lifting.burners.iter().filter_map(|&i| ship.burners.get(i)).map(|b| (b.output, if b.on { 15 } else { 0 })).collect();
+            lifting.burners.iter().filter_map(|&i| ship.burners.get(i)).map(|b| (b.output, if b.on { b.power } else { 0 })).collect();
         let target = rules::hot_air_target(&outputs, lifting.balloon.cells.len());
         lifting.hot_air = rules::fill(lifting.hot_air, target);
         let Some(point) = rules::lift_point(&lifting.balloon, lifting.hot_air) else { continue };
@@ -1101,10 +1143,20 @@ fn plot_step(host: &mut dyn Host, ship: &mut Ship, now: i64) {
     }
     // Live: the burners follow their redstone (and their own `powered`), the propellers their drive.
     let Some(level) = host.level(dimension) else { return };
+    let now = util::game_time(&*host);
     for b in &mut ship.burners {
         let w = plots::to_plot(origin, b.local);
-        let powered = crate::compat::state_text(&*host, level, w).is_some_and(|t| t.contains("powered=true"));
+        let text = crate::compat::state_text(&*host, level, w);
+        if text.as_deref().is_some_and(|t| t.starts_with(rules::STEAM_VENT)) {
+            // A Steam Vent: redstone opens it and scales it; its boiler below sets how much it can give.
+            b.power = host.neighbor_signal(dimension, w).clamp(0, 15) as u8;
+            b.on = b.power > 0;
+            b.output = vent_output(&*host, w, Some(now));
+            continue;
+        }
+        let powered = text.is_some_and(|t| t.contains("powered=true"));
         b.on = powered || host.neighbor_signal(dimension, w) > 0;
+        b.power = 15;
     }
     for pr in &mut ship.propellers {
         let w = plots::to_plot(origin, pr.local);
@@ -1244,11 +1296,12 @@ fn refreshed_burners(moving: &Moving, old: &[Burner]) -> Vec<Burner> {
     moving
         .blocks
         .iter()
-        .filter(|b| b.state.name == rules::BURNER)
+        .filter(|b| rules::is_lifter(&b.state.name))
         .map(|b| old.iter().find(|o| o.local == b.local).cloned().unwrap_or(Burner {
             local: b.local,
-            output: rules::BURNER_DEFAULT,
+            output: if b.state.name == rules::STEAM_VENT { 0.0 } else { rules::BURNER_DEFAULT },
             on: b.state.get("powered") == Some("true"),
+            power: if b.state.name == rules::STEAM_VENT { 0 } else { 15 },
         }))
         .collect()
 }
@@ -1541,6 +1594,19 @@ fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     draw.pop();
 }
 
+/// A Steam Vent's output at `at`: [`rules::VENT_MAX`] times the efficiency of the boiler below it, as Create's steam
+/// engines share a boiler (`Boiler::engine_efficiency`; `assumed`: the tank is right below the vent). With `now`, the
+/// vent also counts as one engine on that boiler, so vents and engines share its heat.
+fn vent_output(host: &dyn Host, at: Pos, now: Option<i64>) -> f64 {
+    use crate::machines::steam_engine_boiler as boiler;
+    let below = [at[0], at[1] - 1, at[2]];
+    let Some(tank) = boiler::tank_at(host, below) else { return 0.0 };
+    if let Some(now) = now {
+        boiler::register(host.dimension(), tank.controller, at, boiler::Attached::Engine, now);
+    }
+    rules::VENT_MAX * f64::from(tank.boiler.engine_efficiency(tank.size).clamp(0.0, 1.0))
+}
+
 /// Where a propeller points: its `facing`; for a Smart Propeller, which has none, its pivot (`axis`), as east or south.
 fn pivot_or_facing(state: &State) -> Dir {
     match (state.get("facing"), state.get("axis")) {
@@ -1779,8 +1845,8 @@ mod tests {
         cells.insert([2, 0, 2], rules::BURNER.to_owned());
         cells.insert([1, 0, 2], rules::BURNER.to_owned());
         let burners = vec![
-            Burner { local: [2, 0, 2], output: 500.0, on: true },
-            Burner { local: [1, 0, 2], output: 500.0, on: false },
+            Burner { local: [2, 0, 2], output: 500.0, on: true, power: 15 },
+            Burner { local: [1, 0, 2], output: 500.0, on: false, power: 15 },
         ];
         let l = liftings(&cells, [0, 0, 0], [4, 4, 4], &burners, &[]);
         assert_eq!(l.len(), 1);

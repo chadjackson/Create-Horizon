@@ -16,10 +16,11 @@ use create_kinetics::generators::crank_speed;
 use create_kinetics::rules::fluid_valve::{self as rules, Handle};
 use create_kinetics::{Dir, Kind, Node};
 use crate::compat::{
-    BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockStateId, Compound, EquipmentSlot, Flow, Hooks, Host, LevelHost,
-    RightClickBlockEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
+    AnalogOutputEvent, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
+    BlockEntityUpdateTagEvent, BlockStateId, Compound, EquipmentSlot, Flow, HasAnalogOutputEvent, Hooks, Host,
+    LevelHost, RightClickBlockEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
 };
+use super::diodes_signal as signal;
 
 use crate::{int, kinetic, util};
 
@@ -59,7 +60,34 @@ fn colour_of(block: &str) -> Option<Option<&str>> {
 }
 
 fn is_handle(block: &str) -> bool {
-    colour_of(block).is_some()
+    colour_of(block).is_some() || block == WHEEL
+}
+
+/// Simulated's Steering Wheel: a hand crank like the valve handle (a click turns its shaft a step, 45 degrees by
+/// default, the other way when sneaking: `adapted`, the original is held and dragged with the mouse, sneaking snapping
+/// to 45 degrees), whose turns add up to an angle kept within [`MAX_STEER`] either way, which a comparator reads
+/// (`docs`: "The output Signal is proportional to the configured maximum Angle").
+pub const WHEEL: &str = "simulated:steering_wheel";
+/// `assumed`: the largest angle it turns to either way (its value panel, which sets it, isn't ported).
+const MAX_STEER: i32 = 90;
+/// `SteeringAngle`: the wheel's angle, the sum of its turns.
+const STEER: &str = "SteeringAngle";
+
+/// The wheels' angles by level and place, for comparators (an analog output hook can't read a block entity).
+static STEERING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(u8, [i32; 3]), i32>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// What a comparator reads from a wheel at `angle`: its share of [`MAX_STEER`], 0 to 15.
+fn steering_signal(angle: i32) -> i32 {
+    ((angle.abs().min(MAX_STEER) as f32 / MAX_STEER as f32) * 15.0).round() as i32
+}
+
+/// The way a crank's shaft goes: its `facing`, or up for a Steering Wheel lying on the floor.
+fn crank_facing(host: &dyn Host, pos: [i32; 3]) -> Option<Dir> {
+    if host.block_property(pos, "on_floor").as_deref() == Some("true") {
+        return Some(Dir::Up);
+    }
+    util::facing(host, pos, "facing")
 }
 
 /// `DyeColor.getColor(ItemStack)`: the colour of a dye item.
@@ -116,9 +144,10 @@ fn with_cooldowns<R>(f: impl FnOnce(&mut std::collections::HashMap<(String, [i32
 
 /// `ValveHandleBlock.clicked` for a click on the handle at `pos`.
 fn clicked(host: &mut dyn Host, pos: [i32; 3], block: &str, held: Option<&str>, sneaking: bool) {
-    // A dye of another colour dyes the handle (the dye isn't used up).
+    // A dye of another colour dyes the handle (the dye isn't used up); a Steering Wheel isn't dyed.
     let colour = colour_of(block).flatten();
-    if let Some(dye) = held.and_then(dye_colour)
+    if block != WHEEL
+        && let Some(dye) = held.and_then(dye_colour)
         && Some(dye) != colour
     {
         let facing = host.block_property(pos, "facing");
@@ -138,6 +167,12 @@ fn clicked(host: &mut dyn Host, pos: [i32; 3], block: &str, held: Option<&str>, 
     };
     let mut handle = read(&entity.nbt);
     handle.cooldown = i32::from(cooling);
+    // A Steering Wheel turns no further than its largest angle either way.
+    let turn = handle.angle * if sneaking { -1 } else { 1 };
+    let steered = int(&entity.nbt, STEER) + turn;
+    if block == WHEEL && steered.abs() > MAX_STEER {
+        return;
+    }
     if !handle.activate(kinetic::speed(&entity), sneaking) {
         return;
     }
@@ -145,6 +180,9 @@ fn clicked(host: &mut dyn Host, pos: [i32; 3], block: &str, held: Option<&str>, 
     host.change_mod_block_entity(pos, &mut |entity| {
         write(&mut entity.nbt, &handle);
         entity.nbt.insert(SINCE.into(), Tag::Long(since));
+        if block == WHEEL {
+            entity.nbt.insert(STEER.into(), Tag::Int(steered));
+        }
     });
     with_cooldowns(|all| all.insert(key.clone(), handle.cooldown.max(rules::COOLDOWN)));
     host.block_entity_sync(pos);
@@ -171,9 +209,19 @@ impl Hooks for Handles {
             return;
         }
         let pos = event.pos;
-        let Some(facing) = util::facing(&*host, pos, "facing") else {
+        let Some(facing) = crank_facing(&*host, pos) else {
             return;
         };
+        if event.entity.id == WHEEL {
+            let level = signal::host_level(host);
+            let angle = int(&event.entity.nbt, STEER);
+            // The lock goes before the neighbours hear of it: a comparator asks `analog_output`, which reads this table.
+            let old = STEERING.lock().ok().map(|mut table| table.insert((level, pos), angle));
+            if old.is_some_and(|old| old != Some(angle)) {
+                let dimension = host.dimension().to_owned();
+                host.update_signal_neighbors(&dimension, pos);
+            }
+        }
         let mut handle = read(&event.entity.nbt);
         let key = (host.dimension().to_owned(), pos);
         handle.cooldown = with_cooldowns(|all| all.get(&key).copied().unwrap_or(0));
@@ -218,7 +266,7 @@ impl Hooks for Handles {
         }
         let nbt = &event.entity.nbt;
         let mut tag = kinetic::update_tag(event.entity);
-        for key in [IN_USE, BACKWARDS, TOTAL_USE_TICKS, START_ANGLE, TARGET_ANGLE, ANGLE] {
+        for key in [IN_USE, BACKWARDS, TOTAL_USE_TICKS, START_ANGLE, TARGET_ANGLE, ANGLE, STEER] {
             if let Some(value) = util::get(nbt, key) {
                 tag.insert(key.into(), value.clone());
             }
@@ -233,9 +281,12 @@ impl Hooks for Handles {
         if !is_handle(event.block) {
             return;
         }
-        let Some(facing) = host.block_state_property(event.state, "facing").and_then(Dir::from_name) else {
+        let Some(mut facing) = host.block_state_property(event.state, "facing").and_then(Dir::from_name) else {
             return;
         };
+        if host.block_state_property(event.state, "on_floor") == Some("true") {
+            facing = Dir::Up;
+        }
         let handle = read(&event.entity.nbt);
         let since = util::long(&event.entity.nbt, SINCE);
         let draw = &mut *event.draw;
@@ -247,6 +298,24 @@ impl Hooks for Handles {
         draw.pop();
         if handle.in_use == 0 {
             draw.keep();
+        }
+    }
+
+    /// A comparator reads a Steering Wheel's angle (a state with `on_floor` is one).
+    fn has_analog_output(&self, level: &dyn LevelHost, event: &mut HasAnalogOutputEvent) {
+        if signal::takes(level, event.state, "on_floor", "true") && signal::takes(level, event.state, "facing", "north") {
+            event.output = true;
+        }
+    }
+
+    fn analog_output(&self, level: &dyn LevelHost, event: &mut AnalogOutputEvent) {
+        if !(signal::takes(level, event.state, "on_floor", "true") && signal::takes(level, event.state, "facing", "north")) {
+            return;
+        }
+        let at = [event.pos.x, event.pos.y, event.pos.z];
+        let level_index = signal::level_index(event.dimension);
+        if let Some(angle) = STEERING.lock().ok().and_then(|t| t.get(&(level_index, at)).copied()) {
+            event.output = steering_signal(angle);
         }
     }
 
@@ -323,6 +392,15 @@ impl Hooks for Handles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_comparator_reads_a_steering_wheel_as_its_share_of_the_largest_angle() {
+        assert_eq!(steering_signal(0), 0);
+        assert_eq!(steering_signal(45), 8);
+        assert_eq!(steering_signal(-90), 15);
+        assert_eq!(steering_signal(400), 15);
+        assert!(is_handle(WHEEL) && colour_of(WHEEL).is_none());
+    }
 
     #[test]
     fn handle_blocks_are_recognised_by_name() {

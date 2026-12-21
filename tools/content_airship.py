@@ -187,6 +187,43 @@ for name, texture, title in (("levitite", "minecraft:block/purpur_block", "Levit
     names["aeronautics"][f"block.aeronautics.{name}"] = title
     tab["aeronautics"].append(f"aeronautics:{name}")
 
+# Steam Vent: the mod's states (`facing`, `powered`, `variant` of its metal, `waterlogged`); it stands on a boiler.
+declare("aeronautics", "steam_vent", {
+    "template": "minecraft:glass", "item": True,
+    "properties": props(2.0, "minecraft:copper_block", 6, requires_tool=True),
+    "state_properties": {"facing": {"type": "enum", "values": ["north", "south", "east", "west"]},
+                         "powered": {"type": "boolean"}, "variant": {"type": "enum", "values": ["gold", "iron"]},
+                         "waterlogged": {"type": "boolean"}},
+    "default_state": {"facing": "north", "powered": "false", "variant": "gold", "waterlogged": "false"},
+    "shapes": FULL,
+}, None, {"all": "minecraft:block/iron_trapdoor"},
+    {f"facing={d},powered={p},variant={v},waterlogged={w}": {"model": "aeronautics:block/steam_vent"}
+     for d in ("north", "south", "east", "west") for p in ("false", "true") for v in ("gold", "iron")
+     for w in ("false", "true")})
+names["aeronautics"]["block.aeronautics.steam_vent"] = "Steam Vent"
+tab["aeronautics"].append("aeronautics:steam_vent")
+
+# Steering Wheel: the mod's states (`facing`, `on_floor`, `waterlogged`); a crank that turns its shaft a step.
+WHEEL_TURN = {"north": 0, "east": 90, "south": 180, "west": 270}
+declare("simulated", "steering_wheel", {
+    "template": "minecraft:glass", "item": True,
+    "properties": {**props(1.0, "minecraft:oak_planks", 13), "occludes": False},
+    "state_properties": {"facing": {"type": "enum", "values": list(WHEEL_TURN)}, "on_floor": {"type": "boolean"},
+                         "waterlogged": {"type": "boolean"}},
+    "default_state": {"facing": "north", "on_floor": "false", "waterlogged": "false"},
+    "shapes": {"default": [[0.125, 0.125, 0.25, 0.875, 0.875, 0.75]]},
+}, {"parent": "minecraft:block/block", "textures": {"all": "minecraft:block/spruce_planks",
+                                                    "particle": "minecraft:block/spruce_planks"},
+    "elements": [{"from": [2, 2, 6], "to": [14, 14, 9],
+                  "faces": {f: {"texture": "#all"} for f in ("north", "south", "east", "west", "up", "down")}},
+                 {"from": [7, 7, 9], "to": [9, 9, 16],
+                  "faces": {f: {"texture": "#all"} for f in ("north", "south", "east", "west", "up", "down")}}]},
+    None, {f"facing={d},on_floor={o},waterlogged={w}": {"model": "simulated:block/steering_wheel",
+                                                         **({"x": 90} if o == "true" else {}), "y": WHEEL_TURN[d]}
+           for d in WHEEL_TURN for o in ("false", "true") for w in ("false", "true")})
+names["simulated"]["block.simulated.steering_wheel"] = "Steering Wheel"
+tab["simulated"].append("simulated:steering_wheel")
+
 # Symmetric Sails: thin panels like Create's sails (same `facing` and shapes), one per dye colour.
 SAIL_BOXES = {"north": [0, 0, 0.375, 1, 1, 0.6875], "south": [0, 0, 0.3125, 1, 1, 0.625],
               "east": [0.3125, 0, 0, 0.625, 1, 1], "west": [0.375, 0, 0, 0.6875, 1, 1],
@@ -210,6 +247,22 @@ for colour in COLOURS:
     title = "Symmetric Sail" if colour == "white" else f"{colour.replace('_', ' ').title()} Symmetric Sail"
     names["simulated"][f"block.simulated.{name}"] = title
     tab["simulated"].append(f"simulated:{name}")
+
+# Envelope Encased Shafts: a shaft through an envelope, airtight; the mod's states (`axis`).
+for colour in COLOURS:
+    name = f"{colour}_envelope_encased_shaft"
+    declare("aeronautics", name, {
+        "template": "minecraft:white_wool", "item": True,
+        "properties": props(0.8, "minecraft:white_wool", 8),
+        "state_properties": {"axis": {"type": "enum", "values": ["x", "y", "z"]}},
+        "default_state": {"axis": "y"},
+        "shapes": FULL,
+    }, None, {"all": f"minecraft:block/{colour}_wool"},
+        {f"axis={a}": {"model": f"aeronautics:block/{name}", **({"x": 90} if a == "z" else {"x": 90, "y": 90} if a == "x" else {})}
+         for a in ("x", "y", "z")})
+    title = f"{colour.replace('_', ' ').title()} Envelope Encased Shaft"
+    names["aeronautics"][f"block.aeronautics.{name}"] = title
+    tab["aeronautics"].append(f"aeronautics:{name}")
 
 # The port's own lines (the mods' language files are their art and stay in their jar).
 names["simulated"].update({

@@ -97,6 +97,9 @@ dimension and puts nothing back.
 | Create's sails, sail frames and Simulated's Symmetric Sails count as a bearing's sails | data (`#create:windmill_sails`) | done for Create's sails |
 | A Gyroscopic Propeller Bearing pushes by the bearing's law but holds its push upright (straight down when it faces down), turning it back by up to 45°; a redstone signal sets it along its facing | docs (its ponder), assumed (the 45°) | done for holding it upright: eight sails at 256 RPM lift a raft 53 blocks, tilting at most 13° where a plain bearing's raft turns over; the redstone signal is coded |
 | Levitite and Pearlescent Levitite hold a ship up, each block 10 mass units of it, never more than its weight (a ship can't climb on levitite alone), and resist motion: strongly when slow, much less from 3 blocks a second | docs (its ponder), data (`floating_materials/levitite`: lift 10, transition 3, frictions 2/0.1 up and down, 1.5/0.05 sideways), assumed (the units) | done: four blocks hold a stone raft between y 109.4 and 110.1 in mid-air for 10 s without lifting it; one block lets it down |
+| A Steam Vent fills the balloon above it like a burner, opened and scaled by its redstone level, its full output the boiler's engine efficiency times the burner's; it counts as one engine on its boiler, so vents and engines share the heat | docs (its ponder), assumed (its boiler is the tank right below it; its full output is the burner's, as its value panel isn't ported) | coded |
+| A Steering Wheel turns its shaft a step at a time (45° a click, the other way when sneaking) within 90° either way; a comparator reads its share of that, 0 to 15 | docs (its ponder), assumed (the 90°: its value panel isn't ported) | done: a comparator reads 8 at 45° and 15 at 90°, a click past 90° is refused, a sneak-click turns it back; `adapted`: clicked a step at a time where the original is grabbed and turned with the mouse |
+| An Envelope Encased Shaft is a shaft through an envelope: it turns as a shaft and is airtight, a balloon's wall | docs (its name), data (`#aeronautics:envelope` in the mod's tags) | coded |
 | A Throttle Lever gives an analog signal of 0 to 15 like Create's Analog Lever; a wrench inverts it (15 less the level) | docs | done: five clicks give 5, a wrench makes it 10, a sneak-click then 11; `adapted`: set by clicks (click raises, sneak-click lowers) where the original is dragged |
 | A Smart Propeller pushes across its pivot axis, as near straight up as it can, driven through a shaft along that axis; a wrench reverses it | docs (its tooltip), assumed (the shaft, and the wooden propeller's thrust) | coded |
 | Each block collides with its own shape (slabs, carpets, levers), and weighs its mass whatever the shape; shapes thinner than 1/16 block are thickened, and a block with no shape holds its mass in a tiny core | assumed | coded |
@@ -117,7 +120,7 @@ dimension and puts nothing back.
 - **Placement:** blocks are placed in their default state. The assembler always stands on the floor facing north, and
   a propeller points up until set by a command or wrench.
 - **Only these blocks so far:** Physics Assembler, Hot Air Burner, the 16 envelopes, the Wooden and Andesite
-  Propellers, the Smart Propeller, the Propeller Bearing and its Gyroscopic sibling, Levitite and Pearlescent Levitite, the 16 Symmetric Sails and the Throttle Lever, with the mods' recipes for them (57 recipes and 4 tags imported; the rest wait for their blocks).
+  Propellers, the Smart Propeller, the Propeller Bearing and its Gyroscopic sibling, Levitite and Pearlescent Levitite, the Steam Vent, the 16 Symmetric Sails, the 16 Envelope Encased Shafts, the Steering Wheel and the Throttle Lever, with the mods' recipes for them (57 recipes and 4 tags imported; the rest wait for their blocks).
 - **Storage plots** sit near the world border (x from 29 000 000), one 256-block square per ship. Near the top or bottom
   of the world, the anchor that draws a ship stays at the limit.
 - **The numbers marked `assumed`** in the table are this port's, not the original's.
@@ -130,8 +133,7 @@ dimension and puts nothing back.
 3. **Flight content:**
    - the Propeller Bearing with Simulated's symmetric sails, the Smart and Gyroscopic propellers;
    - the Steering Wheel and Throttle Lever;
-   - Levitite Blend (the fluid that crystallises), the Steam Vent, envelope-encased shafts and the Mounted Potato
-     Cannon;
+   - Levitite Blend (the fluid that crystallises) and the Mounted Potato Cannon;
    - Honey Glue and Merging Glue.
 4. **Simulated's mechanisms:**
    - joints, springs, ropes, docking and magnets;

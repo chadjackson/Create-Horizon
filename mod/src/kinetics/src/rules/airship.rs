@@ -73,6 +73,17 @@ pub fn is_airtight(block: &str) -> bool {
 }
 
 pub const BURNER: &str = "aeronautics:adjustable_burner";
+/// `docs` (its ponder): "Steam Vents generate Lift by filling Balloons with Steam"; redstone opens it and scales it;
+/// "Like Steam Engines, sufficient Heat, Water, and Boiler Space are required".
+pub const STEAM_VENT: &str = "aeronautics:steam_vent";
+/// A Steam Vent's full output, at its boiler's full efficiency: `assumed` the Hot Air Burner's (its value panel,
+/// which sets the most it gives, isn't ported).
+pub const VENT_MAX: f64 = BURNER_MAX;
+
+/// A block that fills the balloon above it: the Hot Air Burner and the Steam Vent.
+pub fn is_lifter(block: &str) -> bool {
+    block == BURNER || block == STEAM_VENT
+}
 pub const ASSEMBLER: &str = "simulated:physics_assembler";
 pub const PROPELLERS: [&str; 2] = ["aeronautics:wooden_propeller", "aeronautics:andesite_propeller"];
 
@@ -111,7 +122,7 @@ pub fn balloon(burner: [i32; 3], min: [i32; 3], max: [i32; 3], cell: &dyn Fn([i3
         match cell(at) {
             None => empty.push(at),
             // `assumed`: a burner is part of the balloon's floor, so several burners side by side hold it as a wall would.
-            Some(name) if is_airtight(&name) || name == BURNER => continue,
+            Some(name) if is_airtight(&name) || is_lifter(&name) => continue,
             Some(_) => {}
         }
         if seen.len() > MAX_BALLOON {

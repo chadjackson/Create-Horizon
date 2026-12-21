@@ -1,0 +1,100 @@
+{
+  "variants": {
+    "facing=north,powered=false,variant=gold,waterlogged=false": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=north,powered=false,variant=gold,waterlogged=true": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=north,powered=false,variant=iron,waterlogged=false": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=north,powered=false,variant=iron,waterlogged=true": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=north,powered=true,variant=gold,waterlogged=false": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=north,powered=true,variant=gold,waterlogged=true": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=north,powered=true,variant=iron,waterlogged=false": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=north,powered=true,variant=iron,waterlogged=true": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=south,powered=false,variant=gold,waterlogged=false": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=south,powered=false,variant=gold,waterlogged=true": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=south,powered=false,variant=iron,waterlogged=false": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=south,powered=false,variant=iron,waterlogged=true": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=south,powered=true,variant=gold,waterlogged=false": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=south,powered=true,variant=gold,waterlogged=true": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=south,powered=true,variant=iron,waterlogged=false": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=south,powered=true,variant=iron,waterlogged=true": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=east,powered=false,variant=gold,waterlogged=false": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=east,powered=false,variant=gold,waterlogged=true": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=east,powered=false,variant=iron,waterlogged=false": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=east,powered=false,variant=iron,waterlogged=true": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=east,powered=true,variant=gold,waterlogged=false": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=east,powered=true,variant=gold,waterlogged=true": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=east,powered=true,variant=iron,waterlogged=false": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=east,powered=true,variant=iron,waterlogged=true": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=west,powered=false,variant=gold,waterlogged=false": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=west,powered=false,variant=gold,waterlogged=true": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=west,powered=false,variant=iron,waterlogged=false": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=west,powered=false,variant=iron,waterlogged=true": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=west,powered=true,variant=gold,waterlogged=false": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=west,powered=true,variant=gold,waterlogged=true": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=west,powered=true,variant=iron,waterlogged=false": {
+      "model": "aeronautics:block/steam_vent"
+    },
+    "facing=west,powered=true,variant=iron,waterlogged=true": {
+      "model": "aeronautics:block/steam_vent"
+    }
+  }
+}

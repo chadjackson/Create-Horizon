@@ -4,6 +4,7 @@
   "items": [
     "simulated:physics_assembler",
     "simulated:throttle_lever",
+    "simulated:steering_wheel",
     "simulated:white_symmetric_sail",
     "simulated:orange_symmetric_sail",
     "simulated:magenta_symmetric_sail",
