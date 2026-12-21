@@ -98,6 +98,7 @@ pub const BLOCKS: &[&str] = &[
     "aeronautics:wooden_propeller",
     "aeronautics:andesite_propeller",
     "aeronautics:propeller_bearing",
+    "aeronautics:gyroscopic_propeller_bearing",
     "aeronautics:smart_propeller",
     "simulated:throttle_lever",
     "simulated:white_symmetric_sail",
@@ -136,7 +137,7 @@ pub const BLOCKS: &[&str] = &[
 /// Of [`BLOCKS`], the ones with a block entity: the anchor, and the propellers (kinetic blocks: `config`, their stress
 /// impact is 4).
 pub const BLOCK_ENTITIES: &[&str] =
-    &[ANCHOR, "aeronautics:wooden_propeller", "aeronautics:andesite_propeller", rules::SMART_PROPELLER, rules::PROPELLER_BEARING,
+    &[ANCHOR, "aeronautics:wooden_propeller", "aeronautics:andesite_propeller", rules::SMART_PROPELLER, rules::PROPELLER_BEARING, rules::GYRO_BEARING,
       crate::machines::analog_lever::THROTTLE];
 
 /// `config`: `kinetics.stressValues.v2.impact` of the wooden and andesite propellers.
@@ -157,6 +158,8 @@ struct Propeller {
     facing: Dir,
     rpm: f64,
     on: bool,
+    /// A redstone signal on it (in its plot): a Gyroscopic Propeller Bearing then pushes along its facing.
+    powered: bool,
 }
 
 /// One balloon and the burners that fill it.
@@ -454,7 +457,7 @@ fn read_parts(nbt: &Compound) -> (Vec<Burner>, Vec<Propeller>, Vec<f64>) {
                 _ => return None,
             };
             let rpm = double_of(c, "Rpm");
-            Some(Propeller { local: pos_of(util::get(c, "Local"))?, facing, rpm: if rpm.is_finite() { rpm.clamp(-256.0, 256.0) } else { 0.0 }, on: util::boolean(c, "On") })
+            Some(Propeller { local: pos_of(util::get(c, "Local"))?, facing, rpm: if rpm.is_finite() { rpm.clamp(-256.0, 256.0) } else { 0.0 }, on: util::boolean(c, "On"), powered: false })
         })
         .collect();
     let air = match util::get(nbt, HOT_AIR) {
@@ -583,7 +586,8 @@ fn assemble(host: &mut dyn Host, assembler: Pos, who: u128) -> bool {
         } else if rules::is_propeller(state.name.as_str()) {
             let facing = pivot_or_facing(state);
             let rpm = drive_speed(&*host, *pos, facing);
-            propellers.push(Propeller { local: local_of(*pos), facing, rpm, on: rpm != 0.0 });
+            let powered = host.neighbor_signal(dimension, *pos) > 0;
+            propellers.push(Propeller { local: local_of(*pos), facing, rpm, on: rpm != 0.0, powered });
         }
     }
     let moving = engine::capture(host, assembler, &found, &[], &local_of);
@@ -816,13 +820,22 @@ fn apply_forces(world: &mut SableWorld, ship: &mut Ship, position: DVec3, rotati
             .get(&p.local)
             .is_some_and(|name| ship.moving.blocks.iter().any(|b| b.local == p.local && b.state.name == *name && b.state.get("reversed") == Some("true")));
         let centre = position + rotation * (DVec3::new(f64::from(p.local[0]), f64::from(p.local[1]), f64::from(p.local[2])) + DVec3::splat(0.5));
-        let thrust = if ship.cells.get(&p.local).is_some_and(|name| name == rules::PROPELLER_BEARING) {
+        let gyro = ship.cells.get(&p.local).is_some_and(|name| name == rules::GYRO_BEARING);
+        let thrust = if ship.cells.get(&p.local).is_some_and(|name| rules::is_sail_bearing(name)) {
             // The sail plane is the block in front of the bearing.
             let front = centre + axis;
+            let push = if gyro {
+                match rules::gyro_thrust_direction(axis.to_array(), p.powered) {
+                    Some(d) => DVec3::from_array(d),
+                    None => continue,
+                }
+            } else {
+                axis
+            };
             let sails = rules::propeller_sails(&ship.cells, p.local, p.facing);
-            let force = rules::bearing_thrust(p.rpm, sails, reversed, velocity.dot(axis), front.y);
+            let force = rules::bearing_thrust(p.rpm, sails, reversed, velocity.dot(push), front.y);
             if force != 0.0 {
-                world.apply_force_at(body, axis * force, front);
+                world.apply_force_at(body, push * force, front);
                 pushed = true;
             }
             continue;
@@ -1081,6 +1094,7 @@ fn plot_step(host: &mut dyn Host, ship: &mut Ship, now: i64) {
         let w = plots::to_plot(origin, pr.local);
         pr.rpm = drive_speed(&*host, w, pr.facing).clamp(-256.0, 256.0);
         pr.on = pr.rpm != 0.0;
+        pr.powered = host.neighbor_signal(dimension, w) > 0;
     }
 }
 
@@ -1232,7 +1246,7 @@ fn refreshed_propellers(moving: &Moving, old: &[Propeller]) -> Vec<Propeller> {
             let facing = pivot_or_facing(&b.state);
             match old.iter().find(|o| o.local == b.local) {
                 Some(o) => Propeller { facing, ..o.clone() },
-                None => Propeller { local: b.local, facing, rpm: 0.0, on: false },
+                None => Propeller { local: b.local, facing, rpm: 0.0, on: false, powered: false },
             }
         })
         .collect()

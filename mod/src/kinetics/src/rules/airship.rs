@@ -270,10 +270,48 @@ pub fn is_sail(block: &str) -> bool {
 pub const PROPELLER_BEARING: &str = "aeronautics:propeller_bearing";
 
 pub const SMART_PROPELLER: &str = "aeronautics:smart_propeller";
+pub const GYRO_BEARING: &str = "aeronautics:gyroscopic_propeller_bearing";
+/// How far a Gyroscopic Propeller Bearing tilts its propeller back towards upright, in radians: `assumed` (the
+/// ponder shows it holding a helicopter's rotor upright; the limit isn't given).
+pub const MAX_GYRO_TILT: f64 = std::f64::consts::FRAC_PI_4;
 
 /// A block that pushes a ship: the propellers (the Smart Propeller too), and the Propeller Bearing with its sails.
 pub fn is_propeller(block: &str) -> bool {
-    PROPELLERS.contains(&block) || block == SMART_PROPELLER || block == PROPELLER_BEARING
+    PROPELLERS.contains(&block) || block == SMART_PROPELLER || block == PROPELLER_BEARING || block == GYRO_BEARING
+}
+
+/// A bearing that pushes by the sail law: the Propeller Bearing and the Gyroscopic one.
+pub fn is_sail_bearing(block: &str) -> bool {
+    block == PROPELLER_BEARING || block == GYRO_BEARING
+}
+
+/// `docs` (its ponder: it "attempts to keep the propeller upright"; facing down it steadies a top-heavy ship; "Applying
+/// a Redstone signal will reset the Tilt to zero"): the direction a Gyroscopic Propeller Bearing pushes, given its
+/// facing in the world: turned back towards straight up (or down, when it faces down) by at most [`MAX_GYRO_TILT`];
+/// along its facing when `powered`.
+pub fn gyro_thrust_direction(facing: [f64; 3], powered: bool) -> Option<[f64; 3]> {
+    let len = (facing[0] * facing[0] + facing[1] * facing[1] + facing[2] * facing[2]).sqrt();
+    if !len.is_finite() || len < 1e-9 {
+        return None;
+    }
+    let a = facing.map(|v| v / len);
+    if powered {
+        return Some(a);
+    }
+    let target = [0.0, if a[1] >= 0.0 { 1.0 } else { -1.0 }, 0.0];
+    let cos = (a[1] * target[1]).clamp(-1.0, 1.0);
+    let angle = cos.acos();
+    if angle <= MAX_GYRO_TILT {
+        return Some(target);
+    }
+    // Turn `a` towards `target` by MAX_GYRO_TILT, in the plane they span.
+    let perp = [target[0] - cos * a[0], target[1] - cos * a[1], target[2] - cos * a[2]];
+    let n = (perp[0] * perp[0] + perp[1] * perp[1] + perp[2] * perp[2]).sqrt();
+    if n < 1e-9 {
+        return Some(a);
+    }
+    let (s, c) = MAX_GYRO_TILT.sin_cos();
+    Some([0, 1, 2].map(|i| a[i] * c + perp[i] / n * s))
 }
 
 /// `docs` (its tooltip: it "pitches the propeller along one axis to attempt to face upwards"): the direction a Smart
@@ -620,6 +658,23 @@ mod tests {
         assert_eq!(smart_thrust_direction([0.0, 1.0, 0.0]), None);
         assert_eq!(smart_thrust_direction([f64::NAN, 0.0, 0.0]), None);
         assert!(is_propeller(SMART_PROPELLER) && is_propeller(PROPELLER_BEARING) && !is_propeller(BURNER));
+    }
+
+    #[test]
+    fn a_gyroscopic_bearing_keeps_its_push_upright_within_its_tilt_unless_powered() {
+        let tilted = |deg: f64| [deg.to_radians().sin(), deg.to_radians().cos(), 0.0];
+        // Tilted 30 degrees: pushed straight up; facing down, straight down.
+        assert_eq!(gyro_thrust_direction(tilted(30.0), false), Some([0.0, 1.0, 0.0]));
+        assert_eq!(gyro_thrust_direction([0.1, -1.0, 0.0], false), Some([0.0, -1.0, 0.0]));
+        // Tilted 70 degrees: turned back 45, so 25 from upright.
+        let d = gyro_thrust_direction(tilted(70.0), false).unwrap();
+        assert!((d[1] - 25f64.to_radians().cos()).abs() < 1e-9 && d[0] > 0.0);
+        // A redstone signal: along its facing.
+        let f = tilted(30.0);
+        let p = gyro_thrust_direction(f, true).unwrap();
+        assert!((0..3).all(|i| (p[i] - f[i]).abs() < 1e-12));
+        assert_eq!(gyro_thrust_direction([0.0; 3], false), None);
+        assert!(is_sail_bearing(GYRO_BEARING) && is_propeller(GYRO_BEARING) && !is_sail_bearing(SMART_PROPELLER));
     }
 
     #[test]

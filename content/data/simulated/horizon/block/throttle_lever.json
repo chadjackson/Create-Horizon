@@ -5,7 +5,7 @@
     "hardness": 0.5,
     "explosion_resistance": 1.0,
     "requires_tool": false,
-    "sounds": "minecraft:wood",
+    "sounds": "minecraft:oak_planks",
     "map_color": 13,
     "occludes": false
   },

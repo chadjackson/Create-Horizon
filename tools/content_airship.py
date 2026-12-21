@@ -128,6 +128,18 @@ declare("aeronautics", "propeller_bearing", {
 names["aeronautics"]["block.aeronautics.propeller_bearing"] = "Propeller Bearing"
 tab["aeronautics"].append("aeronautics:propeller_bearing")
 
+# Gyroscopic Propeller Bearing: the Propeller Bearing's states (`facing`); it holds its propeller upright.
+declare("aeronautics", "gyroscopic_propeller_bearing", {
+    "template": "minecraft:glass", "item": True,
+    "properties": props(2.0, "minecraft:copper_block", 13, requires_tool=True),
+    "state_properties": {"facing": {"type": "enum", "values": FACINGS}},
+    "default_state": {"facing": "up"},
+    "shapes": FULL,
+}, None, {"all": "minecraft:block/stripped_warped_stem"},
+    {f"facing={d}": {"model": "aeronautics:block/gyroscopic_propeller_bearing"} for d in FACINGS})
+names["aeronautics"]["block.aeronautics.gyroscopic_propeller_bearing"] = "Gyroscopic Propeller Bearing"
+tab["aeronautics"].append("aeronautics:gyroscopic_propeller_bearing")
+
 # Smart Propeller: the mod's states (`axis` it pivots about, `ceiling` when hung, `reversed`).
 declare("aeronautics", "smart_propeller", {
     "template": "minecraft:glass", "item": True,
@@ -146,7 +158,7 @@ tab["aeronautics"].append("aeronautics:smart_propeller")
 LEVER_FACINGS = ("east", "north", "south", "west")
 declare("simulated", "throttle_lever", {
     "template": "minecraft:glass", "item": True,
-    "properties": {**props(0.5, "minecraft:wood", 13), "occludes": False},
+    "properties": {**props(0.5, "minecraft:oak_planks", 13), "occludes": False},
     "state_properties": {"face": {"type": "enum", "values": ["floor", "wall", "ceiling"]},
                          "facing": {"type": "enum", "values": list(LEVER_FACINGS)}, "inverted": {"type": "boolean"}},
     "default_state": {"face": "floor", "facing": "north", "inverted": "false"},
