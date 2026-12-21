@@ -33,6 +33,19 @@ use super::diodes_signal as signal;
 use crate::{int, util};
 
 pub const ID: &str = "create:analog_lever";
+/// Simulated's Throttle Lever: the Analog Lever's output, but `inverted` (switched with a wrench: `docs`, "Using a
+/// Wrench, the signal can be inverted") gives 15 less it. `adapted`: set by clicks as the Analog Lever is, where the
+/// original drags it (`docs`, "Right-click and drag to set its analog power output").
+pub const THROTTLE: &str = "simulated:throttle_lever";
+
+fn is_lever(block: &str) -> bool {
+    block == ID || block == THROTTLE
+}
+
+/// What a lever gives: its level, or for an inverted Throttle Lever, 15 less it.
+fn output(host: &dyn Host, pos: Pos, state: i32) -> i32 {
+    if host.block_property(pos, "inverted").as_deref() == Some("true") { 15 - state.clamp(0, 15) } else { state }
+}
 
 const STATE: &str = "State";
 const CHANGE_TIMER: &str = "ChangeTimer";
@@ -76,7 +89,7 @@ fn publish(level: u8, pos: Pos, state: i32) -> bool {
 fn tick(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity) {
     let level = signal::host_level(host);
     let dimension = host.dimension();
-    let state = int(&entity.nbt, STATE);
+    let state = output(&*host, pos, int(&entity.nbt, STATE));
     // A lever that has just loaded tells its neighbours what it gives.
     if publish(level, pos, state) && state != 0 {
         host.update_signal_neighbors(dimension, pos);
@@ -112,24 +125,24 @@ impl Hooks for AnalogLever {
         _: &mut dyn Host,
         event: &mut BlockEntityEvent<'_>,
     ) -> Option<(String, Compound)> {
-        (event.block == ID).then(|| {
+        is_lever(event.block).then(|| {
             let mut nbt = Compound::new();
             nbt.insert(STATE.into(), Tag::Int(0));
             nbt.insert(CHANGE_TIMER.into(), Tag::Int(0));
             util::set_float(&mut nbt, FROM, 0.0);
             nbt.insert(SINCE.into(), Tag::Long(0));
-            (ID.to_owned(), nbt)
+            (event.block.to_owned(), nbt)
         })
     }
 
     fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
-        if event.block == ID {
+        if is_lever(event.block) {
             event.ticks = true;
         }
     }
 
     fn block_entity_tick(&self, host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
-        if event.entity.id == ID {
+        if is_lever(&event.entity.id) {
             tick(host, event.pos, event.entity);
         }
     }
@@ -145,7 +158,7 @@ impl Hooks for AnalogLever {
     }
 
     fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
-        if event.entity.id != ID {
+        if !is_lever(&event.entity.id) {
             return None;
         }
         let nbt = &event.entity.nbt;
@@ -220,7 +233,7 @@ impl Hooks for AnalogLever {
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockStateId>> {
         let context = event.context;
-        if &*context.item != ID {
+        if !is_lever(&context.item) {
             return None;
         }
         let face = util::dir(context.face);
@@ -268,12 +281,27 @@ impl Hooks for AnalogLever {
     /// it. A player who sneaks while holding something uses that instead.
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
         let pos = event.pos;
-        if host.block(pos) != ID {
+        let block = host.block(pos);
+        if !is_lever(&block) {
             return Flow::Continue;
         }
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
+        if block == THROTTLE && signal::holds_wrench(&*host) {
+            if util::click_repeated(host, player.uuid, pos) {
+                return Flow::Cancel;
+            }
+            let inverted = host.block_property(pos, "inverted").as_deref() == Some("true");
+            host.set_block_property(pos, "inverted", if inverted { "false" } else { "true" });
+            let state = host.mod_block_entity(pos).map_or(0, |e| int(&e.nbt, STATE));
+            let level = signal::host_level(host);
+            publish(level, pos, output(&*host, pos, state));
+            let dimension = host.dimension().to_owned();
+            host.update_signal_neighbors(&dimension, pos);
+            util::click_taken(host, player.uuid, pos);
+            return Flow::Cancel;
+        }
         if player.sneaking && !signal::hands_empty(host) {
             return Flow::Continue;
         }
@@ -305,7 +333,8 @@ impl Hooks for AnalogLever {
         }
         util::click_taken(host, player.uuid, pos);
         let level = signal::host_level(host);
-        publish(level, pos, new_state);
+        let given = output(&*host, pos, new_state);
+        publish(level, pos, given);
         host.block_entity_sync(pos);
         signal::lever_click(host, pos, 0.2, click_pitch(new_state));
         Flow::Cancel

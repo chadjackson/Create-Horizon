@@ -663,6 +663,8 @@ impl mod_api::Hooks for Mod {
             r.register_raw_recipe_serializer(id, id);
         }
         compat::world::register_net(r);
+        // Live ships' plots are held with this mod's own chunk tickets (`machines/airship/plot.rs`).
+        machines::airship::plot::set_controller(r.register_ticket_controller("ship_plots", false));
         // Particle keys are issued at registration only; the glue's `send_particles` needs them later.
         compat::register_particles(r);
         // Item slots and fluid tanks are declared per block entity below (`compat::containers::register_entity`),
@@ -683,7 +685,7 @@ impl mod_api::Hooks for Mod {
         for &full in machines::airship::BLOCKS {
             let key = r.block_key(full);
             r.block_part(key, parts::CreateBlock { id: full });
-            if !machines::airship::BLOCK_ENTITIES.contains(&full) && full != machines::airship::ANCHOR {
+            if full != machines::airship::ANCHOR {
                 let item = r.item_key(full);
                 compat::events::note_item(item, full);
                 r.item_part(item, parts::CreateItem { id: full });
@@ -701,6 +703,16 @@ impl mod_api::Hooks for Mod {
                 .expect("a native block entity type");
             compat::containers::register_entity(r, full, &kind);
         }
+    }
+
+    /// A block changed: a live ship's plot reads itself again (`machines/airship/plot.rs`).
+    fn block_changed(&self, _: &dyn mod_api::LevelHost, event: &mut mod_api::BlockChangedEvent) {
+        let dimension = match event.dimension {
+            mod_api::LevelDimension::Nether => "minecraft:the_nether",
+            mod_api::LevelDimension::End => "minecraft:the_end",
+            _ => "minecraft:overworld",
+        };
+        machines::airship::plot::changed(dimension, [event.pos.x, event.pos.y, event.pos.z]);
     }
 
     /// Worlds saved with beta1 or beta2 list this mod under its old id, `create`: they are this mod's, and their

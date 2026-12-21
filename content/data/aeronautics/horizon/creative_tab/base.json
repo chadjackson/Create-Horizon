@@ -20,6 +20,8 @@
     "aeronautics:brown_envelope",
     "aeronautics:green_envelope",
     "aeronautics:red_envelope",
-    "aeronautics:black_envelope"
+    "aeronautics:black_envelope",
+    "aeronautics:propeller_bearing",
+    "aeronautics:smart_propeller"
   ]
 }

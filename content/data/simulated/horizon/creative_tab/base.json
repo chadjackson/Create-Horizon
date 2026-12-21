@@ -2,6 +2,23 @@
   "title": "itemGroup.simulated.base",
   "icon": "simulated:physics_assembler",
   "items": [
-    "simulated:physics_assembler"
+    "simulated:physics_assembler",
+    "simulated:throttle_lever",
+    "simulated:white_symmetric_sail",
+    "simulated:orange_symmetric_sail",
+    "simulated:magenta_symmetric_sail",
+    "simulated:light_blue_symmetric_sail",
+    "simulated:yellow_symmetric_sail",
+    "simulated:lime_symmetric_sail",
+    "simulated:pink_symmetric_sail",
+    "simulated:gray_symmetric_sail",
+    "simulated:light_gray_symmetric_sail",
+    "simulated:cyan_symmetric_sail",
+    "simulated:purple_symmetric_sail",
+    "simulated:blue_symmetric_sail",
+    "simulated:brown_symmetric_sail",
+    "simulated:green_symmetric_sail",
+    "simulated:red_symmetric_sail",
+    "simulated:black_symmetric_sail"
   ]
 }

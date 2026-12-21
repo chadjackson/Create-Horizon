@@ -1,0 +1,167 @@
+//! Live ships: where a ship's real blocks are kept while it flies, and the chunks held for it.
+//!
+//! The rules (the plot layout, the chunks a plot needs, how a ship falls apart) are `rules::airship_plot`. This is the
+//! glue to the world's chunk tickets:
+//!
+//! - **A plot's chunks** are asked for with `level_request_chunk` (it loads and generates a chunk nobody has visited),
+//!   and once they are ready they are held with `ChunkRef::set_mod_forced`: loaded, entity ticking and saved with the
+//!   world (under this mod's ticket controller, `simulated:ship_plots`), so the blocks in them run as any block does,
+//!   and a restart brings them back loaded.
+//! - **The chunks under a flying ship** are held with requests too, released when it has left them: its anchor can
+//!   follow it and the world's blocks under it can be read for its collision, wherever it flies.
+//! - **What changed in a plot** is noted from the `block_changed` hook (`changed`), so a ship reads its blocks again
+//!   only when they changed (and every few seconds, for block entities that change without a block change).
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex, OnceLock};
+
+use create_kinetics::Pos;
+use create_kinetics::rules::airship_plot as rules;
+use mod_api::{ChunkRequestTicket, ChunkTicketState, TicketController, TicketOwner};
+
+use crate::compat::Host;
+
+static CONTROLLER: OnceLock<TicketController> = OnceLock::new();
+
+/// The ticket controller `lib.rs` registers at startup.
+pub fn set_controller(controller: TicketController) {
+    let _ = CONTROLLER.set(controller);
+}
+
+fn controller() -> Option<TicketController> {
+    CONTROLLER.get().copied()
+}
+
+/// A chunk asked for: loaded over the next ticks, held until released.
+pub fn request(host: &mut dyn Host, chunk: (i32, i32), generate: bool) -> Option<ChunkRequestTicket> {
+    if host.window() {
+        return None;
+    }
+    let controller = controller()?;
+    let dimension = host.dimension();
+    let server = host.new_server();
+    let level = server.level(dimension)?;
+    level.request_chunk(server, [chunk.0, chunk.1], controller, generate)
+}
+
+/// Whether a requested chunk has loaded.
+pub fn ready(host: &mut dyn Host, ticket: ChunkRequestTicket) -> bool {
+    if host.window() {
+        return false;
+    }
+    matches!(ticket.state(host.new_server()), Some(ChunkTicketState::Ready))
+}
+
+pub fn release(host: &mut dyn Host, ticket: ChunkRequestTicket) {
+    if !host.window() {
+        ticket.release(host.new_server());
+    }
+}
+
+/// Holds (or lets go of) a loaded chunk for the plot whose origin is `origin`: forced, entity ticking and saved.
+pub fn force(host: &mut dyn Host, chunk: (i32, i32), origin: Pos, on: bool) -> bool {
+    if host.window() {
+        return false;
+    }
+    let Some(controller) = controller() else { return false };
+    let dimension = host.dimension();
+    let server = host.new_server();
+    let Some(level) = server.level(dimension) else { return false };
+    let Some(handle) = server.chunk(level, [chunk.0, chunk.1]) else { return false };
+    handle.set_mod_forced(server, controller, TicketOwner::Block(origin), on, false)
+}
+
+/// A ship's plot.
+#[derive(Clone, Debug, Default)]
+pub struct Plot {
+    pub index: u32,
+    pub origin: Pos,
+    /// The blocks are in the plot and run there.
+    pub live: bool,
+    /// The chunks asked for while the plot loads.
+    pub requests: Vec<ChunkRequestTicket>,
+    /// The chunks held for the plot (forced), to let go when the ship is set down.
+    pub forced: Vec<(i32, i32)>,
+}
+
+/// The chunks held round each flying ship, by ship.
+pub type Held = HashMap<(i32, i32), ChunkRequestTicket>;
+
+/// Holds the chunks `wanted` (asked for when new) and lets go of the others in `held`.
+pub fn hold(host: &mut dyn Host, held: &mut Held, wanted: &HashSet<(i32, i32)>) {
+    let gone: Vec<(i32, i32)> = held.keys().filter(|c| !wanted.contains(c)).copied().collect();
+    for chunk in gone {
+        if let Some(ticket) = held.remove(&chunk) {
+            release(host, ticket);
+        }
+    }
+    for chunk in wanted {
+        if !held.contains_key(chunk)
+            && let Some(ticket) = request(host, *chunk, true)
+        {
+            held.insert(*chunk, ticket);
+        }
+    }
+}
+
+/// The chunks (x, z) a world box covers, at most `cap` of them (the nearest to its middle first).
+pub fn chunks_of_box(b: [i32; 6], cap: usize) -> HashSet<(i32, i32)> {
+    let (x0, x1) = (b[0].div_euclid(16), b[3].div_euclid(16));
+    let (z0, z1) = (b[2].div_euclid(16), b[5].div_euclid(16));
+    let mid = ((x0 + x1) / 2, (z0 + z1) / 2);
+    let mut all: Vec<(i32, i32)> = (x0..=x1).flat_map(|x| (z0..=z1).map(move |z| (x, z))).collect();
+    all.sort_by_key(|(x, z)| (x - mid.0).abs() + (z - mid.1).abs());
+    all.into_iter().take(cap).collect()
+}
+
+// --- what changed ------------------------------------------------------------------------------------------------
+
+static DIRTY: LazyLock<Mutex<HashSet<(String, u32)>>> = LazyLock::new(Mutex::default);
+
+/// The `block_changed` hook: a block of a plot changed.
+pub fn changed(dimension: &str, pos: Pos) {
+    if !rules::in_plot_strip(pos) {
+        return;
+    }
+    if let Some(index) = rules::plot_of(pos) {
+        DIRTY.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert((dimension.to_owned(), index));
+    }
+}
+
+/// Marks a plot changed in every dimension (a ship read back from its anchor reads its plot again).
+pub fn changed_index(index: u32) {
+    for dimension in ["minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"] {
+        DIRTY.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert((dimension.to_owned(), index));
+    }
+}
+
+/// Whether the plot `index` of `dimension` changed since the last ask (and forgets it).
+pub fn take_dirty(dimension: &str, index: u32) -> bool {
+    DIRTY.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&(dimension.to_owned(), index))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_box_covers_its_chunks_nearest_first_up_to_the_cap() {
+        // Blocks -1 to 16 reach into chunks -1, 0 and 1 on each axis.
+        let all = chunks_of_box([-1, 60, -1, 16, 70, 16], 100);
+        assert_eq!(all.len(), 9);
+        assert!(all.contains(&(-1, -1)) && all.contains(&(1, 1)) && !all.contains(&(2, 2)));
+        let capped = chunks_of_box([0, 0, 0, 160, 0, 160], 9);
+        assert_eq!(capped.len(), 9);
+        assert!(capped.contains(&(5, 5)));
+    }
+
+    #[test]
+    fn a_change_in_a_plot_marks_that_plot_once() {
+        let o = rules::plot_origin(7, 64);
+        changed("minecraft:overworld", [o[0] + 3, 64, o[2] - 2]);
+        changed("minecraft:overworld", [0, 64, 0]);
+        assert!(take_dirty("minecraft:overworld", 7));
+        assert!(!take_dirty("minecraft:overworld", 7));
+        assert!(!take_dirty("minecraft:the_nether", 7));
+    }
+}

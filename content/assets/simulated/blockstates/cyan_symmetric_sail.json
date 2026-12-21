@@ -1,0 +1,30 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "simulated:block/cyan_symmetric_sail",
+      "x": 90
+    },
+    "facing=south": {
+      "model": "simulated:block/cyan_symmetric_sail",
+      "x": 90,
+      "y": 180
+    },
+    "facing=east": {
+      "model": "simulated:block/cyan_symmetric_sail",
+      "x": 90,
+      "y": 90
+    },
+    "facing=west": {
+      "model": "simulated:block/cyan_symmetric_sail",
+      "x": 90,
+      "y": 270
+    },
+    "facing=up": {
+      "model": "simulated:block/cyan_symmetric_sail"
+    },
+    "facing=down": {
+      "model": "simulated:block/cyan_symmetric_sail",
+      "x": 180
+    }
+  }
+}

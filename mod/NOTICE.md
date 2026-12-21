@@ -74,6 +74,9 @@ whose code is MIT and whose art is All Rights Reserved. No code of theirs was re
 public pages, their in-game texts and data, and measurements of the running game. Their art is not in this package; a
 player can layer it from their own copy of the jar (`tools/aeronautics_art.py`).
 
+The recipes and tags under `data/simulated/` and `data/aeronautics/` are theirs, from the mods' `data/` (MIT License,
+Copyright (c) The Simulated Team / The Creators of Aeronautics), converted to 26.3's recipe format by `tools/content_aeronautics_data.py`.
+
 Physics is not Sable's: Sable is PolyForm Shield and none of it is used. It runs on:
 
 - **sable-core** and **cogtopia-physics-api** (`src/vendor/`), from https://github.com/a11q1/cogtopia-horizon at

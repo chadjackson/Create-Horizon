@@ -1,14 +1,15 @@
-# Airships: Create Simulated and Create Aeronautics, first stage
+# Airships: Create Simulated and Create Aeronautics
 
 The first stage of porting [Create Aeronautics](https://modrinth.com/mod/create-aeronautics) 1.3.3 (its three parts:
 Simulated, Aeronautics and Offroad) to this port. It's a ship that is one physics body: build it, glue it, assemble it,
 lift it with hot air, push it with a propeller, ride it, and set it down again. The rest of the mod, and how it will be
 done, is in [Plan](#plan) below.
 
-- **Code:** `mod/src/machines/airship.rs` (the glue to the game) and `mod/src/kinetics/src/rules/airship.rs` (the
-  rules, tested without the game).
+- **Code:** `mod/src/machines/airship/` (the glue to the game; `plot.rs` keeps live ships' blocks) and
+  `mod/src/kinetics/src/rules/airship.rs` and `airship_plot.rs` (the rules, tested without the game).
 - **Content:** `tools/content_airship.py` writes the blocks into `content/` in their own namespaces, `simulated:` and
-  `aeronautics:`, with the mods' own ids and block states.
+  `aeronautics:`, with the mods' own ids and block states. `tools/content_aeronautics_data.py` imports the mods' MIT
+  recipes and tags from the player's jar, keeping only those whose every item, tag and recipe type the port has.
 - **Physics:** [Rapier](https://rapier.rs) 0.36, through `sable-core` from the
   [Cogtopia port](https://github.com/a11q1/cogtopia-horizon) (MIT), vendored under `mod/src/vendor/`. Sable's own
   code (PolyForm Shield) isn't used. Credits and licences are in `mod/NOTICE.md`.
@@ -84,39 +85,46 @@ dimension and puts nothing back.
 | The balloon fills and empties at 1.5 % of the gap each tick (about 8 s to 90 %) | assumed | done |
 | Envelopes and wool drag the ship through the air: quadratic in speed, so that the measured shell falls at 8 blocks/s | measured (the terminal speed), assumed (quadratic, shared by the airtight blocks) | done: the climb settles instead of bobbing |
 | A player standing on or in a moving ship is carried with it | docs ("remain completely interactable") | done |
-| A propeller pushes along its facing; reversing its spin, or a wrench, reverses the thrust; thrust fades as the ship flies into its own airflow | docs | done for the push and its direction (16 RPM, +z); the wrench and the fade are coded |
+| A propeller pushes along its facing; reversing its spin, or a wrench, reverses the thrust; thrust fades as the ship flies into its own airflow | docs | done for the push and its direction (128 RPM: 3.5 blocks along its axis in 5 s); the wrench and the fade are coded |
 | Propeller thrust: 2 N per RPM; airflow 0.1 block/s per RPM (`woodenPropellerAirflow`) | config (the 0.1), assumed (the 2 N, the meaning of airflow) | coded |
-| A propeller is driven by the Create rotation it had when the ship was assembled, and is switched by a click on the ship | assumed | adapted |
+| A propeller is a kinetic block: it turns with the Create network on its shaft, also on a flying ship, and takes a stress impact of 4 | config (the impact) | done: a creative motor in the plot turns it at 128 RPM through a clutch |
+| A ship's blocks keep existing and working while it flies: they live in a storage plot near the world border, kept loaded, where machines, redstone and burners run as usual | docs ("remain completely interactable") | done: the plot goes live with all 160 blocks |
+| Clicking a burner, lever, door or other block on a flying ship uses the real block in the plot | docs | done for the burner and a lever (the lever closes a clutch in the plot) |
+| A burner on a flying ship follows its redstone and its own state; a propeller follows its live speed | docs | done for the propeller (0 → 128 RPM as its clutch closes, back to 0 as it opens) |
+| A change in the plot rebuilds the drawn ship and its physics body; a ship that comes apart becomes several ships | docs ("Disconnected sections … will split off") | done for a change (a lever set in the plot stops the flying ship's propeller); splitting is coded |
+| The chunks under a flying ship stay loaded | assumed (needed to play) | coded |
+| A Propeller Bearing pushes its ship along its facing with the sails attached in front: thrust `3.409 · ω^1.0598 · sails^0.6745` N (ω in rad/s), reversed by its spin or a wrench, nothing with fewer than 2 sails | measured (the law, at rest), docs (the 2 sails, the reversing), assumed (on a ship, sails count when joined to the block in front through sails; the airflow fade is the propellers') | done: eight sails at 256 RPM lift a plank raft 5.6 blocks; one sail pushes nothing |
+| Create's sails, sail frames and Simulated's Symmetric Sails count as a bearing's sails | data (`#create:windmill_sails`) | done for Create's sails |
+| A Throttle Lever gives an analog signal of 0 to 15 like Create's Analog Lever; a wrench inverts it (15 less the level) | docs | coded; `adapted`: set by clicks (click raises, sneak-click lowers) where the original is dragged |
+| A Smart Propeller pushes across its pivot axis, as near straight up as it can, driven through a shaft along that axis; a wrench reverses it | docs (its tooltip), assumed (the shaft, and the wooden propeller's thrust) | coded |
+| Each block collides with its own shape (slabs, carpets, levers), and weighs its mass whatever the shape; shapes thinner than 1/16 block are thickened, and a block with no shape holds its mass in a tiny core | assumed | coded |
 | Setting down: refused when faster than 5 blocks/s, turning faster than π/2 rad/s, tilted more than 4°, out of the world, or not near the ground | config (the limits), assumed ("near": ground within a block or two under the lowest blocks) | coded |
 | A ship that is set down returns to blocks, squared to the nearest quarter turn, with its glue | docs, assumed (the tolerance is on the tilt only; a turn about the vertical is squared) | done: 151 envelopes back in the world after landing |
 | A ship is saved with the world and comes back after a restart | assumed (needed to play) | coded |
 
 ## Differences from the original
 
-- **Blocks on a flying ship don't run.** Machines, redstone, chests and doors only work again once the ship is set
-  down. In Aeronautics they keep working while it flies. This is the next stage of the plan below.
-- **Burners and propellers on a ship are switched by clicking them.** Burners don't follow redstone and have no value
-  panel. Propellers don't follow live rotation.
-- **No splitting or merging.** A ship doesn't break in two when a block that holds it together is removed, and two
-  ships can't be joined with a slime ball.
-- **Collision:** every block is a whole cube for the physics, and no block is slippery or fragile.
+- **Placing and breaking blocks on a flying ship** doesn't work yet: Horizon has no call to use a block, or open its
+  menu, at a far position on a player's behalf. Clicks that only change a block's state (burners, levers, doors, a
+  wrench on a propeller) do work. Burners have no value panel yet.
+- **A Propeller Bearing doesn't turn its sails:** they stay where they are on the ship, drawn still, while it pushes.
+  Symmetric Sails don't yet give the drag they give in flight.
+- **No merging.** Two ships can't be joined with a slime ball yet. Splitting is coded.
+- **Collision:** the world under a ship is whole cubes for the physics (the ship's own blocks have their real shapes),
+  and no block is slippery or fragile.
 - **Placement:** blocks are placed in their default state. The assembler always stands on the floor facing north, and
   a propeller points up until set by a command or wrench.
-- **Only these blocks so far:** Physics Assembler, Hot Air Burner, the 16 envelopes, and the Wooden and Andesite
-  Propellers. There are no recipes yet, so they come from the creative tabs.
-- **A ship needs its anchor's chunk loaded to be drawn and solid.** A ship that drifts into chunks nobody has loaded
-  keeps flying on the server but can't place its anchor there, so players lose sight of it, and the world under it
-  reads as air. Keeping the chunks round a moving ship loaded is the first item of the next stage. Near the top or
-  bottom of the world, the anchor stays at the limit.
+- **Only these blocks so far:** Physics Assembler, Hot Air Burner, the 16 envelopes, the Wooden and Andesite
+  Propellers, the Smart Propeller, the Propeller Bearing, the 16 Symmetric Sails and the Throttle Lever, with the mods' recipes for them (57 recipes and 4 tags imported; the rest wait for their blocks).
+- **Storage plots** sit near the world border (x from 29 000 000), one 256-block square per ship. Near the top or bottom
+  of the world, the anchor that draws a ship stays at the limit.
 - **The numbers marked `assumed`** in the table are this port's, not the original's.
 
 ## Plan
 
-1. **Live ships.** A ship's blocks are kept in a hidden storage area of the world, kept loaded, so machines, redstone,
-   chests and real Create rotation keep running. The blocks are synced to nearby players and drawn where the ship is.
-   Using, placing and breaking blocks on a ship works there, and ships split when a block that held them together goes.
-2. **Data and environment.** The mods' MIT data (physics block properties, floating materials, recipes, tags, loot),
-   drag and water buoyancy, redstone and value panels for burners, and real collision shapes.
+1. **Live ships** (in place, except placing and breaking blocks on a flying ship, which waits for a Horizon API).
+2. **Data and environment.** Done: recipes and tags, drag, burner redstone, real collision shapes for a ship's blocks.
+   Still to do: physics block properties and floating materials as data, water buoyancy, the burner's value panel.
 3. **Flight content:**
    - the Propeller Bearing with Simulated's symmetric sails, the Smart and Gyroscopic propellers;
    - the Steering Wheel and Throttle Lever;

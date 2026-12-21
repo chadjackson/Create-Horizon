@@ -21,11 +21,14 @@
 //!   on it and are carried, by the client's collision patch as on Create's own structures.
 //! - **Set down** by a click on any Physics Assembler on it, when slow, level and near the ground (`rules::may_set_down`).
 
+pub mod plot;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
-use cogtopia_physics_api::{BodyDesc, BodyId, ForceSink, PhysicsWorld, StepConfig};
+use cogtopia_physics_api::{BlockCollider, BodyDesc, BodyId, ForceSink, PhysicsWorld, StepConfig};
 use create_kinetics::rules::airship::{self as rules, Balloon};
+use create_kinetics::rules::airship_plot as plots;
 use create_kinetics::rules::collider::Quat;
 use create_kinetics::rules::contraption::{State, Transform};
 use create_kinetics::{Axis, Dir, Pos};
@@ -70,6 +73,16 @@ const TIME: &str = "Time";
 const BURNERS: &str = "Burners";
 const PROPELLERS: &str = "Propellers";
 const HOT_AIR: &str = "HotAir";
+const PLOT_INDEX: &str = "PlotIndex";
+const PLOT_ORIGIN: &str = "PlotOrigin";
+const PLOT_LIVE: &str = "PlotLive";
+/// Ticks between reads of a live ship's blocks even when nothing reported a change (block entities that change
+/// without a block change: a furnace's progress, a machine's speed).
+const RESYNC_EVERY: i64 = 40;
+/// Ticks between looks at the anchor's copy for what clicks changed (a lever, a door) to put into the plot.
+const ADOPT_EVERY: i64 = 10;
+/// The most chunks held under one flying ship.
+const HELD_CHUNKS: usize = 25;
 
 struct Airships;
 
@@ -84,6 +97,25 @@ pub const BLOCKS: &[&str] = &[
     "aeronautics:adjustable_burner",
     "aeronautics:wooden_propeller",
     "aeronautics:andesite_propeller",
+    "aeronautics:propeller_bearing",
+    "aeronautics:smart_propeller",
+    "simulated:throttle_lever",
+    "simulated:white_symmetric_sail",
+    "simulated:orange_symmetric_sail",
+    "simulated:magenta_symmetric_sail",
+    "simulated:light_blue_symmetric_sail",
+    "simulated:yellow_symmetric_sail",
+    "simulated:lime_symmetric_sail",
+    "simulated:pink_symmetric_sail",
+    "simulated:gray_symmetric_sail",
+    "simulated:light_gray_symmetric_sail",
+    "simulated:cyan_symmetric_sail",
+    "simulated:purple_symmetric_sail",
+    "simulated:blue_symmetric_sail",
+    "simulated:brown_symmetric_sail",
+    "simulated:green_symmetric_sail",
+    "simulated:red_symmetric_sail",
+    "simulated:black_symmetric_sail",
     "aeronautics:white_envelope",
     "aeronautics:orange_envelope",
     "aeronautics:magenta_envelope",
@@ -101,8 +133,14 @@ pub const BLOCKS: &[&str] = &[
     "aeronautics:red_envelope",
     "aeronautics:black_envelope",
 ];
-/// Of [`BLOCKS`], the ones with a block entity.
-pub const BLOCK_ENTITIES: &[&str] = &[ANCHOR];
+/// Of [`BLOCKS`], the ones with a block entity: the anchor, and the propellers (kinetic blocks: `config`, their stress
+/// impact is 4).
+pub const BLOCK_ENTITIES: &[&str] =
+    &[ANCHOR, "aeronautics:wooden_propeller", "aeronautics:andesite_propeller", rules::SMART_PROPELLER, rules::PROPELLER_BEARING,
+      crate::machines::analog_lever::THROTTLE];
+
+/// `config`: `kinetics.stressValues.v2.impact` of the wooden and andesite propellers.
+const PROPELLER_IMPACT: f32 = 4.0;
 
 // --- the ship at run time (server) -----------------------------------------------------------------------------
 
@@ -141,10 +179,16 @@ struct Ship {
     lifting: Vec<Lifting>,
     anchor: Option<Pos>,
     data_at: i64,
+    /// The shape table's version the body was built with ([`crate::solid::shapes::version`]).
+    shapes_at: u64,
     /// The pose a tick ago, for the solid registry's carry.
     prev: Option<(DVec3, DQuat)>,
     /// The game time the anchor's data was saved at when this ship was read from it.
     born_from: i64,
+    /// Where its real blocks are kept and run (`plot.rs`); `None` for a ship too wide for a plot.
+    plot: Option<plot::Plot>,
+    /// The chunks held under it while it flies.
+    held: plot::Held,
 }
 
 #[derive(Default)]
@@ -196,16 +240,24 @@ fn liftings(cells: &HashMap<Pos, String>, min: Pos, max: Pos, burners: &[Burner]
 }
 
 fn body_desc(moving: &Moving, translation: DVec3, rotation: DQuat) -> BodyDesc {
-    let mut desc = BodyDesc::from_blocks(
-        None,
-        translation,
-        rotation,
-        IVec3::ZERO,
-        moving.blocks.iter().map(|b| IVec3::new(b.local[0], b.local[1], b.local[2])),
-    );
-    for (collider, block) in desc.blocks.iter_mut().zip(&moving.blocks) {
-        // One block is one cubic metre: its density is its mass.
-        collider.density = rules::mass_of(&block.state.name);
+    let mut desc = BodyDesc::from_blocks(None, translation, rotation, IVec3::ZERO, std::iter::empty());
+    // Each block collides with its own shape (the game's, once the solid registry has asked for it; a full cube or
+    // nothing until then), and weighs its mass however small the shape.
+    for block in &moving.blocks {
+        let shape = crate::solid::shapes::boxes_of(&block.state);
+        let boxes: Vec<([f64; 3], [f64; 3])> = shape.iter().map(|b| (b.min, b.max)).collect();
+        let cell = IVec3::new(block.local[0], block.local[1], block.local[2]);
+        let at = cell.as_dvec3();
+        for c in rules::collider_boxes(&boxes, rules::mass_of(&block.state.name)) {
+            desc.blocks.push(BlockCollider {
+                block: cell,
+                min: at + DVec3::from_array(c.min),
+                max: at + DVec3::from_array(c.max),
+                friction: 0.6,
+                restitution: 0.0,
+                density: c.density,
+            });
+        }
     }
     desc.linear_damping = rules::DAMPING_PER_S;
     desc.angular_damping = rules::DAMPING_PER_S;
@@ -418,6 +470,11 @@ fn anchor_data(id: u64, ship: &Ship, pose: &Pose) -> Compound {
     c.insert(engine::RUNNING.into(), Tag::Byte(1));
     c.insert(engine::CONTRAPTION.into(), Tag::Compound(ship.moving.to_nbt(false)));
     c.insert(SHIP_ID.into(), Tag::Long(id as i64));
+    if let Some(p) = &ship.plot {
+        c.insert(PLOT_INDEX.into(), Tag::Int(p.index as i32));
+        c.insert(PLOT_ORIGIN.into(), pos_tag(p.origin));
+        c.insert(PLOT_LIVE.into(), Tag::Byte(i8::from(p.live)));
+    }
     write_parts(&mut c, ship);
     pose.write(&mut c);
     c
@@ -484,11 +541,10 @@ fn say(host: &mut dyn Host, who: u128, key: &str, english: &str) {
     host.action_bar(who, Text::translate_with_fallback(key, english, vec![]));
 }
 
-/// The speed of the kinetic block a propeller is fixed to (behind its face), before it leaves the world.
-fn drive_speed(host: &dyn Host, at: Pos, facing: Dir) -> f64 {
-    let n = facing.opposite().normal();
-    let behind = add(at, n);
-    host.mod_block_entity(behind).map_or(0.0, |e| f64::from(crate::kinetic::speed(&e)))
+/// A propeller's speed: its own, as the kinetic network gave it (it is a kinetic block on its shaft, so clutches and
+/// gearboxes on the way count).
+fn drive_speed(host: &dyn Host, at: Pos, _facing: Dir) -> f64 {
+    host.mod_block_entity(at).map_or(0.0, |e| f64::from(crate::kinetic::speed(&e)))
 }
 
 /// `PhysicsAssemblerBlock`'s use: the glued blocks become a ship.
@@ -524,8 +580,8 @@ fn assemble(host: &mut dyn Host, assembler: Pos, who: u128) -> bool {
         if state.name == rules::BURNER {
             let on = host.neighbor_signal(dimension, *pos) > 0 || state.get("powered") == Some("true");
             burners.push(Burner { local: local_of(*pos), output: rules::BURNER_DEFAULT, on });
-        } else if rules::PROPELLERS.contains(&state.name.as_str()) {
-            let facing = state.get("facing").and_then(Dir::from_name).unwrap_or(Dir::Up);
+        } else if rules::is_propeller(state.name.as_str()) {
+            let facing = pivot_or_facing(state);
             let rpm = drive_speed(&*host, *pos, facing);
             propellers.push(Propeller { local: local_of(*pos), facing, rpm, on: rpm != 0.0 });
         }
@@ -565,10 +621,17 @@ fn assemble(host: &mut dyn Host, assembler: Pos, who: u128) -> bool {
         lifting,
         anchor: None,
         data_at: i64::MIN,
+        shapes_at: 0,
         prev: None,
         born_from: now,
+        plot: None,
+        held: plot::Held::new(),
     };
-    lock(&SHIPS).insert(id, ship);
+    let mut ships = lock(&SHIPS);
+    let mut ship = ship;
+    ship.plot = new_plot(&ships, dimension, &ship, assembler[1]);
+    ships.insert(id, ship);
+    drop(ships);
     util::create_sound_at(host, "contraption_assemble", assembler, 1.0, 1.0);
     true
 }
@@ -642,8 +705,28 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
         level.refreshed_at = now;
     }
     let mut ships = lock(&SHIPS);
+    let mut born: Vec<Ship> = Vec::new();
     for id in &ids {
         let Some(ship) = ships.get_mut(id) else { continue };
+        let Some((position, rotation)) = world.body_world_transform(ship.body) else { continue };
+        // The chunks under it stay loaded wherever it flies.
+        let wanted = plot::chunks_of_box(world_box(ship.min, ship.max, position, rotation, 16), HELD_CHUNKS);
+        plot::hold(host, &mut ship.held, &wanted);
+        plot_step(host, ship, now);
+        if ship.plot.as_ref().is_some_and(|p| p.live) {
+            if now % ADOPT_EVERY == 0 {
+                adopt_clicks(host, ship);
+            }
+            let index = ship.plot.as_ref().map(|p| p.index).unwrap_or(0);
+            if plot::take_dirty(dimension, index) || now % RESYNC_EVERY == 0 {
+                born.extend(resync(host, ship, world));
+            }
+        }
+        // The game answered for more block shapes (the solid registry asks for a ship's): its colliders follow.
+        if ship.shapes_at != crate::solid::shapes::version() {
+            let moving = ship.moving.clone();
+            rebuild_body(world, ship, &moving);
+        }
         let Some((position, rotation)) = world.body_world_transform(ship.body) else { continue };
         let b = world_box(ship.min, ship.max, position, rotation, TERRAIN_MARGIN);
         if level.read.get(id) != Some(&b) {
@@ -675,12 +758,20 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
         follow(host, *id, ship, &pose, now);
     }
     for id in lost {
-        if let Some(ship) = ships.remove(&id) {
+        if let Some(mut ship) = ships.remove(&id) {
             world.despawn(ship.body);
             if let Some(a) = ship.anchor {
                 remove_anchor(host, a);
             }
+            clear_plot(host, &mut ship);
         }
+    }
+    // Parts that broke off: ships of their own, each with a plot.
+    for mut ship in born {
+        let y = ship.plot.as_ref().map_or(64, |p| p.origin[1]);
+        ship.plot = new_plot(&ships, dimension, &ship, y);
+        let id = (util::random() as u64) << 32 | u64::from(util::random() as u32) | 1;
+        ships.insert(id, ship);
     }
 }
 
@@ -712,13 +803,32 @@ fn apply_forces(world: &mut SableWorld, ship: &mut Ship, position: DVec3, rotati
             continue;
         }
         let n = p.facing.normal();
-        let axis = rotation * DVec3::new(f64::from(n[0]), f64::from(n[1]), f64::from(n[2]));
+        let mut axis = rotation * DVec3::new(f64::from(n[0]), f64::from(n[1]), f64::from(n[2]));
+        if ship.cells.get(&p.local).is_some_and(|name| name == rules::SMART_PROPELLER) {
+            // It pitches about its pivot to face as near up as it can (`p.facing` holds the pivot, as east or south).
+            match rules::smart_thrust_direction(axis.to_array()) {
+                Some(d) => axis = DVec3::from_array(d),
+                None => continue,
+            }
+        }
         let reversed = ship
             .cells
             .get(&p.local)
             .is_some_and(|name| ship.moving.blocks.iter().any(|b| b.local == p.local && b.state.name == *name && b.state.get("reversed") == Some("true")));
         let centre = position + rotation * (DVec3::new(f64::from(p.local[0]), f64::from(p.local[1]), f64::from(p.local[2])) + DVec3::splat(0.5));
-        let thrust = rules::thrust(p.rpm, reversed, velocity.dot(axis), centre.y);
+        let thrust = if ship.cells.get(&p.local).is_some_and(|name| name == rules::PROPELLER_BEARING) {
+            // The sail plane is the block in front of the bearing.
+            let front = centre + axis;
+            let sails = rules::propeller_sails(&ship.cells, p.local, p.facing);
+            let force = rules::bearing_thrust(p.rpm, sails, reversed, velocity.dot(axis), front.y);
+            if force != 0.0 {
+                world.apply_force_at(body, axis * force, front);
+                pushed = true;
+            }
+            continue;
+        } else {
+            rules::thrust(p.rpm, reversed, velocity.dot(axis), centre.y)
+        };
         if thrust != 0.0 {
             world.apply_force_at(body, axis * thrust, centre);
             pushed = true;
@@ -872,9 +982,290 @@ fn revive(host: &mut dyn Host, pos: Pos, entity: &ModBlockEntity) {
         lifting,
         anchor: Some(pos),
         data_at: util::game_time(&*host),
+        shapes_at: 0,
         prev: None,
         born_from: pose.time,
+        plot: saved_plot(&entity.nbt),
+        held: plot::Held::new(),
     });
+}
+
+/// The plot an anchor's data names: a live one is held by the world's saved tickets and read again; one that never
+/// went live is asked for again.
+fn saved_plot(nbt: &Compound) -> Option<plot::Plot> {
+    let index = match util::get(nbt, PLOT_INDEX) {
+        Some(Tag::Int(i)) if *i >= 0 => *i as u32,
+        _ => return None,
+    };
+    let origin = pos_of(util::get(nbt, PLOT_ORIGIN))?;
+    if plots::plot_of(origin) != Some(index) {
+        return None;
+    }
+    let live = util::boolean(nbt, PLOT_LIVE);
+    let forced = if live { Vec::new() } else { Vec::new() };
+    if live {
+        plot::changed_index(index);
+    }
+    Some(plot::Plot { index, origin, live, requests: Vec::new(), forced })
+}
+
+/// A plot for a new ship, at the height it was built at; `None` when the ship is too wide for one.
+fn new_plot(ships: &HashMap<u64, Ship>, dimension: &str, ship: &Ship, y: i32) -> Option<plot::Plot> {
+    if !plots::fits(ship.min, ship.max) {
+        return None;
+    }
+    let used: HashSet<u32> =
+        ships.values().filter(|s| s.dimension == dimension).filter_map(|s| s.plot.as_ref().map(|p| p.index)).collect();
+    let index = plots::free_plot(&used);
+    Some(plot::Plot { index, origin: plots::plot_origin(index, y), live: false, requests: Vec::new(), forced: Vec::new() })
+}
+
+fn air_state(host: &dyn Host) -> Option<crate::compat::BlockStateId> {
+    host.default_state("minecraft:air")
+}
+
+/// Moves a plot along: asks for its chunks, and once they are loaded holds them, clears the room and puts the
+/// ship's blocks there; then, every tick, reads what the plot says for the burners and propellers.
+fn plot_step(host: &mut dyn Host, ship: &mut Ship, now: i64) {
+    let dimension = host.dimension();
+    let (min, max) = (ship.min, ship.max);
+    let Some(p) = ship.plot.as_mut() else { return };
+    let origin = p.origin;
+    if !p.live {
+        let chunks = plots::plot_chunks(origin, min, max);
+        if p.requests.is_empty() {
+            for c in &chunks {
+                if let Some(t) = plot::request(host, *c, true) {
+                    p.requests.push(t);
+                }
+            }
+            return;
+        }
+        if !p.requests.iter().all(|t| plot::ready(host, *t)) {
+            return;
+        }
+        for c in &chunks {
+            if plot::force(host, *c, origin, true) {
+                p.forced.push(*c);
+            }
+        }
+        if let Some(air) = air_state(&*host) {
+            for x in min[0] - 1..=max[0] + 1 {
+                for y in min[1] - 1..=max[1] + 1 {
+                    for z in min[2] - 1..=max[2] + 1 {
+                        let w = plots::to_plot(origin, [x, y, z]);
+                        if !is_air(&host.block(w)) {
+                            host.set_block(dimension, w, air, ANCHOR_FLAGS);
+                        }
+                    }
+                }
+            }
+        }
+        engine::place_in_world(host, &ship.moving, &Transform::from_angle(origin, Axis::Y, 0.0), &mut |_, _, _| false);
+        for t in p.requests.drain(..) {
+            plot::release(host, t);
+        }
+        p.live = true;
+        ship.data_at = i64::MIN;
+        let _ = now;
+        return;
+    }
+    // Live: the burners follow their redstone (and their own `powered`), the propellers their drive.
+    let Some(level) = host.level(dimension) else { return };
+    for b in &mut ship.burners {
+        let w = plots::to_plot(origin, b.local);
+        let powered = crate::compat::state_text(&*host, level, w).is_some_and(|t| t.contains("powered=true"));
+        b.on = powered || host.neighbor_signal(dimension, w) > 0;
+    }
+    for pr in &mut ship.propellers {
+        let w = plots::to_plot(origin, pr.local);
+        pr.rpm = drive_speed(&*host, w, pr.facing).clamp(-256.0, 256.0);
+        pr.on = pr.rpm != 0.0;
+    }
+}
+
+/// Reads a live ship's blocks again from its plot. A changed set of blocks rebuilds its body, and a ship that fell
+/// apart keeps its largest part; the others come back as new ships (with plots of their own).
+fn resync(host: &mut dyn Host, ship: &mut Ship, world: &mut SableWorld) -> Vec<Ship> {
+    let dimension = host.dimension();
+    let Some(origin) = ship.plot.as_ref().filter(|p| p.live).map(|p| p.origin) else { return Vec::new() };
+    let Some(level) = host.level(dimension) else { return Vec::new() };
+    let (min, max) = (ship.min, ship.max);
+    let mut found: Vec<(Pos, State)> = Vec::new();
+    for x in min[0] - 1..=max[0] + 1 {
+        for y in min[1] - 1..=max[1] + 1 {
+            for z in min[2] - 1..=max[2] + 1 {
+                let w = plots::to_plot(origin, [x, y, z]);
+                let Some(text) = crate::compat::state_text(&*host, level, w) else { continue };
+                if is_air(text.split('[').next().unwrap_or("")) {
+                    continue;
+                }
+                found.push((w, State::parse(&text)));
+            }
+        }
+    }
+    let local_of = |w: Pos| plots::from_plot(origin, w).unwrap_or([0; 3]);
+    let glue = std::mem::take(&mut ship.moving.glue);
+    let mut moving = engine::capture(host, ship.moving.anchor, &found, &[], &local_of);
+    moving.glue = glue;
+    let before: HashSet<Pos> = ship.moving.blocks.iter().map(|b| b.local).collect();
+    let after: HashSet<Pos> = moving.blocks.iter().map(|b| b.local).collect();
+    let mut parted = Vec::new();
+    if moving.blocks.is_empty() {
+        ship.moving = moving;
+        return parted;
+    }
+    if before != after {
+        let cells: Vec<Pos> = after.iter().copied().collect();
+        let parts = plots::connected_parts(&cells);
+        if parts.len() > 1 {
+            let keep: HashSet<Pos> = parts[0].iter().copied().collect();
+            let (pose, velocity, spin) = body_pose(world, ship.body);
+            for part in &parts[1..] {
+                let set: HashSet<Pos> = part.iter().copied().collect();
+                let piece = Moving {
+                    anchor: moving.anchor,
+                    blocks: moving.blocks.iter().filter(|b| set.contains(&b.local)).cloned().collect(),
+                    glue: Vec::new(),
+                    sails: 0,
+                    disabled: None,
+                };
+                // The piece leaves this plot (no drops: its blocks go on in its own plot).
+                engine::remove_from_world(host, &piece, &|l| plots::to_plot(origin, l), &mut |_, _, _| false);
+                if let Some(new) = split_off(world, &ship.dimension, piece, pose, velocity, spin) {
+                    parted.push(new);
+                }
+            }
+            moving.blocks.retain(|b| keep.contains(&b.local));
+        }
+        rebuild_body(world, ship, &moving);
+    }
+    let (cells, min, max) = cells_of(&moving);
+    ship.burners = refreshed_burners(&moving, &ship.burners);
+    ship.propellers = refreshed_propellers(&moving, &ship.propellers);
+    ship.lifting = liftings(&cells, min, max, &ship.burners, &ship.lifting);
+    ship.cells = cells;
+    if before != after {
+        ship.min = min;
+        ship.max = max;
+    }
+    ship.moving = moving;
+    ship.data_at = i64::MIN;
+    if let Some(a) = ship.anchor {
+        engine::set_live(&ship.dimension, a, ship.moving.clone());
+    }
+    parted
+}
+
+fn body_pose(world: &SableWorld, body: BodyId) -> ((DVec3, DQuat), DVec3, DVec3) {
+    let pose = world.body_world_transform(body).unwrap_or((DVec3::ZERO, DQuat::IDENTITY));
+    let state = world.state(body);
+    (pose, state.map_or(DVec3::ZERO, |s| s.linear_velocity), state.map_or(DVec3::ZERO, |s| s.angular_velocity))
+}
+
+/// A ship's body made again for a new set of blocks, where it was and moving as it moved.
+fn rebuild_body(world: &mut SableWorld, ship: &mut Ship, moving: &Moving) {
+    ship.shapes_at = crate::solid::shapes::version();
+    let ((position, rotation), velocity, spin) = body_pose(world, ship.body);
+    let mut desc = body_desc(moving, position, rotation);
+    desc.linear_velocity = velocity;
+    desc.angular_velocity = spin;
+    if let Ok(body) = world.spawn_body(desc) {
+        world.despawn(ship.body);
+        ship.body = body;
+    }
+}
+
+/// A part that broke off a ship, as a ship of its own at the same pose (its plot is asked for on its first tick).
+fn split_off(world: &mut SableWorld, dimension: &str, moving: Moving, pose: (DVec3, DQuat), velocity: DVec3, spin: DVec3) -> Option<Ship> {
+    if moving.blocks.is_empty() {
+        return None;
+    }
+    let mut desc = body_desc(&moving, pose.0, pose.1);
+    desc.linear_velocity = velocity;
+    desc.angular_velocity = spin;
+    let body = world.spawn_body(desc).ok()?;
+    let (cells, min, max) = cells_of(&moving);
+    let burners = refreshed_burners(&moving, &[]);
+    let propellers = refreshed_propellers(&moving, &[]);
+    let lifting = liftings(&cells, min, max, &burners, &[]);
+    Some(Ship {
+        dimension: dimension.to_owned(),
+        body,
+        moving,
+        cells,
+        min,
+        max,
+        burners,
+        propellers,
+        lifting,
+        anchor: None,
+        data_at: i64::MIN,
+        shapes_at: 0,
+        prev: None,
+        born_from: 0,
+        plot: None,
+        held: plot::Held::new(),
+    })
+}
+
+/// The burners of a structure, keeping what was known of the ones that stay.
+fn refreshed_burners(moving: &Moving, old: &[Burner]) -> Vec<Burner> {
+    moving
+        .blocks
+        .iter()
+        .filter(|b| b.state.name == rules::BURNER)
+        .map(|b| old.iter().find(|o| o.local == b.local).cloned().unwrap_or(Burner {
+            local: b.local,
+            output: rules::BURNER_DEFAULT,
+            on: b.state.get("powered") == Some("true"),
+        }))
+        .collect()
+}
+
+fn refreshed_propellers(moving: &Moving, old: &[Propeller]) -> Vec<Propeller> {
+    moving
+        .blocks
+        .iter()
+        .filter(|b| rules::is_propeller(b.state.name.as_str()))
+        .map(|b| {
+            let facing = pivot_or_facing(&b.state);
+            match old.iter().find(|o| o.local == b.local) {
+                Some(o) => Propeller { facing, ..o.clone() },
+                None => Propeller { local: b.local, facing, rpm: 0.0, on: false },
+            }
+        })
+        .collect()
+}
+
+/// What clicks changed in the anchor's copy of a live ship (a lever, a door: `structure_click.rs`) goes into the plot.
+fn adopt_clicks(host: &mut dyn Host, ship: &Ship) {
+    let (Some(anchor), Some(origin)) = (ship.anchor, ship.plot.as_ref().filter(|p| p.live).map(|p| p.origin)) else { return };
+    let Some(entity) = host.mod_block_entity(anchor) else { return };
+    let Some(live) = engine::live(&ship.dimension, anchor, &entity.nbt) else { return };
+    for clicked in &live.moving.blocks {
+        let Some(ours) = ship.moving.blocks.iter().find(|b| b.local == clicked.local) else { continue };
+        if ours.state != clicked.state {
+            engine::place_state(host, plots::to_plot(origin, clicked.local), &clicked.state);
+        }
+    }
+}
+
+/// Lets go of a plot: its blocks go (without drops), its chunks are no longer held.
+fn clear_plot(host: &mut dyn Host, ship: &mut Ship) {
+    for (_, t) in ship.held.drain() {
+        plot::release(host, t);
+    }
+    let Some(p) = ship.plot.take() else { return };
+    for t in &p.requests {
+        plot::release(host, *t);
+    }
+    if p.live {
+        engine::remove_from_world(host, &ship.moving, &|l| plots::to_plot(p.origin, l), &mut |_, _, _| false);
+    }
+    for c in plots::plot_chunks(p.origin, ship.min, ship.max) {
+        plot::force(host, c, p.origin, false);
+    }
 }
 
 /// The id of the ship an anchor holds.
@@ -896,6 +1287,28 @@ pub fn clicked(host: &mut dyn Host, anchor: Pos, local: Pos, name: &str, who: u1
     }
     let mut ships = lock(&SHIPS);
     let Some(ship) = ships.get_mut(&id) else { return false };
+    // A live ship's burners and propellers are blocks in its plot: a click changes the block there.
+    if let Some(origin) = ship.plot.as_ref().filter(|p| p.live).map(|p| p.origin) {
+        let Some(block) = ship.moving.blocks.iter().find(|b| b.local == local) else { return false };
+        let mut state = block.state.clone();
+        let line = if name == rules::BURNER && !wrench {
+            let on = state.get("powered") != Some("true");
+            state.set("powered", if on { "true" } else { "false" });
+            Some(if on { ("aeronautics.burner.on", "Hot Air Burner lit") } else { ("aeronautics.burner.off", "Hot Air Burner out") })
+        } else if rules::is_propeller(name) && wrench && state.get("reversed").is_some() {
+            let reversed = state.get("reversed") == Some("true");
+            state.set("reversed", if reversed { "false" } else { "true" });
+            None
+        } else {
+            return false;
+        };
+        drop(ships);
+        engine::place_state(host, plots::to_plot(origin, local), &state);
+        if let Some((key, english)) = line {
+            say(host, who, key, english);
+        }
+        return true;
+    }
     if name == rules::BURNER && !wrench {
         // `assumed`: the burner on a ship is switched by a click; redstone on board isn't read yet.
         let Some(b) = ship.burners.iter_mut().find(|b| b.local == local) else { return false };
@@ -907,10 +1320,10 @@ pub fn clicked(host: &mut dyn Host, anchor: Pos, local: Pos, name: &str, who: u1
         say(host, who, key, english);
         return true;
     }
-    if rules::PROPELLERS.contains(&name) {
+    if rules::is_propeller(name) {
         if wrench {
             // `docs`: "The Thrust can also be reversed using a wrench".
-            if let Some(block) = ship.moving.blocks.iter_mut().find(|b| b.local == local) {
+            if let Some(block) = ship.moving.blocks.iter_mut().find(|b| b.local == local && b.state.get("reversed").is_some()) {
                 let reversed = block.state.get("reversed") == Some("true");
                 block.state.set("reversed", if reversed { "false" } else { "true" });
             }
@@ -968,7 +1381,16 @@ fn set_down(host: &mut dyn Host, id: u64, who: u128) {
         return;
     }
     let Some((origin, quarters)) = plan else { return };
-    let Some(ship) = lock(&SHIPS).remove(&id) else { return };
+    // A live ship's blocks are read from its plot once more, so what ran there is what lands.
+    {
+        let mut levels = lock(&LEVELS);
+        let mut ships = lock(&SHIPS);
+        if let (Some(ship), Some(world)) = (ships.get_mut(&id), levels.get_mut(dimension).and_then(|l| l.world.as_mut())) {
+            let _ = resync(host, ship, world);
+        }
+    }
+    let Some(mut ship) = lock(&SHIPS).remove(&id) else { return };
+    clear_plot(host, &mut ship);
     if let Some(world) = lock(&LEVELS).get_mut(dimension).and_then(|l| l.world.as_mut()) {
         world.despawn(ship.body);
     }
@@ -1089,6 +1511,33 @@ fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     draw.pop();
 }
 
+/// Where a propeller points: its `facing`; for a Smart Propeller, which has none, its pivot (`axis`), as east or south.
+fn pivot_or_facing(state: &State) -> Dir {
+    match (state.get("facing"), state.get("axis")) {
+        (Some(f), _) => Dir::from_name(f).unwrap_or(Dir::Up),
+        (None, Some("z")) => Dir::South,
+        (None, Some(_)) => Dir::East,
+        (None, None) => Dir::Up,
+    }
+}
+
+/// A propeller on its shaft: a kinetic block with one shaft face, out of its back, that takes `PROPELLER_IMPACT`.
+fn propeller_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
+    let shafts = if event.entity.id == rules::SMART_PROPELLER {
+        // `assumed`: its shaft runs along its pivot axis, through both ends.
+        let x = host.block_property(event.pos, "axis").as_deref() != Some("z");
+        if x { vec![Dir::East, Dir::West] } else { vec![Dir::South, Dir::North] }
+    } else {
+        let Some(facing) = util::facing(host, event.pos, "facing") else { return };
+        vec![facing.opposite()]
+    };
+    let node = create_kinetics::Node {
+        impact: PROPELLER_IMPACT,
+        ..create_kinetics::Node::passive(create_kinetics::Kind::shafts(&shafts))
+    };
+    let _ = crate::kinetic::tick(host, event.pos, event.entity, node);
+}
+
 // --- `/airship` (operators) ----------------------------------------------------------------------------------------
 
 /// `/airship list` tells how many ships run in the player's dimension; `/airship clear` removes them all, blocks and
@@ -1097,8 +1546,31 @@ fn command(host: &mut dyn Host, who: u128, rest: &str) {
     let dimension = host.dimension();
     let line = match rest.trim() {
         "list" | "" => {
-            let n = lock(&SHIPS).values().filter(|s| s.dimension == dimension).count();
-            format!("{n} simulated contraption(s) in {dimension}")
+            let levels = lock(&LEVELS);
+            let world = levels.get(dimension).and_then(|l| l.world.as_ref());
+            let ships = lock(&SHIPS);
+            let mut lines = vec![format!("{} simulated contraption(s) in {dimension}", ships.values().filter(|s| s.dimension == dimension).count())];
+            for s in ships.values().filter(|s| s.dimension == dimension) {
+                let pose = world.and_then(|w| w.body_world_transform(s.body));
+                let at = pose.map(|(p, _)| p.to_array().map(|v| v.round() as i64));
+                let plot = s.plot.as_ref().map(|p| {
+                    format!("plot {} {} at {:?}", p.index, if p.live { "live" } else { "loading" }, p.origin)
+                });
+                // The body's exact pose, for tests and operators: position, then rotation (x, y, z, w).
+                let exact = pose.map_or_else(String::new, |(p, r)| {
+                    format!(", pose {:.4} {:.4} {:.4} {:.6} {:.6} {:.6} {:.6}", p.x, p.y, p.z, r.x, r.y, r.z, r.w)
+                });
+                let rpms: Vec<String> = s.propellers.iter().map(|p| format!("{:.1}", p.rpm)).collect();
+                lines.push(format!(
+                    "  {} blocks at {:?}, anchor {:?}, {}{exact}, rpm [{}]",
+                    s.moving.blocks.len(),
+                    at,
+                    s.anchor,
+                    plot.unwrap_or_else(|| "no plot".into()),
+                    rpms.join(" ")
+                ));
+            }
+            lines.join("\n")
         }
         "clear" => {
             let gone: Vec<Ship> = {
@@ -1111,12 +1583,14 @@ fn command(host: &mut dyn Host, who: u128, rest: &str) {
                     world.despawn(ship.body);
                 }
             }
-            for ship in &gone {
+            let n = gone.len();
+            for mut ship in gone {
                 if let Some(a) = ship.anchor {
                     remove_anchor(host, a);
                 }
+                clear_plot(host, &mut ship);
             }
-            format!("Removed {} simulated contraption(s)", gone.len())
+            format!("Removed {n} simulated contraption(s)")
         }
         _ => "/airship [list | clear]".to_owned(),
     };
@@ -1182,17 +1656,24 @@ impl Hooks for Airships {
     }
 
     fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
+        if rules::is_propeller(event.block) {
+            return Some((event.block.to_owned(), crate::kinetic::new_entity()));
+        }
         (event.block == ANCHOR).then(|| (ANCHOR.to_owned(), Compound::new()))
     }
 
     fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {
-        if event.block == ANCHOR {
+        if event.block == ANCHOR || rules::is_propeller(event.block) {
             event.ticks = true;
         }
     }
 
     /// An anchor whose ship the server doesn't run yet (after a restart) brings it back; a stale copy goes.
     fn block_entity_tick(&self, host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
+        if rules::is_propeller(event.entity.id.as_str()) {
+            propeller_tick(host, event);
+            return;
+        }
         if event.entity.id != ANCHOR || host.window() {
             return;
         }

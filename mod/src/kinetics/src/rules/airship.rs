@@ -9,6 +9,8 @@
 //! - `docs`: the mod's in-game texts (its Ponder scenes and tooltips);
 //! - `assumed`: chosen here because nothing above gives it. Each says why.
 
+use crate::{Dir, Pos};
+
 /// `measured`: Sable's gravity, in blocks per second squared (`sable-core`'s `SABLE_GRAVITY_M_S2`).
 pub const GRAVITY: f64 = 10.951;
 /// `measured`: Sable's linear and angular damping, per second.
@@ -246,6 +248,96 @@ pub fn thrust(rpm: f64, reversed: bool, axial_speed: f64, y: f64) -> f64 {
     sign * THRUST_PER_RPM * rpm.abs() * left * pressure(y)
 }
 
+// --- propeller bearings ------------------------------------------------------------------------------------------
+
+/// `measured` (the Cogtopia lab, at rest, `aeronautics-core::SailPropeller`): a Propeller Bearing's thrust is
+/// `C · |ω|^a · sails^b` newtons, with ω its speed in rad/s.
+pub const SAIL_THRUST_COEFF: f64 = 3.409;
+pub const SAIL_OMEGA_EXPONENT: f64 = 1.0598;
+pub const SAIL_EXPONENT: f64 = 0.6745;
+/// `docs` ("as long as it has at least 2 valid sail-like blocks").
+pub const MIN_SAILS: u32 = 2;
+/// The most sails one bearing counts, and the farthest a sail may be from it: `assumed` (a bearing's structure is
+/// bounded in the original as well; the bound isn't known).
+pub const MAX_SAILS: u32 = 256;
+
+/// `data` (`#create:windmill_sails`, which Simulated adds its Symmetric Sails to): the blocks a bearing counts.
+pub fn is_sail(block: &str) -> bool {
+    (block.starts_with("create:") && (block.ends_with("_sail") || block == "create:sail_frame"))
+        || (block.starts_with("simulated:") && block.ends_with("_symmetric_sail"))
+}
+
+pub const PROPELLER_BEARING: &str = "aeronautics:propeller_bearing";
+
+pub const SMART_PROPELLER: &str = "aeronautics:smart_propeller";
+
+/// A block that pushes a ship: the propellers (the Smart Propeller too), and the Propeller Bearing with its sails.
+pub fn is_propeller(block: &str) -> bool {
+    PROPELLERS.contains(&block) || block == SMART_PROPELLER || block == PROPELLER_BEARING
+}
+
+/// `docs` (its tooltip: it "pitches the propeller along one axis to attempt to face upwards"): the direction a Smart
+/// Propeller pushes, given its pivot axis in the world: the direction across the pivot nearest straight up. `None`
+/// when the pivot itself stands upright (no direction across it is nearer up than another).
+pub fn smart_thrust_direction(pivot: [f64; 3]) -> Option<[f64; 3]> {
+    let len = (pivot[0] * pivot[0] + pivot[1] * pivot[1] + pivot[2] * pivot[2]).sqrt();
+    if !len.is_finite() || len < 1e-9 {
+        return None;
+    }
+    let a = pivot.map(|v| v / len);
+    // Up, less its part along the pivot.
+    let d = [-a[1] * a[0], 1.0 - a[1] * a[1], -a[1] * a[2]];
+    let n = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    (n > 1e-6).then(|| d.map(|v| v / n))
+}
+
+/// The sails of the propeller on the bearing at `bearing`, facing `facing` (`docs`: "Propeller Bearings attach to
+/// the block in front of them"): the sails joined to the block in front, through sails. `assumed`: on a ship, where
+/// the whole ship is one structure, only sails joined through sails count, so a ship's other sails aren't counted.
+pub fn propeller_sails(cells: &std::collections::HashMap<Pos, String>, bearing: Pos, facing: Dir) -> u32 {
+    let n = facing.normal();
+    let front = [bearing[0] + n[0], bearing[1] + n[1], bearing[2] + n[2]];
+    let Some(front_block) = cells.get(&front) else { return 0 };
+    let mut seen = std::collections::HashSet::from([bearing, front]);
+    let mut queue: Vec<Pos> = Vec::new();
+    let mut sails = 0u32;
+    if is_sail(front_block) {
+        sails = 1;
+    }
+    queue.push(front);
+    while let Some(at) = queue.pop() {
+        for d in Dir::ALL {
+            let m = d.normal();
+            let next = [at[0] + m[0], at[1] + m[1], at[2] + m[2]];
+            if seen.contains(&next) || cells.get(&next).is_none_or(|b| !is_sail(b)) {
+                continue;
+            }
+            seen.insert(next);
+            sails += 1;
+            if sails >= MAX_SAILS {
+                return MAX_SAILS;
+            }
+            queue.push(next);
+        }
+    }
+    sails
+}
+
+/// A Propeller Bearing's thrust along its facing, in newtons: `rpm` signed by its turn (reversed spin, reversed
+/// thrust: `docs`), `reversed` when a wrench reversed it (`docs`), `axial_speed` how fast the ship moves along its
+/// facing. The airflow fade is the propellers' (`assumed`; the lab measured at rest only).
+pub fn bearing_thrust(rpm: f64, sails: u32, reversed: bool, axial_speed: f64, y: f64) -> f64 {
+    if !rpm.is_finite() || rpm == 0.0 || sails < MIN_SAILS {
+        return 0.0;
+    }
+    let sign = rpm.signum() * if reversed { -1.0 } else { 1.0 };
+    let omega = rpm.abs() * std::f64::consts::TAU / 60.0;
+    let law = SAIL_THRUST_COEFF * omega.powf(SAIL_OMEGA_EXPONENT) * f64::from(sails.min(MAX_SAILS)).powf(SAIL_EXPONENT);
+    let airflow = AIRFLOW_PER_RPM * rpm.abs();
+    let left = (1.0 - axial_speed * sign / airflow).clamp(0.0, 1.0);
+    sign * law * left * pressure(y)
+}
+
 // --- disassembly -------------------------------------------------------------------------------------------------
 
 /// Why a ship can't be set down, as the mod words it (`docs`, Simulated's `simulated.gui.assembly.exception.*`).
@@ -316,6 +408,57 @@ pub fn turn_cell(cell: [i32; 3], quarters: i32) -> [i32; 3] {
         (x, z) = (z, -x);
     }
     [x, y, z]
+}
+
+// --- colliders ---------------------------------------------------------------------------------------------------
+
+/// The thinnest a collider box may be, in blocks: thinner boxes of a shape (a carpet is 1/16) are thickened to it, so
+/// the physics never meets a flat box. `assumed`.
+pub const MIN_COLLIDER: f64 = 1.0 / 16.0;
+/// A block with no collision shape (a lever, a torch) still weighs: its mass sits in a box this wide at its centre,
+/// small enough not to be felt. `assumed`.
+pub const MASS_CORE: f64 = 0.05;
+
+/// One collider of a ship block: a box in the block's own space (0..1 on each axis), and its density, so that the
+/// block's boxes together weigh `mass`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ColliderBox {
+    pub min: [f64; 3],
+    pub max: [f64; 3],
+    pub density: f64,
+}
+
+/// The colliders of a block with mass `mass` whose collision shape is `boxes` (each `[min, max]` in the block's
+/// space, as the game gives them): each box kept inside the block's cell and at least [`MIN_COLLIDER`] thick, and
+/// the mass shared out by volume. No boxes (or none with room) gives one [`MASS_CORE`] box holding all the mass.
+pub fn collider_boxes(boxes: &[([f64; 3], [f64; 3])], mass: f64) -> Vec<ColliderBox> {
+    let mass = if mass.is_finite() && mass > 0.0 { mass } else { 1.0 };
+    let mut kept: Vec<([f64; 3], [f64; 3])> = Vec::new();
+    for (min, max) in boxes {
+        if !min.iter().chain(max.iter()).all(|v| v.is_finite()) {
+            continue;
+        }
+        let mut lo = [0.0; 3];
+        let mut hi = [0.0; 3];
+        for i in 0..3 {
+            let (a, b) = (min[i].min(max[i]).clamp(0.0, 1.0), min[i].max(max[i]).clamp(0.0, 1.0));
+            let (a, b) = if b - a < MIN_COLLIDER {
+                let mid = ((a + b) / 2.0).clamp(MIN_COLLIDER / 2.0, 1.0 - MIN_COLLIDER / 2.0);
+                (mid - MIN_COLLIDER / 2.0, mid + MIN_COLLIDER / 2.0)
+            } else {
+                (a, b)
+            };
+            lo[i] = a;
+            hi[i] = b;
+        }
+        kept.push((lo, hi));
+    }
+    if kept.is_empty() {
+        let (a, b) = (0.5 - MASS_CORE / 2.0, 0.5 + MASS_CORE / 2.0);
+        kept.push(([a; 3], [b; 3]));
+    }
+    let volume: f64 = kept.iter().map(|(lo, hi)| (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2])).sum();
+    kept.into_iter().map(|(min, max)| ColliderBox { min, max, density: mass / volume }).collect()
 }
 
 #[cfg(test)]
@@ -432,5 +575,79 @@ mod tests {
         assert_eq!(aligned_quarters(about_y(50.0)), Some(1));
         assert_eq!(turn_cell([1, 0, 0], 1), [0, 0, -1]);
         assert_eq!(turn_cell([1, 2, 3], 4), [1, 2, 3]);
+    }
+
+    #[test]
+    fn colliders_keep_the_mass_and_the_shape() {
+        let weight = |c: &[ColliderBox]| c.iter().map(|b| (0..3).map(|i| b.max[i] - b.min[i]).product::<f64>() * b.density).sum::<f64>();
+        // A full cube: one box, its density its mass.
+        let cube = collider_boxes(&[([0.0; 3], [1.0; 3])], 2.0);
+        assert_eq!(cube, vec![ColliderBox { min: [0.0; 3], max: [1.0; 3], density: 2.0 }]);
+        // A bottom slab weighs the same, packed in half the room.
+        let slab = collider_boxes(&[([0.0; 3], [1.0, 0.5, 1.0])], 1.0);
+        assert_eq!(slab.len(), 1);
+        assert!((slab[0].density - 2.0).abs() < 1e-12 && (weight(&slab) - 1.0).abs() < 1e-12);
+        // Stairs: two boxes share the mass by volume.
+        let stairs = collider_boxes(&[([0.0; 3], [1.0, 0.5, 1.0]), ([0.0, 0.5, 0.5], [1.0; 3])], 1.0);
+        assert_eq!(stairs.len(), 2);
+        assert!((weight(&stairs) - 1.0).abs() < 1e-12);
+        // A carpet is thickened to the thinnest collider, still at the floor.
+        let carpet = collider_boxes(&[([0.0; 3], [1.0, 1.0 / 32.0, 1.0])], 0.25);
+        assert!((carpet[0].max[1] - carpet[0].min[1] - MIN_COLLIDER).abs() < 1e-12 && carpet[0].min[1] == 0.0);
+        // A lever: no shape, its mass in a tiny core at the centre.
+        let lever = collider_boxes(&[], 1.0);
+        assert_eq!(lever.len(), 1);
+        assert!((lever[0].max[0] - lever[0].min[0] - MASS_CORE).abs() < 1e-12 && (weight(&lever) - 1.0).abs() < 1e-9);
+        // Boxes past the cell (a fence's 1.5 height) are kept inside it; nonsense is dropped.
+        let fence = collider_boxes(&[([0.375, 0.0, 0.375], [0.625, 1.5, 0.625]), ([f64::NAN, 0.0, 0.0], [1.0; 3])], 1.0);
+        assert_eq!(fence.len(), 1);
+        assert_eq!(fence[0].max[1], 1.0);
+    }
+
+    #[test]
+    fn a_smart_propeller_pushes_across_its_pivot_as_near_up_as_it_can() {
+        // Level: straight up.
+        let up = smart_thrust_direction([1.0, 0.0, 0.0]).unwrap();
+        assert!((up[1] - 1.0).abs() < 1e-12);
+        // The ship rolled 30 degrees about z: the pivot x tilts, the push stays across it and as near up as it can.
+        let (s, c) = (30f64.to_radians().sin(), 30f64.to_radians().cos());
+        let tilted = smart_thrust_direction([c, s, 0.0]).unwrap();
+        assert!((tilted[0] * c + tilted[1] * s).abs() < 1e-12);
+        assert!((tilted[1] - c).abs() < 1e-12 && tilted[1] > 0.0);
+        // A ship pitched about the pivot itself doesn't tilt the push at all.
+        assert!((smart_thrust_direction([0.0, 0.0, 2.0]).unwrap()[1] - 1.0).abs() < 1e-12);
+        // An upright pivot has no answer, nor does nonsense.
+        assert_eq!(smart_thrust_direction([0.0, 1.0, 0.0]), None);
+        assert_eq!(smart_thrust_direction([f64::NAN, 0.0, 0.0]), None);
+        assert!(is_propeller(SMART_PROPELLER) && is_propeller(PROPELLER_BEARING) && !is_propeller(BURNER));
+    }
+
+    #[test]
+    fn propeller_bearings_count_their_sails_and_push_by_the_measured_law() {
+        use std::collections::HashMap;
+        let mut cells: HashMap<Pos, String> = HashMap::new();
+        cells.insert([0, 0, 0], PROPELLER_BEARING.into());
+        cells.insert([0, 1, 0], "minecraft:oak_planks".into()); // the hub in front (facing up)
+        for p in [[1, 1, 0], [2, 1, 0], [-1, 1, 0], [-2, 1, 0], [0, 1, 1], [0, 1, -1]] {
+            cells.insert(p, "create:white_sail".into());
+        }
+        cells.insert([0, 2, 0], "simulated:red_symmetric_sail".into());
+        // A sail elsewhere on the ship, joined only through a plank: not this propeller's.
+        cells.insert([5, 1, 0], "create:white_sail".into());
+        cells.insert([4, 1, 0], "minecraft:oak_planks".into());
+        cells.insert([3, 1, 0], "minecraft:oak_planks".into());
+        assert_eq!(propeller_sails(&cells, [0, 0, 0], Dir::Up), 7);
+        assert_eq!(propeller_sails(&cells, [0, 0, 0], Dir::Down), 0);
+        // The law at rest, at sea level's pressure: 64 RPM with 8 sails.
+        let omega: f64 = 64.0 * std::f64::consts::TAU / 60.0;
+        let want = SAIL_THRUST_COEFF * omega.powf(SAIL_OMEGA_EXPONENT) * 8f64.powf(SAIL_EXPONENT);
+        assert!((bearing_thrust(64.0, 8, false, 0.0, 63.0) - want).abs() < 1e-9);
+        // Spin and wrench reverse it; fewer than two sails push nothing; flying with it fades it.
+        assert!((bearing_thrust(-64.0, 8, false, 0.0, 63.0) + want).abs() < 1e-9);
+        assert!((bearing_thrust(64.0, 8, true, 0.0, 63.0) + want).abs() < 1e-9);
+        assert_eq!(bearing_thrust(64.0, 1, false, 0.0, 63.0), 0.0);
+        assert!(bearing_thrust(64.0, 8, false, 3.2, 63.0) < want / 2.0 + 1e-9);
+        assert_eq!(bearing_thrust(64.0, 8, false, 6.4, 63.0), 0.0);
+        assert!(is_sail("create:sail_frame") && !is_sail("create:sail_frame_x") && !is_sail("minecraft:white_wool"));
     }
 }

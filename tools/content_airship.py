@@ -116,6 +116,78 @@ for colour in COLOURS:
     names["aeronautics"][f"block.aeronautics.{name}"] = title
     tab["aeronautics"].append(f"aeronautics:{name}")
 
+# Propeller Bearing: a kinetic block, its shaft out of the back, pushing a ship with the sails attached in front.
+declare("aeronautics", "propeller_bearing", {
+    "template": "minecraft:glass", "item": True,
+    "properties": props(2.0, "minecraft:copper_block", 13, requires_tool=True),
+    "state_properties": {"facing": {"type": "enum", "values": FACINGS}},
+    "default_state": {"facing": "up"},
+    "shapes": FULL,
+}, None, {"all": "minecraft:block/stripped_spruce_log"},
+    {f"facing={d}": {"model": "aeronautics:block/propeller_bearing"} for d in FACINGS})
+names["aeronautics"]["block.aeronautics.propeller_bearing"] = "Propeller Bearing"
+tab["aeronautics"].append("aeronautics:propeller_bearing")
+
+# Smart Propeller: the mod's states (`axis` it pivots about, `ceiling` when hung, `reversed`).
+declare("aeronautics", "smart_propeller", {
+    "template": "minecraft:glass", "item": True,
+    "properties": props(1.5, "minecraft:copper_block", 13),
+    "state_properties": {"axis": {"type": "enum", "values": ["x", "z"]}, "ceiling": {"type": "boolean"},
+                         "reversed": {"type": "boolean"}},
+    "default_state": {"axis": "x", "ceiling": "false", "reversed": "false"},
+    "shapes": FULL,
+}, None, {"all": "minecraft:block/exposed_copper"},
+    {f"axis={a},ceiling={c},reversed={r}": {"model": "aeronautics:block/smart_propeller", **({"y": 90} if a == "z" else {})}
+     for a in ("x", "z") for c in ("false", "true") for r in ("false", "true")})
+names["aeronautics"]["block.aeronautics.smart_propeller"] = "Smart Propeller"
+tab["aeronautics"].append("aeronautics:smart_propeller")
+
+# Throttle Lever: the mod's states (`face`, `facing`, `inverted`); its 0 to 15 output is kept in its block entity.
+LEVER_FACINGS = ("east", "north", "south", "west")
+declare("simulated", "throttle_lever", {
+    "template": "minecraft:glass", "item": True,
+    "properties": {**props(0.5, "minecraft:wood", 13), "occludes": False},
+    "state_properties": {"face": {"type": "enum", "values": ["floor", "wall", "ceiling"]},
+                         "facing": {"type": "enum", "values": list(LEVER_FACINGS)}, "inverted": {"type": "boolean"}},
+    "default_state": {"face": "floor", "facing": "north", "inverted": "false"},
+    "shapes": {"default": [[0.25, 0, 0.25, 0.75, 0.625, 0.75]]}, "collision_shapes": {"default": []},
+}, {"parent": "minecraft:block/block", "textures": {"all": "minecraft:block/polished_andesite",
+                                                    "particle": "minecraft:block/polished_andesite"},
+    "elements": [{"from": [4, 0, 4], "to": [12, 3, 12],
+                  "faces": {f: {"texture": "#all"} for f in ("north", "south", "east", "west", "up", "down")}},
+                 {"from": [7, 3, 7], "to": [9, 10, 9],
+                  "faces": {f: {"texture": "#all"} for f in ("north", "south", "east", "west", "up", "down")}}]},
+    None, {f"face={fc},facing={d},inverted={i}": {"model": "simulated:block/throttle_lever",
+                                                   **({"x": 180} if fc == "ceiling" else {"x": 90} if fc == "wall" else {}),
+                                                   **({"y": {"north": 0, "east": 90, "south": 180, "west": 270}[d]} if True else {})}
+          for fc in ("floor", "wall", "ceiling") for d in LEVER_FACINGS for i in ("false", "true")})
+names["simulated"]["block.simulated.throttle_lever"] = "Throttle Lever"
+tab["simulated"].append("simulated:throttle_lever")
+
+# Symmetric Sails: thin panels like Create's sails (same `facing` and shapes), one per dye colour.
+SAIL_BOXES = {"north": [0, 0, 0.375, 1, 1, 0.6875], "south": [0, 0, 0.3125, 1, 1, 0.625],
+              "east": [0.3125, 0, 0, 0.625, 1, 1], "west": [0.375, 0, 0, 0.6875, 1, 1],
+              "up": [0, 0.3125, 0, 1, 0.625, 1], "down": [0, 0.375, 0, 1, 0.6875, 1]}
+SAIL_TURNS = {"up": {}, "down": {"x": 180}, "north": {"x": 90}, "south": {"x": 90, "y": 180},
+              "east": {"x": 90, "y": 90}, "west": {"x": 90, "y": 270}}
+for colour in COLOURS:
+    name = f"{colour}_symmetric_sail"
+    shapes = {"property": "facing", "values": {d: [box] for d, box in SAIL_BOXES.items()}}
+    declare("simulated", name, {
+        "template": "minecraft:glass", "item": True,
+        "properties": {**props(2.0, "minecraft:scaffolding", 8), "render_shape": "MODEL", "occludes": False},
+        "state_properties": {"facing": {"type": "enum", "values": FACINGS}},
+        "default_state": {"facing": "up"},
+        "shapes": shapes, "collision_shapes": shapes,
+    }, {"parent": "minecraft:block/block", "textures": {"all": f"minecraft:block/{colour}_wool",
+                                                         "particle": f"minecraft:block/{colour}_wool"},
+        "elements": [{"from": [0, 5, 0], "to": [16, 10, 16],
+                      "faces": {f: {"texture": "#all"} for f in ("north", "south", "east", "west", "up", "down")}}]},
+        None, {f"facing={d}": {"model": f"simulated:block/{name}", **SAIL_TURNS[d]} for d in FACINGS})
+    title = "Symmetric Sail" if colour == "white" else f"{colour.replace('_', ' ').title()} Symmetric Sail"
+    names["simulated"][f"block.simulated.{name}"] = title
+    tab["simulated"].append(f"simulated:{name}")
+
 # The port's own lines (the mods' language files are their art and stay in their jar).
 names["simulated"].update({
     "simulated.gui.assembly.exception.nothing_glued": "Glue the blocks to assemble with Super Glue first",
