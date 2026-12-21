@@ -16,6 +16,8 @@ create-kinetics = { path = "src/kinetics" }
 # (the package takes nothing else), MIT; see NOTICE.md.
 sable-core = { path = "src/vendor/sable-core" }
 cogtopia-physics-api = { path = "src/vendor/cogtopia-physics-api" }
+# Offroad's wheels (machines/airship/wheels.rs): the Cogtopia port's measured offroad-core, vendored the same way, MIT.
+offroad-core = { path = "src/vendor/offroad-core" }
 glam = { version = "0.34.3", default-features = false, features = ["std"] }
 # Registry dependencies: pinned in Cargo.lock by `horizon-launcher native-lock mod`.
 # Gzip for the schematic files.

@@ -1,0 +1,11 @@
+{
+  "title": "itemGroup.offroad.base",
+  "icon": "offroad:wheel_mount",
+  "items": [
+    "offroad:wheel_mount",
+    "offroad:small_tire",
+    "offroad:tire",
+    "offroad:large_tire",
+    "offroad:monstrous_tire"
+  ]
+}

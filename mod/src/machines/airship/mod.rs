@@ -22,6 +22,7 @@
 //! - **Set down** by a click on any Physics Assembler on it, when slow, level and near the ground (`rules::may_set_down`).
 
 pub mod plot;
+mod wheels;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
@@ -108,6 +109,7 @@ pub const BLOCKS: &[&str] = &[
     "simulated:throttle_lever",
     "simulated:steering_wheel",
     "aeronautics:mounted_potato_cannon",
+    crate::machines::wheel_mount::ID,
     "aeronautics:white_envelope_encased_shaft",
     "aeronautics:orange_envelope_encased_shaft",
     "aeronautics:magenta_envelope_encased_shaft",
@@ -162,6 +164,7 @@ pub const BLOCKS: &[&str] = &[
 pub const BLOCK_ENTITIES: &[&str] =
     &[ANCHOR, "aeronautics:wooden_propeller", "aeronautics:andesite_propeller", rules::SMART_PROPELLER, rules::PROPELLER_BEARING, rules::GYRO_BEARING,
       crate::machines::analog_lever::THROTTLE, crate::machines::fluid_valve_handle::WHEEL, crate::machines::mounted_cannon::ID,
+      crate::machines::wheel_mount::ID,
       "aeronautics:white_envelope_encased_shaft",
       "aeronautics:orange_envelope_encased_shaft",
       "aeronautics:magenta_envelope_encased_shaft",
@@ -924,6 +927,9 @@ fn apply_forces(world: &mut SableWorld, ship: &mut Ship, position: DVec3, rotati
             pushed = true;
         }
     }
+    // Offroad's wheels: suspension, tyres, drive, brakes and steering (`wheels.rs`).
+    let plot = ship.plot.as_ref().filter(|p| p.live).map(|p| p.origin);
+    pushed |= wheels::apply(world, body, &ship.dimension, plot, position, rotation);
     if pushed {
         world.wake_body(body, false);
     }
@@ -1184,6 +1190,8 @@ fn plot_step(host: &mut dyn Host, ship: &mut Ship, now: i64) {
         pr.on = pr.rpm != 0.0;
         pr.powered = host.neighbor_signal(dimension, w) > 0;
     }
+    // Offroad's wheel mounts: their tires, speed and redstone (`wheels.rs`).
+    wheels::read(&*host, dimension, origin, &ship.moving);
 }
 
 /// Reads a live ship's blocks again from its plot. A changed set of blocks rebuilds its body, and a ship that fell

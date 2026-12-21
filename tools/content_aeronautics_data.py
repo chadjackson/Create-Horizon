@@ -1,11 +1,11 @@
-"""Import Simulated's and Aeronautics' recipes and tags (their `data/`, MIT) for the blocks and items this port has.
+"""Import Simulated's, Aeronautics' and Offroad's recipes and tags (their `data/`, MIT) for the blocks and items this port has.
 
     python tools/content_aeronautics_data.py <create-aeronautics-bundled jar> <Horizon checkout>
 
 The bundled jar holds each mod as a nested jar (`META-INF/jarjar/*-neoforge-*.jar`); only their `data/` JSON is read,
 never code or art. A recipe is written only when every item, block and tag it names is one the game will have:
 
-- the port's own `aeronautics:` and `simulated:` blocks (`content/data/<ns>/horizon/block/`), and the tags written here;
+- the port's own `aeronautics:`, `simulated:` and `offroad:` blocks and items (`content/data/<ns>/horizon/{block,item}/`), and the tags written here;
 - Create's ids (`oracle/results/inventory.json`);
 - vanilla's (the item and block names in the checkout's protocol id tables, with 26.3's renames applied). Tags in
   `minecraft:` and `c:` are taken as the game's (it defines the convention tags with macros in
@@ -27,7 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTENT = ROOT / "content"
-NAMESPACES = ("aeronautics", "simulated")
+NAMESPACES = ("aeronautics", "simulated", "offroad")
 # 1.21.1 names that 26.3 renamed (the id tables are 1.21.1's).
 RENAMED = {"minecraft:chain": "minecraft:iron_chain"}
 VANILLA_TYPES = ("minecraft:crafting_shaped", "minecraft:crafting_shapeless", "minecraft:stonecutting",
@@ -74,8 +74,9 @@ def game_tag(tag: str) -> bool:
 def port_ids() -> set[str]:
     ids = set()
     for ns in NAMESPACES:
-        for f in (CONTENT / "data" / ns / "horizon" / "block").glob("*.json"):
-            ids.add(f"{ns}:{f.stem}")
+        for kind in ("block", "item"):
+            for f in (CONTENT / "data" / ns / "horizon" / kind).glob("*.json"):
+                ids.add(f"{ns}:{f.stem}")
     inventory = json.loads((ROOT / "oracle" / "results" / "inventory.json").read_text(encoding="utf-8"))
     ids |= {e for entries in inventory["registries"].values() for e in entries}
     ids |= {e for entries in inventory["tags"].values() for e in entries}

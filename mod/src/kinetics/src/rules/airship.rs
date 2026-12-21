@@ -38,6 +38,7 @@ pub fn measured_mass(block: &str) -> Option<f64> {
         "minecraft:stone_slab" => 1.0,
         "minecraft:redstone_block" => 0.5,
         "aeronautics:adjustable_burner" => 4.0,
+        super::offroad::WHEEL_MOUNT => super::offroad::MOUNT_MASS,
         _ if is_envelope(block) || block.ends_with("_wool") => 0.25,
         _ if block.starts_with("simulated:") && block.ends_with("_symmetric_sail") => 1.0,
         _ => return None,

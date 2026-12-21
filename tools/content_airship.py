@@ -1,5 +1,5 @@
 """Write the content of the airship stage: Simulated's and Aeronautics' blocks this port has so far, in their own
-namespaces (`simulated:`, `aeronautics:`), under content/assets and content/data.
+namespaces (`simulated:`, `aeronautics:`, `offroad:`), under content/assets and content/data.
 
     python tools/content_airship.py
 
@@ -51,8 +51,8 @@ def props(hardness, sounds, map_color, **more):
             "map_color": map_color, **more}
 
 
-names = {"simulated": {}, "aeronautics": {}}
-tab = {"simulated": [], "aeronautics": []}
+names = {"simulated": {}, "aeronautics": {}, "offroad": {}}
+tab = {"simulated": [], "aeronautics": [], "offroad": []}
 
 # Physics Assembler: placed like a lever (`face` and `facing`).
 declare("simulated", "physics_assembler", {
@@ -288,6 +288,35 @@ declare("aeronautics", "mounted_potato_cannon", {
 names["aeronautics"]["block.aeronautics.mounted_potato_cannon"] = "Mounted Potato Cannon"
 tab["aeronautics"].append("aeronautics:mounted_potato_cannon")
 
+# Offroad's Wheel Mount: the mod's states (`facing`, the four horizontal ones); its tire is drawn by its block entity.
+OFFROAD_TURN = {"north": 0, "east": 90, "south": 180, "west": 270}
+declare("offroad", "wheel_mount", {
+    "template": "minecraft:glass", "item": True,
+    "properties": props(2.0, "minecraft:iron_block", 11),
+    "state_properties": {"facing": {"type": "enum", "values": list(OFFROAD_TURN)}},
+    "default_state": {"facing": "north"},
+    "shapes": FULL,
+}, {"parent": "minecraft:block/block", "textures": {"side": "minecraft:block/polished_andesite",
+                                                    "front": "minecraft:block/iron_block",
+                                                    "particle": "minecraft:block/polished_andesite"},
+    "elements": [{"from": [0, 0, 0], "to": [16, 16, 16],
+                  "faces": {f: {"texture": "#front" if f == "north" else "#side", "cullface": f}
+                            for f in ("north", "south", "east", "west", "up", "down")}}]},
+    None, {f"facing={d}": {"model": "offroad:block/wheel_mount", "y": OFFROAD_TURN[d]} for d in OFFROAD_TURN})
+names["offroad"]["block.offroad.wheel_mount"] = "Wheel Mount"
+tab["offroad"].append("offroad:wheel_mount")
+
+# Offroad's tires: items put on a Wheel Mount's front (`machines/wheel_mount.rs`).
+for name, title in (("small_tire", "Small Tire"), ("tire", "Tire"), ("large_tire", "Large Tire"),
+                    ("monstrous_tire", "Monstrous Tire")):
+    write(ROOT / "data" / "offroad" / "horizon" / "item" / f"{name}.json", {"template": "minecraft:iron_ingot"})
+    write(ROOT / "assets" / "offroad" / "models" / "item" / f"{name}.json",
+          {"parent": "minecraft:item/generated", "textures": {"layer0": "minecraft:item/dried_kelp"}})
+    write(ROOT / "assets" / "offroad" / "items" / f"{name}.json",
+          {"model": {"type": "minecraft:model", "model": f"offroad:item/{name}"}})
+    names["offroad"][f"item.offroad.{name}"] = title
+    tab["offroad"].append(f"offroad:{name}")
+
 # The port's own lines (the mods' language files are their art and stay in their jar).
 names["simulated"].update({
     "simulated.gui.assembly.exception.nothing_glued": "Glue the blocks to assemble with Super Glue first",
@@ -305,7 +334,11 @@ names["aeronautics"].update({
     "aeronautics.propeller.off": "Propeller stopped",
     "itemGroup.aeronautics.base": "Create Aeronautics",
 })
-for ns in ("simulated", "aeronautics"):
+names["offroad"].update({
+    "item.offroad.tire.placement_error": "Must be placed on the front of a Wheel Mount!",
+    "itemGroup.offroad.base": "Offroad",
+})
+for ns in ("simulated", "aeronautics", "offroad"):
     write(ROOT / "assets" / ns / "lang" / "en_us.json", dict(sorted(names[ns].items())))
     write(ROOT / "data" / ns / "horizon" / "creative_tab" / "base.json",
           {"title": f"itemGroup.{ns}.base", "icon": tab[ns][0], "items": tab[ns]})

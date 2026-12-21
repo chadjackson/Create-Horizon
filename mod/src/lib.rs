@@ -698,6 +698,12 @@ impl mod_api::Hooks for Mod {
             compat::events::note_item(item, full);
             r.item_part(item, parts::CreateItem { id: full });
         }
+        // Offroad's tires: items only, put on a Wheel Mount (`machines/wheel_mount.rs`).
+        for &full in &create_kinetics::rules::offroad::TIRES {
+            let item = r.item_key(full);
+            compat::events::note_item(item, full);
+            r.item_part(item, parts::CreateItem { id: full });
+        }
         for &full in machines::airship::BLOCK_ENTITIES {
             let kind = r.block_entity_type(full).blocks(&[full]).build();
             r.block_entity_part(&kind, parts::CreateEntity { id: full }).expect("a native block entity type");

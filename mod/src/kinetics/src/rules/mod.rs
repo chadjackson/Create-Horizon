@@ -114,6 +114,7 @@ pub mod menu_input;
 pub mod millstone;
 pub mod mixer;
 pub mod nixie_tube;
+pub mod offroad;
 pub mod package;
 pub mod packager;
 pub mod piston;
