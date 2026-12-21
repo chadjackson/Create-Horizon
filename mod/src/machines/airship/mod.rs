@@ -1804,7 +1804,7 @@ fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         draw.rotate_about([axis.x as f32, axis.y as f32, axis.z as f32], angle.to_degrees() as f32, [0.0; 3]);
     }
     // Its blocks, the sails its Propeller Bearings turn and the tires on its Wheel Mounts (`draw.rs`).
-    draw::ship_blocks(host, draw, event.pos, &parsed);
+    draw::ship_blocks(host, draw, event.pos, &parsed, origin, to_dquat(rotation).as_quat());
     draw.pop();
     // The ropes this ship draws (those with no end in the world).
     draw::ropes(host, draw, event.pos);

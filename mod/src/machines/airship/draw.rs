@@ -309,8 +309,17 @@ fn groups_of(anchor: Pos, parsed: &Arc<Parsed>) -> Arc<Groups> {
 }
 
 /// Draws a ship's blocks in its own frame: the sails its Propeller Bearings turn, turning at the bearings' speed
-/// about their axes, and a tire on each Wheel Mount the server says has one.
-pub(super) fn ship_blocks(host: &dyn Host, draw: &mut BlockEntityDraw, anchor: Pos, parsed: &Arc<Parsed>) {
+/// about their axes, and a tire on each Wheel Mount the server says has one. `origin` and `rotation` are the ship's
+/// pose from the anchor block's corner: the game turns a spinning part about an axis and pivot given in that block's
+/// frame whatever the pose (`BlockEntityDrawContext::spin`), so they are carried there.
+pub(super) fn ship_blocks(
+    host: &dyn Host,
+    draw: &mut BlockEntityDraw,
+    anchor: Pos,
+    parsed: &Arc<Parsed>,
+    origin: [f32; 3],
+    rotation: glam::Quat,
+) {
     let groups = groups_of(anchor, parsed);
     if groups.bearings.is_empty() && groups.mounts.is_empty() {
         engine::draw_blocks(host, draw, parsed, [0.0; 3]);
@@ -324,8 +333,9 @@ pub(super) fn ship_blocks(host: &dyn Host, draw: &mut BlockEntityDraw, anchor: P
         let rpm = speed(b.local).map_or(0.0, |p| p.rpm);
         draw.push();
         if rpm != 0.0 {
-            let centre = b.local.map(|v| v as f32 + 0.5);
-            draw.spin(b.facing.axis().unit(), centre, rules::degrees_per_tick(rpm), 0.0);
+            let frame = wheel_mount::CellFrame { origin, rotation, local: b.local.map(|v| v as f32) };
+            let (axis, centre) = frame.turning(b.facing.axis().unit(), [0.5; 3]);
+            draw.spin(axis, centre, rules::degrees_per_tick(rpm), 0.0);
         }
         for (local, state) in &b.parts {
             draw.push();
@@ -341,7 +351,8 @@ pub(super) fn ship_blocks(host: &dyn Host, draw: &mut BlockEntityDraw, anchor: P
         let Some(radius) = rules::tire_of_code(p.tire).and_then(rules::tire_radius) else { continue };
         draw.push();
         draw.translate(local.map(|v| v as f32));
-        wheel_mount::draw_tire(host, draw, facing, radius, p.rpm, p.steer);
+        let frame = wheel_mount::CellFrame { origin, rotation, local: local.map(|v| v as f32) };
+        wheel_mount::draw_tire(host, draw, facing, radius, p.rpm, p.steer, frame);
         draw.pop();
     }
 }
