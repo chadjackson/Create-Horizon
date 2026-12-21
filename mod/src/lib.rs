@@ -812,6 +812,11 @@ impl mod_api::Hooks for Mod {
         machines::structure_click::right_click_empty(host, event)
     }
 
+    /// A left click in the air: a hit on a flying ship's block (`machines/airship/build.rs`).
+    fn left_click_empty(&self, host: &mut dyn mod_api::ClientHost, _: &mut mod_api::LeftClickEmptyEvent) {
+        machines::structure_click::left_click_empty(host)
+    }
+
     fn mouse_scrolling(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::MouseScrollingEvent) -> mod_api::Flow {
         machines::structure_click::mouse_scrolling(host, event)
     }

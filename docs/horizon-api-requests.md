@@ -1,0 +1,64 @@
+# Horizon API requests from the airship port (drafts)
+
+Drafts of the mod API requests the Aeronautics port turned up, written for the user to post to Horizon if they want
+to; nothing here has been posted. Each one was checked against the pinned SDK (nightly `c666da0`). Where the port
+works round a gap, the workaround is named, so a request can be dropped if the workaround is good enough.
+
+## 1. `mod API: use a block at a position on a player's behalf, beyond reach`
+
+**What:** a server call that does what a player's right click on `pos` (face, hand, hit point) would do, without the
+reach and line-of-sight checks: `Block.useItemOn` / `useWithoutItem`, and the menu it opens staying valid
+(`AbstractContainerMenu.stillValid`) while the player is far from `pos`.
+
+**Why:** a flying ship's real blocks live in a storage plot near the world border (`machines/airship/plot.rs`), so a
+click on a ship has to act on a block thousands of blocks away. Clicks that only change a block's state are written
+by the port itself (levers, doors, burners), and placing and breaking are done in the plot
+(`machines/airship/build.rs`), but a chest, a furnace, a crafting table or any modded block with its own use can't be
+used on a flying ship, and the held item can't be used on a block there (a bucket, a dye, a spring).
+
+**NeoForge:** `ServerPlayerGameMode.useItemOn(player, level, stack, hand, hitResult)` with a constructed
+`BlockHitResult`; menus check `Player.canInteractWithBlock`, which a mod overrides per menu.
+
+## 2. `mod API: read the fluid at a position`
+
+**What:** `LevelRef::fluid_state(pos)`: the fluid's id, its amount (0 to 8), whether it is a source, and its height
+in the cell, as `Level.getFluidState(pos)` gives them.
+
+**Why:** water buoyancy (`machines/airship/water.rs`) reads the block's name and its `waterlogged` property instead,
+so it can't tell a flowing cell's height, and mod fluids (Levitite Blend) aren't read at all. The SDK's fluid hooks
+(`fluid_flow`, `fluid_tick`, `fluid_level_change`) are about changes, not a query.
+
+**NeoForge:** `Level.getFluidState(BlockPos)`, `FluidState.getHeight(level, pos)`.
+
+## 3. `mod API: allow or refuse an extraction from a container, per face and slot`
+
+**What:** the twin of `container_accepts`: a hook asked before a hopper, funnel or pipe takes items out of a mod
+block's slot, with the face and the slot.
+
+**Why:** Simulated's Auger Shaft takes items out at one end of its line only. With inserts alone covered, every slot
+of every auger can be emptied from any side.
+
+**NeoForge:** `IItemHandler.extractItem(slot, amount, simulate)` from a side-aware capability
+(`Capabilities.ItemHandler.BLOCK` with a `Direction` context).
+
+## 4. Moving structures (existing: issues #5313 and #25236)
+
+The port builds its own moving structures (ships are physics bodies drawn through an anchor block, with their blocks
+kept in plots). A first-class moving-structure API would replace the plots and the anchor, and make every
+interaction above work without requests 1 and 2. Worth a comment on those issues with what the port needed:
+per-tick pose updates for the client, collision for entities standing on the structure, ray tests against it for
+clicks and for other mods' raycasts (a laser beam from the world doesn't hit a ship today), and block entities that
+keep ticking while it moves.
+
+## 5. Native mixin mods with `cargo horizon-mod build` (existing: issue #25626)
+
+`cargo horizon-mod build` packs the `.hmod` and then refuses `[[native.mixin]]`; the port is built by the launcher's
+`native-build` (0.2.110) instead. Already filed; nothing to add.
+
+## Checked and not needed
+
+- `is_signal_source` and `has_analog_output` carry no position: neither does the game's own
+  `BlockState.isSignalSource()` / `hasAnalogOutputSignal()`, so this matches the original; the port keys them by state.
+- Scrolling and key presses for items (the Physics Staff's distance and turn): the SDK has `mouse_scrolling` and key
+  hooks; they aren't used yet, which is the port's to do.
+- Left clicks aimed at the air are client-only in the game too (`LeftClickEmpty`); the port sends its own message.

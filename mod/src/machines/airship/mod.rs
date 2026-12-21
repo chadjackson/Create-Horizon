@@ -23,6 +23,7 @@
 
 pub mod joints;
 mod fragile;
+pub mod build;
 pub mod plot;
 mod water;
 mod wheels;

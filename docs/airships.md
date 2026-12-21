@@ -107,6 +107,7 @@ dimension and puts nothing back.
 | A propeller is a kinetic block: it turns with the Create network on its shaft, also on a flying ship, and takes a stress impact of 4 | config (the impact) | done: a creative motor in the plot turns it at 128 RPM through a clutch |
 | A ship's blocks keep existing and working while it flies: they live in a storage plot near the world border, kept loaded, where machines, redstone and burners run as usual | docs ("remain completely interactable") | done: the plot goes live with all 160 blocks |
 | Clicking a burner, lever, door or other block on a flying ship uses the real block in the plot | docs | done for the burner and a lever (the lever closes a clutch in the plot) |
+| A right click with a block on a flying ship's block puts that block on the ship, in front of the face clicked (a sneaking click does it on a block that has a use of its own); a left click breaks a ship's block, its drops going to the player, and the ship grows, shrinks or splits with it | docs ("remain completely interactable"), assumed (default state; survival takes two left clicks a unit of hardness, whatever the tool) | coded |
 | A burner on a flying ship follows its redstone and its own state; a propeller follows its live speed | docs | done for the propeller (0 → 128 RPM as its clutch closes, back to 0 as it opens) |
 | A change in the plot rebuilds the drawn ship and its physics body; a ship that comes apart becomes several ships | docs ("Disconnected sections … will split off") | done for a change (a lever set in the plot stops the flying ship's propeller); splitting is coded |
 | The chunks under a flying ship stay loaded | assumed (needed to play) | coded |
@@ -198,10 +199,14 @@ of its wheels (`offroad-core`, vendored; `rules/offroad.rs`, `machines/wheel_mou
 
 ## Differences from the original
 
-- **Placing and breaking blocks on a flying ship** doesn't work yet: Horizon has no call to use a block, or open its
-  menu, at a far position on a player's behalf. Clicks that only change a block's state (burners, levers, doors, a
-  wrench on a propeller) do work. A burner's or vent's value panel is set before assembly (or in the plot); on a
-  flying ship it isn't reachable yet.
+- **Using a block on a flying ship** that opens a menu, or uses the held item on it (a bucket, a dye), doesn't work:
+  Horizon has no call to use a block, or open its menu, at a far position on a player's behalf. Clicks that only
+  change a block's state (burners, levers, doors, a wrench on a propeller) do work, as do placing and breaking
+  (below). A burner's or vent's value panel is set before assembly (or in the plot); on a flying ship it isn't
+  reachable yet.
+- **Placing and breaking on a flying ship** are this port's: a block goes in its default state (no facing from the
+  click), only items whose id is a block's place (not redstone dust or seeds), and breaking ignores the tool: a
+  survival player breaks a block in two left clicks a unit of its hardness.
 - **A Propeller Bearing doesn't turn its sails:** they stay where they are on the ship, drawn still, while it pushes.
   Symmetric Sails don't yet give the drag they give in flight.
 - **Merging** is a real merge: the smaller ship's blocks move into the larger one's plot at once, and no Merging Glue
@@ -233,7 +238,8 @@ of its wheels (`offroad-core`, vendored; `rules/offroad.rs`, `machines/wheel_mou
 
 ## Plan
 
-1. **Live ships** (in place, except placing and breaking blocks on a flying ship, which waits for a Horizon API).
+1. **Live ships** (in place; placing and breaking on a flying ship are coded; using a block's menu there waits for a
+   Horizon API).
 2. **Data and environment.** Done: recipes and tags, drag, burner redstone, real collision shapes for a ship's blocks,
    physics block properties and floating materials as data (mass, volume, friction, restitution, fragile, levitite
    and end stone), water buoyancy and drag, the burner's and the vent's value panels. Still to do: the physical

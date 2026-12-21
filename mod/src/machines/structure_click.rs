@@ -95,6 +95,8 @@ enum Message {
     Click,
     /// The wheel turned over an elevator's Controls by this many steps.
     Scroll(i8),
+    /// A left click in the air: a hit on a ship's block (`airship/build.rs`).
+    Hit,
 }
 
 impl Hooks for Shared {
@@ -105,6 +107,7 @@ impl Hooks for Shared {
         }
         let message = match event.data {
             [3, steps, ..] => Message::Scroll(*steps as i8),
+            [4, ..] => Message::Hit,
             _ => Message::Click,
         };
         // `ServerHost` is behind the adapter: the message is answered where the hook can reach it.
@@ -208,6 +211,7 @@ pub fn level_tick(host: &mut dyn mod_api::ServerHost) {
                 }
             }
             Message::Scroll(steps) => scroll(host, who, steps),
+            Message::Hit => hit_ship(host, who),
         }
     }
 }
@@ -272,6 +276,34 @@ pub fn right_click_item(host: &mut mod_api::HostSide<'_>, event: &mut mod_api::R
         return cancel(event.cancellation_result);
     }
     mod_api::Flow::Continue
+}
+
+/// A left click in the air that met a ship's block: a hit on it (`airship/build.rs`).
+fn hit_ship(host: &mut dyn mod_api::ServerHost, who: u128) {
+    let game_mode = {
+        let adapter = Adapter::Server(&mut *host);
+        let players = Host::server_players(&adapter);
+        let Some(player) = players.iter().find(|p| p.uuid == who) else { return };
+        player.game_mode
+    };
+    if game_mode == util::SPECTATOR {
+        return;
+    }
+    let Some((found, _)) = find(host, who, None, game_mode) else { return };
+    let mut adapter = Adapter::Server(&mut *host);
+    if Host::block(&adapter, found.controller) == super::airship::ANCHOR {
+        super::airship::build::hit(&mut adapter, found.controller, found.hit.local, who);
+    }
+}
+
+/// `left_click_empty` (client): a left click in the air may meet a ship's block, which the server rays for.
+pub fn left_click_empty(host: &mut dyn mod_api::ClientHost) {
+    let Some(view) = client_view(&*host) else { return };
+    if client_hit(&view, None).is_none() {
+        return;
+    }
+    let mut adapter = Adapter::ClientMut(host);
+    let _ = Host::net_send_to_server(&mut adapter, CHANNEL, &[4]);
 }
 
 /// `right_click_empty` (client): tells the server.
@@ -556,6 +588,18 @@ fn handle(host: &mut dyn mod_api::ServerHost, who: u128, limit: Option<f64>) -> 
                 || super::airship::clicked(&mut adapter, found.controller, found.hit.local, &block.state.name, who, wrench))
         {
             return true;
+        }
+        // A block item on a block that does nothing with it (or a sneaking click): the block goes on the ship, in
+        // front of the face clicked (`airship/build.rs`).
+        if Host::block(&adapter, found.controller) == super::airship::ANCHOR && !wrench {
+            let sneaking = Host::server_players(&adapter).iter().any(|p| p.uuid == who && p.sneaking);
+            let plain = rules::interaction_of(&block.state.name).is_none()
+                && create_kinetics::rules::portable_interface::item_slots(&block.state.name).is_none();
+            if (sneaking || plain)
+                && super::airship::build::place(&mut adapter, found.controller, found.hit.local, found.hit.face, who)
+            {
+                return true;
+            }
         }
     }
     // Create's client cancels the click whatever `handlePlayerInteraction` answers: a block that does nothing
