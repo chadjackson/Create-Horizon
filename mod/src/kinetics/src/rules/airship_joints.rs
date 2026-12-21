@@ -592,6 +592,21 @@ mod tests {
     }
 
     #[test]
+    fn a_swivel_bearing_is_turned_through_a_shaft_into_its_back() {
+        use crate::{Kind, Node, solve};
+        use std::collections::BTreeMap;
+        // A creative motor facing up, a plain shaft (an engaged clutch), the bearing facing up: its cog's shaft at its back.
+        let mut nodes = BTreeMap::new();
+        nodes.insert([0, 0, 0], Node { generated: 16.0, capacity: 1000.0, ..Node::passive(Kind::Motor(Dir::Up)) });
+        nodes.insert([0, 1, 0], Node::passive(Kind::Shaft(Axis::Y)));
+        let back = swivel_shaft(Dir::Up);
+        let top = back.sign() > 0;
+        nodes.insert([0, 2, 0], Node { impact: SWIVEL_IMPACT, ..Node::passive(Kind::encased_cog(Axis::Y, false, top, !top)) });
+        let s = solve(&nodes);
+        assert!(s.speeds.get(&[0, 2, 0]).is_some_and(|v| v.abs() > 0.0), "{:?}", s.speeds);
+    }
+
+    #[test]
     fn a_swivel_too_fast_stops_turning_its_ship_and_merging_reaches_four_blocks() {
         assert_eq!(swivel_advance(10.0, 128.0), 10.0);
         assert!(swivel_advance(10.0, 96.0) > 10.0);
