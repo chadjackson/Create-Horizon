@@ -93,12 +93,17 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     }
     let Some(at) = locate(&dimension, pos) else { return };
     let now = util::game_time(&*host);
-    let puller = Puller { dimension, at, facing, power: if docking && powered { 15 } else { signal }, seen: now };
-    let mut pulls = lock(&PULLS);
-    if docking {
-        pulls.connectors.insert(id, puller);
-    } else {
-        pulls.magnets.insert(id, puller);
+    let world_block = matches!(at, Parent::World(_));
+    let puller = Puller { dimension: dimension.clone(), at, facing, power: if docking && powered { 15 } else { signal }, seen: now };
+    let new = {
+        let mut pulls = lock(&PULLS);
+        let table = if docking { &mut pulls.connectors } else { &mut pulls.magnets };
+        table.insert(id, puller).is_none()
+    };
+    // A connector or magnet put in the world is a collider for ships from its first tick, not from the next reading
+    // of the world's colliders (a ship pulled at it would pass through).
+    if new && world_block {
+        super::super::refresh_terrain(&dimension);
     }
 }
 

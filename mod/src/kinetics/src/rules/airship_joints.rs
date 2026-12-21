@@ -334,7 +334,9 @@ pub fn spring_pull_capped(stiffness: f64, rest: f64, distance: f64, apart_speed:
         return 0.0;
     }
     let k = stiffness.min(mass / (4.0 * dt * dt));
-    let c = (0.1 * stiffness).min(mass / (2.0 * dt));
+    // `assumed`: damped to seven tenths of critical for the masses it joins (a tenth of the stiffness at the least),
+    // so a hung raft settles instead of bobbing.
+    let c = (0.1 * stiffness).max(1.4 * (k * mass).sqrt()).min(mass / (2.0 * dt));
     let pull = k * (distance - rest) + c * apart_speed;
     if pull.is_finite() { pull } else { 0.0 }
 }

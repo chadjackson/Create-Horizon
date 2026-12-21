@@ -66,8 +66,10 @@ pub fn mode(angle: f32, input: f32, sign: f32, powered: bool, limit: f32) -> Mod
 pub fn advance(angle: f32, mode: Mode, own: f32, limit: f32) -> f32 {
     let next = match mode {
         Mode::Pass => (angle + degrees_per_tick(own)).clamp(-limit, limit),
-        Mode::Return(_) => {
-            let n = angle + degrees_per_tick(own);
+        // Springing back it is the spring that drives: it turns as far as it set out to (`own`, the network's answer,
+        // may still be last tick's, and stopped it one step short of the start).
+        Mode::Return(rpm) => {
+            let n = angle + degrees_per_tick(rpm);
             // It springs back to the start and no further.
             if n * angle <= 0.0 { 0.0 } else { n }
         }
