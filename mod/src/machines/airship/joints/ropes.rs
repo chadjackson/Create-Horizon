@@ -250,6 +250,7 @@ pub(super) fn clicked(host: &mut dyn Host, at: Parent, name: &str, item: &str, w
     let first = lock(&PICKS).remove(&who).filter(|p| p.dimension == dimension && now - p.time <= rules::MERGE_PATIENCE);
     let Some(first) = first else {
         lock(&PICKS).insert(who, Pick { dimension, at, name: name.to_owned(), time: now });
+        say(host, who, "simulated.rope.first", "First end selected", vec![]);
         return true;
     };
     let distance = {

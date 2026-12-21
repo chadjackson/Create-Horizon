@@ -117,6 +117,9 @@ struct Table {
     ground: HashMap<String, BodyId>,
     /// Per dimension: the collision groups given to bodies.
     applied: HashMap<String, HashMap<BodyId, CollisionGroups>>,
+    /// Every bearing that ticked lately, for `/shipjoints`: where it is, what it stands on, its speed, whether it is
+    /// assembled and with which ship, and when.
+    bearings: HashMap<(String, Pos), (Option<Parent>, f32, bool, u64, i64)>,
 }
 
 static TABLE: LazyLock<Mutex<Table>> = LazyLock::new(Mutex::default);
@@ -351,6 +354,7 @@ pub(super) fn step(world: &mut SableWorld, ships: &HashMap<u64, Ship>, dimension
         world.set_collision_groups(body, CollisionGroups::ALL);
         applied.remove(&body);
     }
+    table.bearings.retain(|_, b| now - b.4 <= 200);
     // Hinges of ships that are gone.
     table.swivels.retain(|id, s| s.dimension != dimension || ships.contains_key(id) || now - s.seen <= rules::SWIVEL_PATIENCE);
 }
@@ -410,7 +414,9 @@ fn swivel_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     let now = util::game_time(&*host);
     let assembled = host.block_property(pos, "assembled").as_deref() == Some("true");
     let child = util::long(&event.entity.nbt, CHILD) as u64;
-    let Some(parent) = locate(&dimension, pos) else { return };
+    let located = locate(&dimension, pos);
+    lock(&TABLE).bearings.insert((dimension.clone(), pos), (located, rpm, assembled, child, now));
+    let Some(parent) = located else { return };
     if !assembled || child == 0 {
         if assembled {
             host.set_block_property(pos, "assembled", "false");
@@ -487,6 +493,13 @@ fn assemble(host: &mut dyn Host, pos: Pos, facing: Dir, parent: Parent, now: i64
     let level = host.level(&dimension)?;
     let mut boxes = super::super::super_glue::load(host).boxes;
     boxes.extend(super::super::super_glue::load_kind(host, super::super::super_glue::Kind::Honey).boxes);
+    // On a ship, its Honey Glue isn't in the level (the ship keeps it, relative to itself): it counts where it is.
+    if let Parent::Ship(id, local) = parent {
+        let origin = sub(pos, local);
+        if let Some(ship) = lock(&SHIPS).get(&id) {
+            boxes.extend(ship.honey.iter().map(|g| GlueBox::span(add(g.min, origin), add(g.max, origin))));
+        }
+    }
     let mut found: Vec<(Pos, State)> = Vec::new();
     for cell in rules::swivel_cells(pos, facing, &boxes) {
         // A world bearing takes nothing from the plots, a ship's nothing from outside its own plot.
@@ -537,6 +550,13 @@ fn assemble(host: &mut dyn Host, pos: Pos, facing: Dir, parent: Parent, now: i64
         .map(|g| GlueBox::span(local_of(g.min), local_of(g.max)))
         .collect();
     engine::remove_from_world(host, &moving, &|l| add(l, pos), &mut |_, _, _| false);
+    // The Honey Glue it took from the ship it stands on goes with it.
+    if let Parent::Ship(id, local) = parent {
+        let front_local = add(local, facing.normal());
+        if let Some(ship) = lock(&SHIPS).get_mut(&id) {
+            ship.honey.retain(|g| !(0..3).all(|i| front_local[i] >= g.min[i] && front_local[i] <= g.max[i]));
+        }
+    }
     // The bearing's turning top goes with the ship, in the bearing's own cell of it.
     let link = State::parse(&format!("{LINK}[facing={}]", facing.name()));
     moving.blocks.push(MovedBlock { local: [0, 0, 0], state: link, data: None });
@@ -602,6 +622,7 @@ pub fn clicked(host: &mut dyn Host, anchor: Pos, local: Pos, face: Dir, held: Op
     let first = lock(&PICKS).remove(&who).filter(|p| p.dimension == dimension && now - p.at <= rules::MERGE_PATIENCE);
     let Some(first) = first else {
         lock(&PICKS).insert(who, Pick { dimension, ship: id, local, face, at: now });
+        say(host, who, "simulated.merging_glue.first", "First face selected");
         return true;
     };
     if first.ship == id {
@@ -748,6 +769,7 @@ fn merge(host: &mut dyn Host, first: &Pick, second: u64, local: Pos, face: Dir) 
 
 fn command(host: &mut dyn Host, who: u128) {
     let dimension = host.dimension().to_owned();
+    let now = util::game_time(&*host);
     let table = lock(&TABLE);
     let mut lines = vec![format!("{} swivel joint(s) in {dimension}", table.swivels.values().filter(|s| s.dimension == dimension).count())];
     let mut ids: Vec<&u64> = table.swivels.keys().collect();
@@ -770,7 +792,22 @@ fn command(host: &mut dyn Host, who: u128) {
             s.gap
         ));
     }
+    let mut seen: Vec<_> = table.bearings.iter().filter(|((d, _), b)| *d == dimension && now - b.4 <= 40).collect();
+    seen.sort_by_key(|((_, p), _)| *p);
+    for ((_, pos), (at, rpm, assembled, child, _)) in seen {
+        let on = match at {
+            Some(Parent::World(_)) => "the world".to_owned(),
+            Some(Parent::Ship(id, local)) => format!("ship {id} at {local:?}"),
+            None => "a plot no live ship owns".to_owned(),
+        };
+        lines.push(format!("  bearing at {pos:?} on {on}: {rpm:.1} rpm, {}, ship {child}", if *assembled { "assembled" } else { "not assembled" }));
+    }
     drop(table);
+    let picks = lock(&PICKS).len();
+    if picks > 0 {
+        lines.push(format!("  {picks} Merging Glue face(s) waiting for their second"));
+    }
+    lines.extend(springs::describe());
     lines.extend(ropes::describe(&dimension));
     lines.extend(pulls::describe(&dimension));
     lines.extend(staff::describe(&dimension));

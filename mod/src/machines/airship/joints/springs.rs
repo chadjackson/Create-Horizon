@@ -234,6 +234,7 @@ pub(super) fn clicked(host: &mut dyn Host, at: Parent, name: &str, face: Dir, it
     let first = lock(&PICKS).remove(&who).filter(|p| p.dimension == dimension && now - p.time <= rules::MERGE_PATIENCE);
     let Some(first) = first else {
         lock(&PICKS).insert(who, Pick { dimension, at, face, time: now });
+        say(host, who, "simulated.spring.first", "First end selected", vec![]);
         return true;
     };
     if first.at == at {
@@ -340,4 +341,16 @@ pub(super) fn right_click_block(host: &mut dyn Host, event: &mut RightClickBlock
 
 pub(super) fn block_entity(event: &BlockEntityEvent<'_>) -> Option<(String, Compound)> {
     (event.block == SPRING).then(|| (SPRING.to_owned(), new_entity()))
+}
+
+/// For `/shipjoints`: the springs whose two ends report, and the first clicks waiting.
+pub(super) fn describe() -> Vec<String> {
+    let springs = lock(&SPRINGS);
+    let whole = springs.values().filter(|e| e[0].is_some() && e[1].is_some()).count();
+    let picks = lock(&PICKS).len();
+    let mut out = Vec::new();
+    if whole > 0 || picks > 0 {
+        out.push(format!("  {whole} spring(s), {picks} spring end(s) waiting for their second"));
+    }
+    out
 }
