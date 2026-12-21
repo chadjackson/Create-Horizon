@@ -15,7 +15,7 @@
 //! surface does (quadratic, its `SUBMERGED_DRAG_COEFF` of 1).
 
 use super::airship::GRAVITY;
-pub use super::airship_physics_data::{BLOCKS, FLOATING};
+pub use super::airship_physics_data::{BLOCKS, FLOATING, WITH_SABLE};
 
 // --- the data's shape (the generated table uses these) ---------------------------------------------------------------
 
@@ -318,7 +318,7 @@ mod tests {
                 assert!(floating(f).is_some(), "{} names {f}", b.id);
             }
         }
-        assert!(BLOCKS.len() > 500);
+        assert!(BLOCKS.len() > if WITH_SABLE { 500 } else { 40 });
     }
 
     #[test]
@@ -333,6 +333,16 @@ mod tests {
         // Untagged blocks weigh Sable's default, as the lab weighed dirt and glass.
         assert_eq!(physics_of_name("minecraft:dirt").mass, 1.0);
         assert_eq!(physics_of_name("minecraft:glass").mass, 1.0);
+        // Simulated's own rules (1.3.3): a docking connector weighs half when extended.
+        assert_eq!(physics_of("simulated:docking_connector", &state(&[("extended", "true")])).mass, 0.5);
+        assert_eq!(physics_of_name("minecraft:iron_chain").mass, physics_of_name("minecraft:chain").mass);
+        assert_eq!(physics_of_name("aeronautics:adjustable_burner").mass, 4.0);
+        assert_eq!(physics_of_name("minecraft:redstone_block").mass, 0.5);
+        if !WITH_SABLE {
+            // Only the mods' own rules: the rest keeps Sable's defaults (and the lab's weights above).
+            assert_eq!(physics_of_name("minecraft:spruce_planks").mass, DEFAULT_MASS);
+            return;
+        }
         // A double slab weighs and displaces twice a slab.
         let slab = physics_of("minecraft:stone_slab", &state(&[("type", "bottom")]));
         let double = physics_of("minecraft:stone_slab", &state(&[("type", "double")]));
@@ -340,18 +350,19 @@ mod tests {
         assert_eq!((double.mass, double.volume), (2.0, 1.0));
         // Where the lab weighed another number than the data, the lab wins.
         assert_eq!(data_of("minecraft:redstone_block").and_then(|d| d.mass), Some(4.0));
-        assert_eq!(physics_of_name("minecraft:redstone_block").mass, 0.5);
-        assert_eq!(physics_of_name("aeronautics:adjustable_burner").mass, 4.0);
-        // Simulated's own rules (1.3.3): handles and nameplates are super light, a docking connector half when extended.
+        // Simulated's entries in Sable's tags (1.3.3): handles and nameplates are super light.
         assert_eq!(physics_of_name("simulated:iron_handle").mass, 0.25);
-        assert_eq!(physics_of("simulated:docking_connector", &state(&[("extended", "true")])).mass, 0.5);
-        // Renamed and newer blocks.
-        assert_eq!(physics_of_name("minecraft:iron_chain").mass, physics_of_name("minecraft:chain").mass);
+        // Newer blocks.
         assert_eq!(physics_of_name("minecraft:pale_oak_planks").mass, 0.5);
     }
 
     #[test]
     fn slippery_sticky_bouncy_and_fragile_blocks_are_the_datas() {
+        assert_eq!(physics_of_name("minecraft:stone").friction, DEFAULT_FRICTION);
+        if !WITH_SABLE {
+            assert!(!physics_of_name("minecraft:ice").fragile && physics_of_name("minecraft:ice").friction == DEFAULT_FRICTION);
+            return;
+        }
         assert_eq!(physics_of_name("minecraft:ice").friction, 0.0);
         assert_eq!(physics_of_name("minecraft:blue_ice").friction, 0.0);
         assert_eq!(physics_of_name("minecraft:honey_block").friction, 1.65);
@@ -367,7 +378,7 @@ mod tests {
     fn levitite_and_end_stone_float_and_the_envelopes_only_drag() {
         let lev = physics_of_name("aeronautics:levitite");
         assert!(lifts(&lev) && lev.floating.unwrap().lift_strength == Some(10.0));
-        assert!(lifts(&physics_of_name("minecraft:end_stone_bricks")));
+        assert_eq!(lifts(&physics_of_name("minecraft:end_stone_bricks")), WITH_SABLE);
         let env = physics_of_name("aeronautics:white_envelope");
         assert!(!lifts(&env) && env.floating.map(|f| f.id) == Some("aeronautics:simple_drag") && env.floating_scale == 0.33);
         assert!(!lifts(&physics_of_name("minecraft:stone")));
@@ -381,9 +392,9 @@ mod tests {
         let still = floating_force(&[(lev, 3.0)], 20.0, [0.0; 3]);
         assert!((still[1] - 20.0 * GRAVITY).abs() < 1e-9);
         assert!((floating_force(&[(lev, 1.0)], 20.0, [0.0; 3])[1] - 10.0 * GRAVITY).abs() < 1e-9);
-        let end = floating("sable:end_stone").unwrap();
         // Two materials share the cap.
-        let both = floating_force(&[(lev, 1.0), (end, 100.0)], 20.0, [0.0; 3]);
+        let end = Floating { id: "test:other", lift_strength: Some(2.0), ..*lev };
+        let both = floating_force(&[(lev, 1.0), (&end, 100.0)], 20.0, [0.0; 3]);
         assert!((both[1] - 20.0 * GRAVITY).abs() < 1e-9);
         let slow = floating_force(&[(lev, 3.0)], 20.0, [0.5, 0.0, 0.0])[0] / 0.5;
         let fast = floating_force(&[(lev, 3.0)], 20.0, [6.0, 0.0, 0.0])[0] / 6.0;

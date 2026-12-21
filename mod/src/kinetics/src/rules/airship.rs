@@ -550,13 +550,15 @@ mod tests {
         assert_eq!(mass_of("aeronautics:red_envelope"), 0.25);
         assert_eq!(mass_of("minecraft:red_wool"), 0.25);
         assert_eq!(mass_of(BURNER), 4.0);
-        assert_eq!(mass_of("minecraft:spruce_planks"), 0.5);
-        assert_eq!(mass_of("create:brass_block"), 4.0);
         assert_eq!(mass_of("create:andesite_casing"), 1.0);
-        // The data, not a guess by name: glass weighs Sable's default (as the lab weighed it), a carpet a quarter.
+        // The data, not a guess by name: glass weighs Sable's default (as the lab weighed it).
         assert_eq!(mass_of("minecraft:glass"), 1.0);
-        assert_eq!(mass_of("minecraft:white_carpet"), 0.25);
         assert_eq!(levitite().lift_strength, Some(10.0));
+        if super::super::airship_physics::WITH_SABLE {
+            assert_eq!(mass_of("minecraft:spruce_planks"), 0.5);
+            assert_eq!(mass_of("create:brass_block"), 4.0);
+            assert_eq!(mass_of("minecraft:white_carpet"), 0.25);
+        }
     }
 
     /// A hollow cube of envelope `size` wide (outer), with a burner in the middle of its floor.
