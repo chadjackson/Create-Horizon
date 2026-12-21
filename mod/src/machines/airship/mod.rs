@@ -855,6 +855,8 @@ fn assemble(host: &mut dyn Host, assembler: Pos, who: u128) -> bool {
     ship.plot = new_plot(&ships, dimension, &ship, assembler[1]);
     ships.insert(id, ship);
     drop(ships);
+    // The world's colliders round it are read again: they held its blocks, and a ship next to it stood on them.
+    refresh_terrain(dimension);
     util::create_sound_at(host, "contraption_assemble", assembler, 1.0, 1.0);
     true
 }
@@ -930,7 +932,8 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
     let mut levels = lock(&LEVELS);
     let level = levels.entry(dimension.to_owned()).or_default();
     let world = level.world.get_or_insert_with(new_world);
-    if now - level.refreshed_at >= TERRAIN_REFRESH {
+    let refreshed = now - level.refreshed_at >= TERRAIN_REFRESH;
+    if refreshed {
         world.clear_terrain();
         level.read.clear();
         level.refreshed_at = now;
@@ -939,6 +942,10 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
     let mut born: Vec<Ship> = Vec::new();
     for id in &ids {
         let Some(ship) = ships.get_mut(id) else { continue };
+        // Colliders read again: a ship asleep on ground that went must fall.
+        if refreshed {
+            world.wake_body(ship.body, false);
+        }
         let Some((position, rotation)) = world.body_world_transform(ship.body) else { continue };
         // The chunks under it stay loaded wherever it flies.
         let wanted = plot::chunks_of_box(world_box(ship.min, ship.max, position, rotation, 16), HELD_CHUNKS);
@@ -1027,6 +1034,14 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
         ship.plot = new_plot(&ships, dimension, &ship, y);
         let id = (util::random() as u64) << 32 | u64::from(util::random() as u32) | 1;
         ships.insert(id, ship);
+    }
+}
+
+/// The level's world colliders are read again from scratch on its next tick (blocks came or went: an assembly, a
+/// set-down), and its ships are woken.
+pub(crate) fn refresh_terrain(dimension: &str) {
+    if let Some(level) = lock(&LEVELS).get_mut(dimension) {
+        level.refreshed_at = i64::MIN / 2;
     }
 }
 
@@ -1721,6 +1736,7 @@ fn set_down(host: &mut dyn Host, id: u64, who: u128) {
     engine::place_in_world(host, &moving, &transform, &mut |_, _, _| false);
     super::super_glue::restore(host, &moving.glue, &transform);
     super::super_glue::restore_honey(host, &ship.honey, &transform);
+    refresh_terrain(dimension);
     util::create_sound_at(host, "contraption_disassemble", origin, 1.0, 1.0);
 }
 

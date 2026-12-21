@@ -606,6 +606,7 @@ fn assemble(host: &mut dyn Host, pos: Pos, facing: Dir, parent: Parent, now: i64
         engine::place_in_world(host, &moving, &Transform::translation(pos), &mut |_, _, _| false);
         return None;
     }
+    super::refresh_terrain(&dimension);
     util::create_sound_at(host, "contraption_assemble", pos, 1.0, 1.0);
     spawned
 }
@@ -772,6 +773,7 @@ fn merge(host: &mut dyn Host, first: &Pick, second: u64, local: Pos, face: Dir) 
         super::remove_anchor(host, a);
     }
     super::clear_plot(host, &mut joined);
+    super::refresh_terrain(&dimension);
     // The staying ship reads its plot again over the larger box: one body with both.
     let into_keep = Transform { offset: plan.offset, axis: Axis::Y, quarters: plan.quarters };
     let mut levels = lock(&LEVELS);
