@@ -476,12 +476,13 @@ pub fn docks(distance: f64, angle: f64) -> bool {
 
 /// The force between two magnet poles `r` apart with strengths `a` and `b` (signed: north +, south -, scaled by
 /// redstone), along the line from the first to the second: positive pushes them apart (like poles repel). `assumed`:
-/// inverse square, the configured strength at one block, none beyond reach.
+/// inverse square, the configured strength at one block and never more (closer poles are touching magnets: a harder
+/// pull there only threw a raft through the block it touched), none beyond reach.
 pub fn pole_force(a: f64, b: f64, r: f64) -> f64 {
     if !(r.is_finite() && r <= MAGNET_REACH) {
         return 0.0;
     }
-    super::airship_config::current().redstone_magnet_strength * a * b / (r * r).max(0.25)
+    super::airship_config::current().redstone_magnet_strength * a * b / (r * r).max(1.0)
 }
 
 /// A force and a torque scaled down so they accelerate a body of `mass` and least inertia `inertia` no more than the
@@ -694,6 +695,7 @@ mod tests {
         assert_eq!(pole_force(1.0, 1.0, 1.0), MAGNET_STRENGTH);
         assert_eq!(pole_force(1.0, -1.0, 2.0), -MAGNET_STRENGTH / 4.0);
         assert_eq!(pole_force(1.0, 1.0, 9.0), 0.0);
+        assert_eq!(pole_force(1.0, -1.0, 0.2), -MAGNET_STRENGTH);
         let (f, t) = clamp_pull([0.0, 3000.0, 0.0], [0.0, 0.0, 10.0], 2.0, 0.1);
         assert_eq!(f, [0.0, 1000.0, 0.0]);
         assert!((t[2] - 5.0).abs() < 1e-12);

@@ -302,6 +302,7 @@ pub(super) fn clicked(host: &mut dyn Host, at: Parent, name: &str, face: Dir, it
     if !creative {
         host.take_items(SPRING, 1);
     }
+    say(host, who, "simulated.spring.attached", "Spring attached (%sm)", vec![Text::literal(format!("{rest:.1}"))]);
     true
 }
 

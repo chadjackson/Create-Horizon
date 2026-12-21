@@ -322,6 +322,7 @@ pub(super) fn clicked(host: &mut dyn Host, at: Parent, name: &str, item: &str, w
     if !creative {
         host.take_items(ROPE_COUPLING, 1);
     }
+    say(host, who, "simulated.rope.tied", "Rope tied (%sm)", vec![crate::compat::Text::literal(format!("{length:.1}"))]);
     true
 }
 
