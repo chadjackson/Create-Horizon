@@ -399,6 +399,54 @@ for name, texture, title in (("directional_linked_receiver", "minecraft:block/po
     names["simulated"][f"block.simulated.{name}"] = title
     tab["simulated"].append(f"simulated:{name}")
 
+# Simulated's sensors (`machines/sensors.rs`): the mod's states. Full cubes, placeholders (`assumed`).
+SIDES = ("east", "north", "south", "west")
+SENSORS = [
+    # Altitude Sensor: placed like a lever (`face`, `facing`); `dial` linear or radial.
+    ("altitude_sensor", "Altitude Sensor", "minecraft:block/daylight_detector_top",
+     {"dial": {"type": "enum", "values": ["linear", "radial"]},
+      "face": {"type": "enum", "values": ["floor", "wall", "ceiling"]},
+      "facing": {"type": "enum", "values": list(SIDES)}},
+     {"dial": "linear", "face": "floor", "facing": "north"}),
+    # Velocity Sensor: `facing` (the axis it measures), `axis_along_first`, `powered` 0 (none), 1 (out of its front)
+    # or 2 (out of its back).
+    ("velocity_sensor", "Velocity Sensor", "minecraft:block/observer_front",
+     {"axis_along_first": {"type": "boolean"}, "facing": {"type": "enum", "values": FACINGS},
+      "powered": {"type": "enum", "values": ["0", "1", "2"]}},
+     {"axis_along_first": "false", "facing": "up", "powered": "0"}),
+    # Gimbal Sensor: `axis` x or z.
+    ("gimbal_sensor", "Gimbal Sensor", "minecraft:block/lodestone_top",
+     {"axis": {"type": "enum", "values": ["x", "z"]}}, {"axis": "x"}),
+    # Optical and Laser Sensors: `facing`, `powered`, `target` (where they look: floor, wall or ceiling).
+    ("optical_sensor", "Optical Sensor", "minecraft:block/observer_back",
+     {"facing": {"type": "enum", "values": list(SIDES)}, "powered": {"type": "boolean"},
+      "target": {"type": "enum", "values": ["floor", "wall", "ceiling"]}},
+     {"facing": "north", "powered": "false", "target": "wall"}),
+    ("laser_sensor", "Laser Sensor", "minecraft:block/target_top",
+     {"facing": {"type": "enum", "values": list(SIDES)}, "powered": {"type": "boolean"},
+      "target": {"type": "enum", "values": ["floor", "wall", "ceiling"]}},
+     {"facing": "north", "powered": "false", "target": "wall"}),
+    # Laser Pointer: `facing`, `inverted`, `powered` (its laser is on).
+    ("laser_pointer", "Laser Pointer", "minecraft:block/redstone_lamp",
+     {"facing": {"type": "enum", "values": FACINGS}, "inverted": {"type": "boolean"}, "powered": {"type": "boolean"}},
+     {"facing": "north", "inverted": "false", "powered": "false"}),
+]
+for name, title, texture, properties, default in SENSORS:
+    declare("simulated", name, {
+        "template": "minecraft:glass", "item": True,
+        "properties": props(1.5, "minecraft:copper_block", 15, requires_tool=True),
+        "state_properties": properties,
+        "default_state": default,
+        "shapes": FULL,
+    }, None, {"all": texture}, {
+        ",".join(f"{k}={v}" for k, v in zip(sorted(properties), combo)): {"model": f"simulated:block/{name}"}
+        for combo in __import__("itertools").product(*[
+            ["false", "true"] if properties[k]["type"] == "boolean" else properties[k]["values"]
+            for k in sorted(properties)])
+    })
+    names["simulated"][f"block.simulated.{name}"] = title
+    tab["simulated"].append(f"simulated:{name}")
+
 # The port's own lines (the mods' language files are their art and stay in their jar).
 names["simulated"].update({
     "simulated.gui.assembly.exception.nothing_glued": "Glue the blocks to assemble with Super Glue first",

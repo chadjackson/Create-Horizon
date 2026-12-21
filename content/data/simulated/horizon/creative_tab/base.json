@@ -27,6 +27,12 @@
     "simulated:directional_gearshift",
     "simulated:analog_transmission",
     "simulated:directional_linked_receiver",
-    "simulated:modulating_linked_receiver"
+    "simulated:modulating_linked_receiver",
+    "simulated:altitude_sensor",
+    "simulated:velocity_sensor",
+    "simulated:gimbal_sensor",
+    "simulated:optical_sensor",
+    "simulated:laser_sensor",
+    "simulated:laser_pointer"
   ]
 }

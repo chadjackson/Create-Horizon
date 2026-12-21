@@ -114,6 +114,12 @@ pub const BLOCKS: &[&str] = &[
     crate::machines::sim_gearshift::ANALOG_TRANSMISSION,
     crate::machines::sim_receivers::DIRECTIONAL,
     crate::machines::sim_receivers::MODULATING,
+    "simulated:altitude_sensor",
+    "simulated:velocity_sensor",
+    "simulated:gimbal_sensor",
+    "simulated:optical_sensor",
+    "simulated:laser_sensor",
+    "simulated:laser_pointer",
     "aeronautics:white_envelope_encased_shaft",
     "aeronautics:orange_envelope_encased_shaft",
     "aeronautics:magenta_envelope_encased_shaft",
@@ -171,6 +177,8 @@ pub const BLOCK_ENTITIES: &[&str] =
       crate::machines::sim_diodes::ACCUMULATOR, crate::machines::sim_diodes::INDUCTOR,
       crate::machines::sim_gearshift::DIRECTIONAL_GEARSHIFT, crate::machines::sim_gearshift::ANALOG_TRANSMISSION,
       crate::machines::sim_receivers::DIRECTIONAL, crate::machines::sim_receivers::MODULATING,
+      "simulated:altitude_sensor", "simulated:velocity_sensor", "simulated:gimbal_sensor", "simulated:optical_sensor",
+      "simulated:laser_sensor", "simulated:laser_pointer",
       "aeronautics:white_envelope_encased_shaft",
       "aeronautics:orange_envelope_encased_shaft",
       "aeronautics:magenta_envelope_encased_shaft",
@@ -257,6 +265,48 @@ struct Level {
 
 static SHIPS: LazyLock<Mutex<HashMap<u64, Ship>>> = LazyLock::new(Mutex::default);
 static LEVELS: LazyLock<Mutex<HashMap<String, Level>>> = LazyLock::new(Mutex::default);
+
+/// Where a block kept in a live ship's plot really is: the world position of its middle, the ship's turn, the
+/// velocity of that point and the ship's spin (radians a second, world axes), and its cell in the ship's own frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShipFrame {
+    pub position: [f64; 3],
+    pub rotation: Quat,
+    pub velocity: [f64; 3],
+    pub spin: [f64; 3],
+    pub local: Pos,
+}
+
+/// Each live plot's ship pose after the last step, by level (`0` overworld, `1` nether, `2` end) and plot index:
+/// its origin, pose and centre of mass (ship-local). Its own table, filled after the step, so a block ticking in a
+/// plot reads it without the ships' locks.
+static FRAMES: LazyLock<Mutex<HashMap<(u8, u32), (Pos, Pose, DVec3)>>> = LazyLock::new(Mutex::default);
+
+fn level_key(dimension: &str) -> u8 {
+    match dimension {
+        "minecraft:the_nether" => 1,
+        "minecraft:the_end" => 2,
+        _ => 0,
+    }
+}
+
+/// The ship a block of a live plot belongs to, seen from that block at `plot_pos` (sensors read their ship's real
+/// pose through this). `None` for a block that isn't on a flying ship.
+pub fn ship_frame(dimension: &str, plot_pos: Pos) -> Option<ShipFrame> {
+    if !plots::in_plot_strip(plot_pos) {
+        return None;
+    }
+    let index = plots::plot_of(plot_pos)?;
+    let (origin, pose, com) = *lock(&FRAMES).get(&(level_key(dimension), index))?;
+    let local = plots::from_plot(origin, plot_pos)?;
+    let rotation = to_dquat(pose.rotation);
+    let base = DVec3::from_array(pose.position);
+    let middle = DVec3::new(f64::from(local[0]) + 0.5, f64::from(local[1]) + 0.5, f64::from(local[2]) + 0.5);
+    let at = base + rotation * middle;
+    let spin = DVec3::from_array(pose.spin);
+    let velocity = DVec3::from_array(pose.velocity) + spin.cross(at - (base + rotation * com));
+    Some(ShipFrame { position: at.to_array(), rotation: pose.rotation, velocity: velocity.to_array(), spin: pose.spin, local })
+}
 
 fn lock<T>(m: &'static LazyLock<Mutex<T>>) -> MutexGuard<'static, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -768,7 +818,12 @@ fn solid_cells(host: &dyn Host, b: [i32; 6]) -> Vec<IVec3> {
 fn level_tick(host: &mut dyn Host, dimension: &str) {
     let now = util::game_time(&*host);
     let ids: Vec<u64> = lock(&SHIPS).iter().filter(|(_, s)| s.dimension == dimension).map(|(id, _)| *id).collect();
+    let key = level_key(dimension);
     if ids.is_empty() {
+        let mut frames = lock(&FRAMES);
+        if !frames.is_empty() {
+            frames.retain(|(level, _), _| *level != key);
+        }
         return;
     }
     // Colliders of the world round each ship, then forces, then one step for the level.
@@ -815,6 +870,7 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
     world.advance(rules::TICK);
     // After the step: the poses, the lost ships, the anchors.
     let mut lost = Vec::new();
+    let mut frames: Vec<(u32, (Pos, Pose, DVec3))> = Vec::new();
     for id in &ids {
         let Some(ship) = ships.get_mut(id) else { continue };
         let Some((position, rotation)) = world.body_world_transform(ship.body) else { continue };
@@ -831,7 +887,16 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
             time: now,
         };
         ship.prev = Some((position, rotation));
+        if let Some(p) = ship.plot.as_ref().filter(|p| p.live) {
+            let com = world.body_mass_properties(ship.body).map_or(DVec3::ZERO, |m| m.centre_of_mass);
+            frames.push((p.index, (p.origin, pose, com)));
+        }
         follow(host, *id, ship, &pose, now);
+    }
+    {
+        let mut table = lock(&FRAMES);
+        table.retain(|(level, _), _| *level != key);
+        table.extend(frames.into_iter().map(|(index, frame)| ((key, index), frame)));
     }
     for id in lost {
         if let Some(mut ship) = ships.remove(&id) {
