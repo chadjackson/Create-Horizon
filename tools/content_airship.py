@@ -436,6 +436,8 @@ names["simulated"].update({
     "simulated.spring.max_length": "Length at maximum (%sm)",
     "simulated.rope.two_winches": "A pair of Rope Winches cannot connect",
     "simulated.rope.first": "First end selected",
+    "simulated.rope.tied": "Rope tied (%sm)",
+    "simulated.spring.attached": "Spring attached (%sm)",
     "simulated.spring.first": "First end selected",
     "simulated.merging_glue.first": "First face selected",
     "simulated.rope.same_block": "Same block position!",

@@ -813,6 +813,21 @@ fn command(host: &mut dyn Host, who: u128) {
     if picks > 0 {
         lines.push(format!("  {picks} Merging Glue face(s) waiting for their second"));
     }
+    // Every ship's body: awake or asleep, and its speed (a ship that should fall and doesn't).
+    {
+        let levels = lock(&LEVELS);
+        let ships = lock(&SHIPS);
+        if let Some(world) = levels.get(&dimension).and_then(|l| l.world.as_ref()) {
+            let mut ids: Vec<&u64> = ships.iter().filter(|(_, s)| s.dimension == dimension).map(|(id, _)| id).collect();
+            ids.sort();
+            for id in ids {
+                let body = ships[id].body;
+                let speed = world.state(body).map_or(0.0, |s| s.linear_velocity.length());
+                let asleep = world.is_sleeping(body).unwrap_or(false);
+                lines.push(format!("  ship {id}: {}, {speed:.2} blocks/s", if asleep { "asleep" } else { "awake" }));
+            }
+        }
+    }
     lines.extend(springs::describe());
     lines.extend(ropes::describe(&dimension));
     lines.extend(pulls::describe(&dimension));
