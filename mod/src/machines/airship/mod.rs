@@ -2184,16 +2184,17 @@ pub fn ship_block(host: &dyn Host, anchor: Pos, local: Pos) -> Option<ShipBlock>
     Some(ShipBlock { state, data, centre, rotation: pose.rotation, velocity, cells, burner, propeller, balloon })
 }
 
-/// The ship's block at world cell `world` (server): its anchor and local cell, for `/airship goggles`. `None` for a
-/// cell no ship holds.
+/// The ship's block at world cell `world` (server), found through the ship's pose now: its anchor and local cell, for
+/// `/airship goggles`. A ship is seldom on the world's grid, so the world block stands for the ship's block it overlaps
+/// most (`rules::airship_goggles::ship_cell_near`). `None` for a cell no ship's block overlaps.
 pub fn ship_cell_at(dimension: &str, world: Pos) -> Option<(Pos, Pos)> {
     let ships = lock(&SHIPS);
     let point = DVec3::new(f64::from(world[0]) + 0.5, f64::from(world[1]) + 0.5, f64::from(world[2]) + 0.5);
     ships.values().filter(|s| s.dimension == dimension).find_map(|s| {
         let (position, rotation) = s.prev?;
-        let local = rotation.inverse() * (point - position);
-        let cell = [local.x.floor() as i32, local.y.floor() as i32, local.z.floor() as i32];
-        s.cells.contains_key(&cell).then_some((s.anchor?, cell))
+        let local = (rotation.inverse() * (point - position)).to_array();
+        let cell = create_kinetics::rules::airship_goggles::ship_cell_near(local, &|c| s.cells.contains_key(&c))?;
+        Some((s.anchor?, cell))
     })
 }
 
