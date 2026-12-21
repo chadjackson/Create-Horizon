@@ -79,6 +79,7 @@
     "simulated:docking_connector",
     "simulated:redstone_magnet",
     "simulated:rope_coupling",
-    "simulated:creative_physics_staff"
+    "simulated:creative_physics_staff",
+    "simulated:plunger_launcher"
   ]
 }

@@ -1,0 +1,40 @@
+{
+  "variants": {
+    "axis_along_first=false,facing=north": {
+      "model": "offroad:block/borehead_bearing"
+    },
+    "axis_along_first=false,facing=south": {
+      "model": "offroad:block/borehead_bearing"
+    },
+    "axis_along_first=false,facing=east": {
+      "model": "offroad:block/borehead_bearing"
+    },
+    "axis_along_first=false,facing=west": {
+      "model": "offroad:block/borehead_bearing"
+    },
+    "axis_along_first=false,facing=up": {
+      "model": "offroad:block/borehead_bearing"
+    },
+    "axis_along_first=false,facing=down": {
+      "model": "offroad:block/borehead_bearing"
+    },
+    "axis_along_first=true,facing=north": {
+      "model": "offroad:block/borehead_bearing"
+    },
+    "axis_along_first=true,facing=south": {
+      "model": "offroad:block/borehead_bearing"
+    },
+    "axis_along_first=true,facing=east": {
+      "model": "offroad:block/borehead_bearing"
+    },
+    "axis_along_first=true,facing=west": {
+      "model": "offroad:block/borehead_bearing"
+    },
+    "axis_along_first=true,facing=up": {
+      "model": "offroad:block/borehead_bearing"
+    },
+    "axis_along_first=true,facing=down": {
+      "model": "offroad:block/borehead_bearing"
+    }
+  }
+}

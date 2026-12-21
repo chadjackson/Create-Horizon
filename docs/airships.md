@@ -176,11 +176,15 @@ dimension and puts nothing back.
 | A redstone signal extends a Docking Connector; two extended ones on different ships (or one in the world), facing each other within 4 blocks, pull together and turn to face each other (1000 N, clamped to 500 blocks/s² and 50 rad/s²), and within 0.5 blocks and 20° lock rigidly, the ships staying two, until either retracts | docs (its ponder), config (strength, clamps, 0.5 and 20°), assumed (redstone extends it, the 4-block reach, the lock's stiffness: the swivel's) | coded |
 | A powered Redstone Magnet pulls or pushes other powered magnets: north pole at its front, south at its back, unlike poles attract and like repel as the inverse square, 1000 N at a block within 8 blocks, scaled by the signal and clamped like the connector's; forces at the poles also turn attracting magnets into line | docs (its ponder), config (strength, clamps), assumed (the law, the reach, the poles) | coded |
 | A Creative Physics Staff click on a ship drags it where the player looks, as far as it was; another lets go; a sneaking click locks it in place or unlocks it; both hold at 2650 s⁻² and 125 s⁻¹ | docs (its tooltip), config (the linear stiffness and damping; the angular 10000/850 are not used apart), adapted (lock is a sneaking click, not a left click) | coded |
+| A Plunger Launcher click fires a plunger up to 64 blocks along the look; it sticks to the block it hits, in the world or on a flying ship (the nearer) | docs (its tooltip), config (`maxPlungerLauncherRange` 64) | adapted: a ray, no plunger entity in flight |
+| Two of a player's plungers connect: a rope as long as they are apart reels in at 2 blocks a second (never a quarter block ahead of the ends) down to a block, pulling what they stick to together as a Rope Connector's rope does; stretched 25 past its length it snaps; a sneaking click removes them all ("Cleared launched plungers!") | docs ("Two fired Plungers will connect and pull attached blocks together", "Removes all rope-attached Plungers"), assumed (the reel's speed and lead, the block it stops at, the snap) | coded |
+| A shot drains a worn Backtank's air (a full one is worth 100 shots), or else wears the launcher: 100 shots | docs ("No Durability will be used. Instead, Air pressure is drained"), config (`maxPlungerLauncherShots` 100), assumed (the air per shot) | coded |
 
 ### Offroad
 
 The third part of the bundle (`offroad:`), from its texts, block states and data, and the Cogtopia lab's measurements
-of its wheels (`offroad-core`, vendored; `rules/offroad.rs`, `machines/wheel_mount.rs`, `machines/airship/wheels.rs`).
+of its wheels (`offroad-core`, vendored; `rules/offroad.rs`, `machines/wheel_mount.rs`, `machines/airship/wheels.rs`;
+the Borehead Bearing: `rules/borehead.rs`, `machines/borehead.rs`).
 
 | Behaviour | Evidence | Status |
 |---|---|---|
@@ -195,7 +199,16 @@ of its wheels (`offroad-core`, vendored; `rules/offroad.rs`, `machines/wheel_mou
 | A tire's drags are no more than stop its contact in one physics step (a light or wide ship's driven tires would overshoot and shake it about the vertical); the measured car keeps the measured drags | assumed | adapted |
 | Redstone from a side of a mount swings its tire toward that side, up to 0.6 rad at strength 15 (in proportion below), less at speed (60 % less at 30 blocks/s) | docs ("Steers the wheel toward the side the signal is from"), assumed (`offroad-core`'s angle and fade, the proportion) | coded |
 | Off a ship a Wheel Mount is only a kinetic block | assumed | coded |
-| Borehead Bearing and Rock Cutting Wheel | docs (their ponder) | not ported |
+| A Borehead Bearing takes the block in front of it and what sticks to it when its shaft turns or an empty hand clicks it, as a Mechanical Bearing does; it refuses a structure with no inventory ("Attached structure does not include any inventory blocks.") or no Rock Cutting Wheel ("...A minimum of one is required."), told on the action bar and the goggles | docs (its ponder and lines) | coded |
+| Rock Cutting Wheels stick to every block next to them and to each other without Super Glue (on any moving structure, as slime does) | docs ("automatically attach to blocks and each other") | coded |
+| Its shaft goes through it across its facing (`axis_along_first`), placed and wrenched like Create's Deployer; the structure turns at a quarter of the input, the other way round | docs ("reverses the direction", "0.25x"), config (`rotation_divisor` 4), data (its states), assumed (the shaft's sides) | coded |
+| Its stress impact is 8 per Rock Cutting Wheel on its structure (8 with none) | config (8), assumed (per wheel: its stress tooltip is headed "Rock Cutting Wheels") | coded |
+| Each tick it turns, every wheel cuts the blocks within 1.5 blocks of its centre (centre to centre) in front of the bearing's face, sharing the cut out among all of them: a block of hardness `h` takes `10 h n / s` ticks with `n` blocks in reach and `s = RPM / 100` of the input (stone at 64 RPM: 24 ticks alone); ores cut twice and ancient debris four times as fast; air, liquids, unbreakable blocks, `create:non_breakable` and shapeless blocks aren't cut | docs ("break blocks in a range around themselves", "the more blocks ... the slower", "mining speed depends on the Rotational Input"), config (radius 1.5), data (`offroad:borehead_effective` = `#c:ores`, `borehead_super_effective` = ancient debris), assumed (the reach, the in-front rule, the drill's rate, the sharing, the factors 2 and 4) | coded |
+| While anything is in reach the head stands still; it turns again 10 ticks after the last block went | config (`stalling_enabled`, `stall_recovery_ticks` 10), assumed (what stalling does) | coded |
+| The drops go into the structure's chests, barrels and vaults; what doesn't fit is thrown out where the block was. With no empty slot left it cuts nothing and says "This contraption is unable to excavate." | docs ("drops are collected into the drill Storage", "When the drill Storage is full..."), assumed ("full" is no empty slot; the spill) | coded |
+| Hoppers and funnels take the structure's items out of the bearing | docs ("items can be extracted directly from the Borehead Bearing") | adapted: the bearing has one output slot it fills from the storage every 10 ticks |
+| On a flying ship the bearing (in its plot) cuts the world where its wheels really are, turned with the ship | assumed (needed to tunnel with a ship) | coded |
+| The Rock Cutting Wheel weighs 4 mass units | data (`#sable:super_heavy`) | coded |
 
 ## Differences from the original
 
@@ -218,7 +231,9 @@ of its wheels (`offroad-core`, vendored; `rules/offroad.rs`, `machines/wheel_mou
 - **Ropes** aren't drawn, and there is no sliding down them with a wrench. **Docking Connectors** don't pass items,
   fluids or energy, and comparators don't read them. The **Torsion Spring**'s limit is fixed at 90°.
 - **The Creative Physics Staff** locks with a sneaking click instead of a left click, and doesn't turn the ship (Tab)
-  or change the distance (scroll). **The Plunger Launcher** isn't ported: it fires an entity this port doesn't have.
+  or change the distance (scroll). **The Plunger Launcher** fires a ray, not a plunger
+  entity (this port has none of its own): the plunger sticks at once where the ray hits. Plungers and their ropes
+  aren't drawn, aren't saved (a restart drops them), and one on a world block stays when the block is broken.
 - **Collision:** the world under a ship is whole cubes for the physics (the ship's own blocks have their real shapes);
   their friction is the data's. Fragile blocks break only on the ship, and when it crashes (the original's trigger isn't
   known). A block's inertia override (Create's Flywheel) isn't used: a ship's inertia comes from its blocks' shapes.
@@ -227,11 +242,13 @@ of its wheels (`offroad-core`, vendored; `rules/offroad.rs`, `machines/wheel_mou
   mods' block tooltip of physical properties ("Properties:", the weight class, "Slippery", "Fragile") isn't shown.
 - **Placement:** blocks are placed in their default state. The assembler always stands on the floor facing north, and
   a propeller points up until set by a command or wrench.
-- **Offroad:** the Suspension Strength panel isn't ported (it stays at 10); a tire is drawn as a dark disc and has
+- **Offroad:** the Borehead Bearing's structure isn't solid to players and its wheels don't turn on their own (they
+  are drawn as their placeholder block); its storage is reached through a one-slot window in the bearing. The
+  Suspension Strength panel isn't ported (it stays at 10); a tire is drawn as a dark disc and has
   no collision of its own (the ship's blocks still collide); a wheel has no spin of its own: a driven tire pulls the
   ship toward its rim's speed instead; there is no way yet to take a tire off but breaking the mount.
 - **Only these blocks so far:** Physics Assembler, Hot Air Burner, the 16 envelopes, the Wooden and Andesite
-  Propellers, the Smart Propeller, the Propeller Bearing and its Gyroscopic sibling, Levitite, Pearlescent Levitite and Levitite Blend (with End Stone Powder), the Steam Vent, the 16 Symmetric Sails, the 16 Envelope Encased Shafts, the Steering Wheel, the Throttle Lever, the Mounted Potato Cannon; Simulated's redstone parts (the Redstone Accumulator and Inductor, the Directional Gearshift, the Analog Transmission, the Directional and Modulating Linked Receivers), its sensors (Altitude, Velocity, Gimbal, Optical and Laser Sensors, and the Laser Pointer), its joints (the Swivel Bearing, the Spring, the Torsion Spring, the Rope Connector, Rope Winch and Rope Coupling, the Docking Connector, the Redstone Magnet, the Creative Physics Staff, and Merging Glue as a slime ball), the Auger Shaft and Cogwheel, the Navigation Table, the 16 Nameplates and the 18 Handles; Offroad's Wheel Mount and four tires; with the mods' recipes for them (127 recipes and 7 tags imported; the rest wait for their blocks). The Linked Typewriter isn't ported yet: its key capture, key binding and screen are a port of their own (on the Lectern Controller's session code).
+  Propellers, the Smart Propeller, the Propeller Bearing and its Gyroscopic sibling, Levitite, Pearlescent Levitite and Levitite Blend (with End Stone Powder), the Steam Vent, the 16 Symmetric Sails, the 16 Envelope Encased Shafts, the Steering Wheel, the Throttle Lever, the Mounted Potato Cannon; Simulated's redstone parts (the Redstone Accumulator and Inductor, the Directional Gearshift, the Analog Transmission, the Directional and Modulating Linked Receivers), its sensors (Altitude, Velocity, Gimbal, Optical and Laser Sensors, and the Laser Pointer), its joints (the Swivel Bearing, the Spring, the Torsion Spring, the Rope Connector, Rope Winch and Rope Coupling, the Docking Connector, the Redstone Magnet, the Creative Physics Staff, and Merging Glue as a slime ball), the Auger Shaft and Cogwheel, the Navigation Table, the 16 Nameplates and the 18 Handles; Offroad's Wheel Mount and four tires, the Borehead Bearing and the Rock Cutting Wheel; the Plunger Launcher; with the mods' recipes for them (130 recipes and 7 tags imported; the rest wait for their blocks). The Linked Typewriter isn't ported yet: its key capture, key binding and screen are a port of their own (on the Lectern Controller's session code).
 - **Storage plots** sit near the world border (x from 29 000 000), one 256-block square per ship. Near the top or bottom
   of the world, the anchor that draws a ship stays at the limit.
 - **The numbers marked `assumed`** in the table are this port's, not the original's.
@@ -253,8 +270,8 @@ of its wheels (`offroad-core`, vendored; `rules/offroad.rs`, `machines/wheel_mou
      still missing);
    - joints, springs, the Torsion Spring, ropes, docking and magnets (coded);
    - the Portable Engines (the redstone parts are in, but for the Linked Typewriter; the sensors are in, without their value panels, UIs and filters);
-   - the Physics Staff (coded) and the Plunger Launcher.
-5. **Offroad:** wheels, suspension, tyres, brakes and steering (coded). Still to do: the Suspension Strength panel,
-   the Borehead Bearing and the Rock Cutting Wheel.
+   - the Physics Staff and the Plunger Launcher (coded; the launcher adapted: a ray, no plunger entity).
+5. **Offroad:** wheels, suspension, tyres, brakes and steering, the Borehead Bearing and the Rock Cutting Wheel, also
+   on a ship (coded). Still to do: the Suspension Strength panel.
 6. **Polish:** art and text from the player's jar, ponder scenes, goggle readouts, config, multiplayer, performance,
    and the Horizon API requests the work turns up.

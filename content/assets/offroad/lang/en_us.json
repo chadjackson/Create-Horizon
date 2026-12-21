@@ -1,9 +1,14 @@
 {
+  "block.offroad.borehead_bearing": "Borehead Bearing",
+  "block.offroad.rockcutting_wheel": "Rock Cutting Wheel",
   "block.offroad.wheel_mount": "Wheel Mount",
   "item.offroad.large_tire": "Large Tire",
   "item.offroad.monstrous_tire": "Monstrous Tire",
   "item.offroad.small_tire": "Small Tire",
   "item.offroad.tire": "Tire",
   "item.offroad.tire.placement_error": "Must be placed on the front of a Wheel Mount!",
-  "itemGroup.offroad.base": "Offroad"
+  "itemGroup.offroad.base": "Offroad",
+  "offroad.exceptions.borehead_bearing.insuffecient_inventory_blocks": "Attached structure does not include any inventory blocks.",
+  "offroad.exceptions.borehead_bearing.insuffecient_rockcutting_wheels": "Attached structure does not include any Rock Cutting Wheels:\nA minimum of one is required.",
+  "offroad.exceptions.borehead_bearing.too_many_items": "This contraption is unable to excavate."
 }
