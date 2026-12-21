@@ -147,11 +147,12 @@ impl Pushes {
         }
     }
 
-    fn apply(self, world: &mut SableWorld) {
+    /// Applies them, clamped by `kind`'s limits (`config`).
+    fn apply(self, world: &mut SableWorld, kind: rules::PullKind) {
         for (body, (force, torque)) in self.0 {
             let mass = world.state(body).map_or(0.0, |s| s.mass);
             let inertia = least_inertia(world, body).unwrap_or(0.0);
-            let (f, t) = rules::clamp_pull(force.to_array(), torque.to_array(), mass, inertia);
+            let (f, t) = rules::clamp_pull_by(kind, force.to_array(), torque.to_array(), mass, inertia);
             world.apply_force(body, DVec3::from_array(f));
             world.apply_torque(body, DVec3::from_array(t));
             world.wake_body(body, false);
@@ -180,7 +181,8 @@ pub(super) fn step(world: &mut SableWorld, ships: &HashMap<u64, Ship>, dimension
         let body_a = body_of(pa.at, ships, world).or(ground);
         let body_b = body_of(pb.at, ships, world).or(ground);
         let (Some(body_a), Some(body_b)) = (body_a, body_b) else { continue };
-        hold(world, &mut dock.solver, body_a, a.1, body_b, b.1, dock.turn, rules::SWIVEL_STIFFNESS, rules::SWIVEL_DAMPING);
+        let (stiffness, damping) = create_kinetics::rules::airship_config::current().swivel_hold();
+        hold(world, &mut dock.solver, body_a, a.1, body_b, b.1, dock.turn, stiffness, damping);
         docked.extend([dock.a, dock.b]);
     }
     let mut new_docks = Vec::new();
@@ -214,12 +216,14 @@ pub(super) fn step(world: &mut SableWorld, ships: &HashMap<u64, Ship>, dimension
             pushes.add(world, bb, -n * pull, b.0);
             // Turning to face each other: about the axis that takes A's facing onto -B's.
             let turn = a.2.cross(-b.2);
-            pushes.torque(ba, turn * rules::DOCKING_STRENGTH);
-            pushes.torque(bb, -turn * rules::DOCKING_STRENGTH);
+            let strength = rules::docking_strength();
+            pushes.torque(ba, turn * strength);
+            pushes.torque(bb, -turn * strength);
         }
     }
     pulls.docks.extend(new_docks);
-    // Magnets: two poles each.
+    // Magnets: two poles each, clamped apart from the connectors (each has its own clamps in the config).
+    let mut magnet_pushes = Pushes::default();
     let magnets: Vec<Puller> = pulls.magnets.values().filter(|p| p.dimension == dimension && p.power > 0).cloned().collect();
     for (i, ma) in magnets.iter().enumerate() {
         for mb in &magnets[i + 1..] {
@@ -245,14 +249,15 @@ pub(super) fn step(world: &mut SableWorld, ships: &HashMap<u64, Ship>, dimension
                     }
                     let f = rules::pole_force(qa, qb, r) * (line / r);
                     // Positive pushes apart: B along the line, A against it.
-                    pushes.add(world, bb, f, xb);
-                    pushes.add(world, ba, -f, xa);
+                    magnet_pushes.add(world, bb, f, xb);
+                    magnet_pushes.add(world, ba, -f, xa);
                 }
             }
         }
     }
     drop(pulls);
-    pushes.apply(world);
+    pushes.apply(world, rules::PullKind::Docking);
+    magnet_pushes.apply(world, rules::PullKind::Magnet);
 }
 
 pub(super) fn describe(dimension: &str) -> Vec<String> {

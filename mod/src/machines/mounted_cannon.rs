@@ -23,7 +23,6 @@ pub const ID: &str = "aeronautics:mounted_potato_cannon";
 /// `Charge`: how far it is charged, in turns of its shaft (1 is full).
 const CHARGE: &str = "Charge";
 const FULL: f64 = 1.0;
-const IMPACT: f32 = 4.0;
 
 struct Cannon;
 
@@ -70,7 +69,8 @@ impl Hooks for Cannon {
         let pos = event.pos;
         let Some(facing) = util::facing(&*host, pos, "facing") else { return };
         let along_first = host.block_property(pos, "axis_along_first").as_deref() == Some("true");
-        let node = Node { impact: IMPACT, ..Node::passive(Kind::shafts(&shaft_faces(facing, along_first))) };
+        // `config`: `kinetics.stressValues.v2.impact.mounted_potato_cannon` (2).
+        let node = Node { impact: create_kinetics::rules::airship_config::current().potato_cannon_impact as f32, ..Node::passive(Kind::shafts(&shaft_faces(facing, along_first))) };
         let Some((rpm, changed)) = kinetic::tick(host, pos, event.entity, node) else { return };
         let before = f64::from(util::float(&event.entity.nbt, CHARGE).unwrap_or(0.0));
         let mut charge = charged(before, rpm);

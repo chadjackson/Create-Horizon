@@ -376,6 +376,14 @@ fn aimed_distance(host: &dyn mod_api::ClientHost, eye: [f64; 3]) -> Option<f64> 
     }
 }
 
+/// The structure block under the client's crosshair (nearer than any real block it aims at), if any: for the goggles
+/// (`airship_goggles.rs`). Returns at once while the client has no structure.
+pub(crate) fn aimed_structure(host: &dyn mod_api::ClientHost) -> Option<crate::solid::client::ClientHit> {
+    let view = client_view(host)?;
+    let aimed = aimed_distance(host, view.eye);
+    client_hit(&view, aimed)
+}
+
 /// The structure block the client's ray meets before `aimed`, if any.
 fn client_hit(view: &View, aimed: Option<f64>) -> Option<crate::solid::client::ClientHit> {
     let reach = rules::ray_reach(view.reach, aimed);

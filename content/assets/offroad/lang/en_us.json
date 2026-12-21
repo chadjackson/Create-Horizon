@@ -10,5 +10,6 @@
   "itemGroup.offroad.base": "Offroad",
   "offroad.exceptions.borehead_bearing.insuffecient_inventory_blocks": "Attached structure does not include any inventory blocks.",
   "offroad.exceptions.borehead_bearing.insuffecient_rockcutting_wheels": "Attached structure does not include any Rock Cutting Wheels:\nA minimum of one is required.",
-  "offroad.exceptions.borehead_bearing.too_many_items": "This contraption is unable to excavate."
+  "offroad.exceptions.borehead_bearing.too_many_items": "This contraption is unable to excavate.",
+  "offroad.scroll_option.suspension_strength": "Suspension Strength"
 }

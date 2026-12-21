@@ -258,8 +258,19 @@ pub const BLOCK_ENTITIES: &[&str] =
       "aeronautics:black_envelope_encased_shaft",
     ];
 
-/// `config`: `kinetics.stressValues.v2.impact` of the wooden and andesite propellers.
-const PROPELLER_IMPACT: f32 = 4.0;
+/// `config`: each propeller's stress impact (`kinetics.stressValues.v2.impact`): 4 for the Wooden, Andesite and Smart
+/// Propellers, 2 for the Propeller Bearing and its Gyroscopic sibling.
+pub fn propeller_impact(block: &str) -> f32 {
+    let c = create_kinetics::rules::airship_config::current();
+    let impact = match block {
+        "aeronautics:andesite_propeller" => c.andesite_propeller_impact,
+        rules::SMART_PROPELLER => c.smart_propeller_impact,
+        rules::PROPELLER_BEARING => c.propeller_bearing_impact,
+        rules::GYRO_BEARING => c.gyro_bearing_impact,
+        _ => c.wooden_propeller_impact,
+    };
+    impact as f32
+}
 
 // --- the ship at run time (server) -----------------------------------------------------------------------------
 
@@ -395,7 +406,8 @@ fn liftings(cells: &HashMap<Pos, String>, min: Pos, max: Pos, burners: &[Burner]
     let mut out: Vec<Lifting> = Vec::new();
     for (i, burner) in burners.iter().enumerate() {
         let cell = |c: [i32; 3]| cells.get(&c).cloned();
-        let Some(balloon) = rules::balloon(burner.local, min, max, &cell) else { continue };
+        let range = rules::balloon_range(cells.get(&burner.local).map_or(rules::BURNER, String::as_str));
+        let Some(balloon) = rules::balloon_within(burner.local, min, max, range, &cell) else { continue };
         if let Some(shared) = out.iter_mut().find(|l| l.balloon.cells.first() == balloon.cells.first()) {
             shared.burners.push(i);
             continue;
@@ -610,7 +622,7 @@ fn read_parts(nbt: &Compound) -> (Vec<Burner>, Vec<Propeller>, Vec<f64>) {
         .filter_map(|c| {
             Some(Burner {
                 local: pos_of(util::get(c, "Local"))?,
-                output: double_of(c, "Output").clamp(0.0, rules::VENT_MAX.max(rules::BURNER_MAX)),
+                output: double_of(c, "Output").clamp(0.0, rules::panel_max(rules::STEAM_VENT).max(rules::panel_max(rules::BURNER))),
                 on: util::boolean(c, "On"),
                 power: 15,
             })
@@ -745,7 +757,7 @@ fn assemble(host: &mut dyn Host, assembler: Pos, who: u128) -> bool {
         say(host, who, "simulated.gui.assembly.exception.nothing_glued", "Glue the blocks to assemble with Super Glue first");
         return true;
     }
-    if found.len() > rules::MAX_BLOCKS {
+    if found.len() > rules::max_blocks() {
         say(host, who, "simulated.gui.assembly.exception.too_large", "Too many blocks to assemble");
         return true;
     }
@@ -1079,7 +1091,8 @@ fn apply_forces(world: &mut SableWorld, ship: &mut Ship, position: DVec3, rotati
             }
             continue;
         } else {
-            rules::thrust(p.rpm, reversed, velocity.dot(axis), centre.y)
+            let block = ship.cells.get(&p.local).map_or("", String::as_str);
+            rules::propeller_thrust(block, p.rpm, reversed, velocity.dot(axis), centre.y)
         };
         if thrust != 0.0 {
             world.apply_force_at(body, axis * thrust, centre);
@@ -1202,7 +1215,7 @@ fn revive(host: &mut dyn Host, pos: Pos, entity: &ModBlockEntity) {
     let Some(pose) = saved else { return };
     let Some(Tag::Compound(structure)) = util::get(&entity.nbt, engine::CONTRAPTION) else { return };
     let Some(moving) = Moving::from_nbt(structure) else { return };
-    if moving.blocks.is_empty() || moving.blocks.len() > rules::MAX_BLOCKS {
+    if moving.blocks.is_empty() || moving.blocks.len() > rules::max_blocks() {
         return;
     }
     let dimension = host.dimension();
@@ -1829,7 +1842,9 @@ fn vent_output(host: &dyn Host, at: Pos, now: Option<i64>) -> f64 {
     if let Some(now) = now {
         boiler::register(host.dimension(), tank.controller, at, boiler::Attached::Engine, now);
     }
-    panel_at(host, at, rules::STEAM_VENT) * f64::from(tank.boiler.engine_efficiency(tank.size).clamp(0.0, 1.0))
+    // `config`: steam lifts `physics.steamStrength` where hot air lifts `hotAirStrength`, so a vent's steam counts as
+    // that share of hot air in the balloon (the same at the defaults).
+    panel_at(host, at, rules::STEAM_VENT) * f64::from(tank.boiler.engine_efficiency(tank.size).clamp(0.0, 1.0)) * rules::steam_share()
 }
 
 /// Where a propeller points: its `facing`; for a Smart Propeller, which has none, its pivot (`axis`), as east or south.
@@ -1842,7 +1857,7 @@ fn pivot_or_facing(state: &State) -> Dir {
     }
 }
 
-/// A propeller on its shaft: a kinetic block with one shaft face, out of its back, that takes `PROPELLER_IMPACT`.
+/// A propeller on its shaft: a kinetic block with one shaft face, out of its back, that takes its `propeller_impact`.
 fn propeller_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     let shafts = if event.entity.id == rules::SMART_PROPELLER {
         // `assumed`: its shaft runs along its pivot axis, through both ends.
@@ -1853,16 +1868,123 @@ fn propeller_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         vec![facing.opposite()]
     };
     let node = create_kinetics::Node {
-        impact: PROPELLER_IMPACT,
+        impact: propeller_impact(event.entity.id.as_str()),
         ..create_kinetics::Node::passive(create_kinetics::Kind::shafts(&shafts))
     };
     let _ = crate::kinetic::tick(host, event.pos, event.entity, node);
 }
 
+// --- the goggles (`machines/airship_goggles.rs`) ------------------------------------------------------------------
+
+/// What the goggles read of one block of a ship, from its anchor's block entity (the update tag on a client, the saved
+/// data on the server, rewritten every [`DATA_EVERY`] ticks) and its pose.
+pub struct ShipBlock {
+    /// Its state on the ship.
+    pub state: State,
+    /// Its block entity's data as the structure keeps it: on the server; a client's copy of the structure has none.
+    pub data: Option<Compound>,
+    /// The world position of its middle now.
+    pub centre: [f64; 3],
+    /// The ship's turn (x, y, z, w).
+    pub rotation: Quat,
+    /// The velocity of that point, blocks a second (`assumed`: the ship's velocity plus its spin about its origin).
+    pub velocity: [f64; 3],
+    /// What each cell of the ship holds.
+    pub cells: std::sync::Arc<HashMap<Pos, String>>,
+    /// A burner's or vent's saved output and whether it is on.
+    pub burner: Option<(f64, bool)>,
+    /// A propeller's facing and live speed.
+    pub propeller: Option<(Dir, f64)>,
+    /// A lifter's balloon: its room (cells) and the hot air in it.
+    pub balloon: Option<(usize, f64)>,
+}
+
+/// One ship's cells and balloons, kept while its structure and burners stay the same: the goggles ask every frame.
+struct GoggleCache {
+    parsed: usize,
+    burners: Vec<Pos>,
+    cells: std::sync::Arc<HashMap<Pos, String>>,
+    /// Each balloon's burners (their cells) and room, in the order the server keeps their hot air.
+    balloons: Vec<(Vec<Pos>, usize)>,
+}
+
+static GOGGLE_CACHE: LazyLock<Mutex<HashMap<Pos, GoggleCache>>> = LazyLock::new(Mutex::default);
+
+/// `v` turned by `q` (x, y, z, w).
+pub fn rotate(q: Quat, v: [f64; 3]) -> [f64; 3] {
+    (to_dquat(q) * DVec3::from_array(v)).to_array()
+}
+
+/// The block at `local` of the ship drawn by the anchor at `anchor`, as the goggles read it. `None` when the anchor
+/// holds no running ship or no such block.
+pub fn ship_block(host: &dyn Host, anchor: Pos, local: Pos) -> Option<ShipBlock> {
+    let entity = host.mod_block_entity(anchor).filter(|e| e.id == ANCHOR)?;
+    let parsed = engine::parsed(anchor, &entity)?;
+    let block = parsed.moving.blocks.iter().find(|b| b.local == local)?;
+    let (state, data) = (block.state.clone(), block.data.clone());
+    let pose = latest(anchor, &entity.nbt)?;
+    let (burners, propellers, air) = read_parts(&entity.nbt);
+    let burner_cells: Vec<Pos> = burners.iter().map(|b| b.local).collect();
+    let key = std::sync::Arc::as_ptr(&parsed) as usize;
+    let (cells, balloons) = {
+        let mut cache = lock(&GOGGLE_CACHE);
+        let fresh = cache.get(&anchor).is_some_and(|c| c.parsed == key && c.burners == burner_cells);
+        if !fresh {
+            let (cells, min, max) = cells_of(&parsed.moving);
+            let balloons = liftings(&cells, min, max, &burners, &[])
+                .iter()
+                .map(|l| (l.burners.iter().filter_map(|&i| burners.get(i)).map(|b| b.local).collect(), l.balloon.cells.len()))
+                .collect();
+            if cache.len() > 16 {
+                cache.clear();
+            }
+            cache.insert(anchor, GoggleCache { parsed: key, burners: burner_cells, cells: std::sync::Arc::new(cells), balloons });
+        }
+        let c = cache.get(&anchor)?;
+        (c.cells.clone(), c.balloons.clone())
+    };
+    let middle = [0, 1, 2].map(|i| f64::from(local[i]) + 0.5);
+    let arm = rotate(pose.rotation, middle);
+    let centre = [0, 1, 2].map(|i| pose.position[i] + arm[i]);
+    let w = DVec3::from_array(pose.spin);
+    let velocity = (DVec3::from_array(pose.velocity) + w.cross(DVec3::from_array(arm))).to_array();
+    let burner = burners.iter().find(|b| b.local == local).map(|b| (b.output, b.on));
+    let propeller = propellers.iter().find(|p| p.local == local).map(|p| (p.facing, p.rpm));
+    let balloon = balloons
+        .iter()
+        .position(|(members, _)| members.contains(&local))
+        .map(|i| (balloons[i].1, air.get(i).copied().unwrap_or(0.0)));
+    Some(ShipBlock { state, data, centre, rotation: pose.rotation, velocity, cells, burner, propeller, balloon })
+}
+
+/// The ship's block at world cell `world` (server): its anchor and local cell, for `/airship goggles`. `None` for a
+/// cell no ship holds.
+pub fn ship_cell_at(dimension: &str, world: Pos) -> Option<(Pos, Pos)> {
+    let ships = lock(&SHIPS);
+    let point = DVec3::new(f64::from(world[0]) + 0.5, f64::from(world[1]) + 0.5, f64::from(world[2]) + 0.5);
+    ships.values().filter(|s| s.dimension == dimension).find_map(|s| {
+        let (position, rotation) = s.prev?;
+        let local = rotation.inverse() * (point - position);
+        let cell = [local.x.floor() as i32, local.y.floor() as i32, local.z.floor() as i32];
+        s.cells.contains_key(&cell).then_some((s.anchor?, cell))
+    })
+}
+
+/// A Steam Vent's output at `at` in the world (its panel times its boiler's efficiency), for the goggles.
+pub fn vent_output_at(host: &dyn Host, at: Pos) -> f64 {
+    vent_output(host, at, None)
+}
+
+/// What the burner's or vent's value panel at `at` is set to give at most, for the goggles.
+pub fn panel_output_at(host: &dyn Host, at: Pos, block: &str) -> f64 {
+    panel_at(host, at, block)
+}
+
 // --- `/airship` (operators) ----------------------------------------------------------------------------------------
 
 /// `/airship list` tells how many ships run in the player's dimension; `/airship clear` removes them all, blocks and
-/// all (for test worlds: nothing is put back).
+/// all (for test worlds: nothing is put back); `/airship config` lists the config values in force that differ from the
+/// defaults, `/airship config <key>` tells one (`hotAirStrength` or `physics.hotAirStrength`).
 fn command(host: &mut dyn Host, who: u128, rest: &str) {
     let dimension = host.dimension();
     let line = match rest.trim() {
@@ -1916,7 +2038,18 @@ fn command(host: &mut dyn Host, who: u128, rest: &str) {
             }
             format!("Removed {n} simulated contraption(s)")
         }
-        _ => "/airship [list | clear]".to_owned(),
+        "config" => {
+            let config = create_kinetics::rules::airship_config::current();
+            let changed = create_kinetics::rules::airship_config::describe(&config);
+            if changed.is_empty() { "Airship config: all defaults".to_owned() } else { format!("Airship config:\n{}", changed.join("\n")) }
+        }
+        other if other.starts_with("config ") => {
+            let key = other["config ".len()..].trim();
+            let config = create_kinetics::rules::airship_config::current();
+            create_kinetics::rules::airship_config::lookup(&config, key).unwrap_or_else(|| format!("No airship config key {key}"))
+        }
+        rest if rest.starts_with("goggles") => crate::machines::airship_goggles::command(&*host, rest),
+        _ => "/airship [list | clear | config [key] | goggles <x> <y> <z>]".to_owned(),
     };
     host.tell(who, Text::literal(line));
 }

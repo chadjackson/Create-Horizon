@@ -18,7 +18,7 @@ use create_kinetics::rules::fluid_valve::horizontal_direction;
 use crate::compat::{
     BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost, LootDropsEvent, ModBlockEntity,
-    RightClickBlockEvent, StateForPlacementEvent, Tag, Text,
+    RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, Text,
 };
 use crate::{kinetic, util};
 
@@ -65,6 +65,11 @@ fn say(host: &mut dyn Host, who: u128, key: &str, english: &str) {
 }
 
 impl Hooks for WheelMount {
+    /// The mod's tire models, drawn when the player's art pack has them (`rules::offroad::tire_model`).
+    fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
+        event.models.extend(rules::TIRES.iter().filter_map(|t| rules::tire_model(t)));
+    }
+
     /// Facing out of the side it is put against, else the way the player looks (`rules::offroad::placement_facing`).
     fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockStateId>> {
         let context = event.context;
@@ -90,7 +95,7 @@ impl Hooks for WheelMount {
             return;
         }
         let facing = facing_at(&*host, event.pos);
-        let node = Node { impact: rules::MOUNT_IMPACT, ..Node::passive(Kind::shafts(&[facing.opposite()])) };
+        let node = Node { impact: create_kinetics::rules::airship_config::current().wheel_mount_impact as f32, ..Node::passive(Kind::shafts(&[facing.opposite()])) };
         let Some((_, changed)) = kinetic::tick(host, event.pos, event.entity, node) else { return };
         if changed {
             host.block_entity_sync(event.pos);
@@ -107,7 +112,8 @@ impl Hooks for WheelMount {
         Some(tag)
     }
 
-    /// The placeholder: the shaft out of its back, and a tire as a dark disc in front, turning with the mount.
+    /// The shaft out of its back, and its tire in front turning with the mount: the mod's model when the player's art pack
+    /// has it, else a placeholder dark disc.
     fn block_entity_submit(&self, host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         if event.block != ID {
             return;
@@ -129,6 +135,22 @@ impl Hooks for WheelMount {
         draw.push();
         draw.translate(n);
         draw.spin(axis.unit(), [0.5; 3], rpm * 0.3, 0.0);
+        // The mod's own tire, from the player's art pack, its axle (y in the model) turned onto the mount's axis.
+        if let Some(model) = rules::tire_model(&tire) {
+            draw.push();
+            match axis {
+                create_kinetics::Axis::X => draw.rotate_about([0.0, 0.0, 1.0], 90.0, [0.5; 3]),
+                create_kinetics::Axis::Z => draw.rotate_about([1.0, 0.0, 0.0], 90.0, [0.5; 3]),
+                create_kinetics::Axis::Y => {}
+            }
+            let drawn = host.draw_model(draw, &model, 0xFF_FFFF);
+            draw.pop();
+            if drawn {
+                draw.pop();
+                draw.still();
+                return;
+            }
+        }
         // A disc `2·radius` across and 3/4 of a block wide, about the front cell's centre.
         let across = 2.0 * radius as f32;
         let scale = [0, 1, 2].map(|i| if n[i] != 0.0 { 0.75 } else { across });

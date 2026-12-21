@@ -182,7 +182,7 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     if winch {
         let Some(facing) = util::facing(&*host, pos, "facing") else { return };
         let along_first = host.block_property(pos, "axis_along_first").as_deref() == Some("true");
-        let node = Node { impact: rules::WINCH_IMPACT, ..Node::passive(Kind::shafts(&shaft_faces(facing, along_first))) };
+        let node = Node { impact: create_kinetics::rules::airship_config::current().rope_winch_impact as f32, ..Node::passive(Kind::shafts(&shaft_faces(facing, along_first))) };
         let Some((speed, changed)) = kinetic::tick(host, pos, event.entity, node) else { return };
         rpm = speed;
         if changed {
@@ -200,7 +200,7 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     let dimension = host.dimension().to_owned();
     let Some(at) = locate(&dimension, pos) else { return };
     let now = util::game_time(&*host);
-    let mut length = double(&event.entity.nbt, LENGTH).clamp(rules::ROPE_MIN, rules::ROPE_RANGE);
+    let mut length = double(&event.entity.nbt, LENGTH).clamp(rules::ROPE_MIN, rules::rope_range());
     if winch && rpm != 0.0 {
         length = rules::winch_reel(length, f64::from(rpm));
         event.entity.nbt.insert(LENGTH.into(), Tag::Double(length.to_bits()));

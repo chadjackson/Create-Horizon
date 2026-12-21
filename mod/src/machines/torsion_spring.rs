@@ -77,10 +77,10 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     let input = host.mod_block_entity(behind).map_or(0.0, |e| kinetic::speed(&e));
     let mode = rules::mode(angle, input, sign, powered, rules::DEFAULT_LIMIT);
     let node = match mode {
-        Mode::Pass => Node { impact: rules::IMPACT, ..Node::passive(Kind::shafts(&[back, facing])) },
+        Mode::Pass => Node { impact: create_kinetics::rules::airship_config::current().torsion_spring_impact as f32, ..Node::passive(Kind::shafts(&[back, facing])) },
         Mode::Limit => Node::passive(Kind::clutch(facing.axis())),
         Mode::Return(rpm) => {
-            Node { generated: rpm, capacity: rules::CAPACITY, ..Node::passive(Kind::shafts(&[facing])) }
+            Node { generated: rpm, capacity: create_kinetics::rules::airship_config::current().torsion_spring_capacity as f32, ..Node::passive(Kind::shafts(&[facing])) }
         }
         Mode::Hold => Node::passive(Kind::shafts(&[facing])),
     };

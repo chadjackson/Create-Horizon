@@ -50,7 +50,22 @@ burner in its floor. The ship rises until lift and weight balance.
 python tools/aeronautics_art.py <the jar> <instance folder>
 ```
 
-It writes a resource pack of the mods' own models, textures and text into that instance, and turns it on.
+It writes a resource pack of the three mods' own models, textures and text into that instance, and turns it on. With
+`--out <folder>` instead of the instance it only writes the pack there and checks it (`--create-jar <Create's jar>`
+also checks what the mods borrow from Create). Before writing, it matches every block and item of the port to its art
+(all of them but the invisible ship anchor have some), leaves out a mod block state file whose states don't fit the
+port's block (that block keeps its placeholder) and checks that every model, parent, texture and OBJ material named
+resolves. Offroad's tires are OBJ models (`neoforge:obj`), which Horizon's model loader reads itself, so they are
+copied as they are; the Wheel Mount draws the tire's own model when the pack has it.
+
+**Goggles:** wearing Engineer's Goggles, look at a propeller, a burner or vent, levitite, a Wheel Mount or a sensor
+(in the world or on a flying ship) to see what it does. `/airship goggles <x> <y> <z>` (operators) prints the same
+lines.
+
+**Config:** `config/create_rs/simulated-server.toml`, `aeronautics-server.toml` and `offroad-server.toml` hold the
+mods' own server config keys, with their defaults (a world's `serverconfig/create_rs/` copy wins). They are read when
+a world opens and again when a file is saved while it runs. Keys this port doesn't use yet say so in the file.
+`/airship config` lists the values that differ from the defaults; `/airship config <key>` tells one.
 
 **Offroad (wheels):** put Wheel Mounts on the sides of a ship, each facing out, and right-click the front of each
 with a tire (Small, standard, Large or Monstrous). On a ship each one is a wheel with its suspension: the ship rests
@@ -126,9 +141,9 @@ dimension and puts nothing back.
 | A Steering Wheel turns its shaft a step at a time (45° a click, the other way when sneaking) within 90° either way; a comparator reads its share of that, 0 to 15 | docs (its ponder), assumed (the 90°: its value panel isn't ported) | done: a comparator reads 8 at 45° and 15 at 90°, a click past 90° is refused, a sneak-click turns it back; `adapted`: clicked a step at a time where the original is grabbed and turned with the mouse |
 | An Envelope Encased Shaft is a shaft through an envelope: it turns as a shaft and is airtight, a balloon's wall | docs (its name), data (`#aeronautics:envelope` in the mod's tags) | coded |
 | Honey Glue glues a box as Super Glue does, but only a Physics Assembler takes it: Create's moving structures ignore it, while a ship takes both glues; it leaves the level with the ship and comes back at set-down | docs (its ponder) | done: a raft glued with Honey Glue alone becomes a ship and falls; `assumed`: one in a stack with 99 uses, as Super Glue; its recipe is the mod's: a Spout fills an iron plate with 500 mB of honey |
-| A Mounted Potato Cannon takes the Potato Cannon's ammunition into one slot (hoppers and funnels fill it, as does a click with ammunition); rotation charges it; a redstone signal fires it out of its barrel once charged, again and again while it stays; a block in front stops it | docs (its ponder), assumed (full charge after one turn of its shaft; stress impact 4; the blocked front) | done: a click loads 16 potatoes, a redstone block fires four in three seconds at 64 RPM, and without it the cannon stops |
+| A Mounted Potato Cannon takes the Potato Cannon's ammunition into one slot (hoppers and funnels fill it, as does a click with ammunition); rotation charges it; a redstone signal fires it out of its barrel once charged, again and again while it stays; a block in front stops it | docs (its ponder), config (stress impact 2), assumed (full charge after one turn of its shaft; the blocked front) | done: a click loads 16 potatoes, a redstone block fires four in three seconds at 64 RPM, and without it the cannon stops |
 | An Altitude Sensor gives a signal that rises with its height: 0 at y -64, 15 at y 320 (about 26 blocks a level), on every side, and strongly into the block it's put on; a comparator reads it too | docs (its ponder: "outputs a redstone signal based on its elevation", "travelling upwards increases the signal"), assumed (the range: its UI, which sets the range and can make it fall with height, isn't ported; the comparator) | done: 6 at y 80, 10 at y 200; on a ship, 10 hovering at y 200 and 7 landed at y 121 while its plot stays up |
-| A Wrench on an Altitude Sensor turns its dial (`dial` linear or radial) and tells its height and air pressure on the action bar; the pressure is the one that weakens lift, 100 % at sea level and below, 0 % from the build height | docs (its ponder: goggles show "air pressure and exact altitude", "A Wrench can also be used to see more precise changes"), data (`dial`), assumed (the pressure curve, shown on the action bar for the goggles) | coded; `adapted`: the goggle readout is on the action bar |
+| A Wrench on an Altitude Sensor turns its dial (`dial` linear or radial) and tells its height and air pressure on the action bar; the pressure is the one that weakens lift, 100 % at sea level and below, 0 % from the build height | docs (its ponder: goggles show "air pressure and exact altitude", "A Wrench can also be used to see more precise changes"), data (`dial`), assumed (the pressure curve) | coded; the goggles show it too |
 | A Velocity Sensor measures its speed along its facing axis only, 1 level per block a second (15 at 15 blocks/s); its signal comes out of the face away from its motion (`powered` 1: its front, 2: its back, 0: still); a Wrench switches it to the face towards its motion | docs (its ponder), data (`powered` 0/1/2), assumed (15 blocks/s: its value box isn't ported; the wrench for its "Towards"/"Away" selection) | done: 0 still; on a falling ship 9, 7, 5, then 0 at rest |
 | A Gimbal Sensor gives a signal out of its downhill sides, each horizontal axis on its own: full at a 45° tilt; level gives nothing | docs (its ponder: "emitted downhill", "Each axis operates independently"), assumed (45°: its value boxes, which set the angle and invert it, aren't ported; `axis` only orients the block) | coded |
 | An Optical Sensor casts its beam up to 16 blocks where it looks (`target`: up for ceiling, down for floor, along its facing for wall) and gives 15 for a block against it, falling evenly to 1 at 16 blocks, 0 for none; `powered` shows a hit | docs (its ponder: "signal strength is relative to its detected block's distance"), data (`target`, `powered`), assumed (16 blocks, the scale, what `target` means, any block with a collision shape stops the beam; its filter isn't ported) | done: 13 for stone 3 blocks ahead, 15 against it, 0 without; on a landed ship 15 for the ground under it |
@@ -179,6 +194,22 @@ dimension and puts nothing back.
 | A Plunger Launcher click fires a plunger up to 64 blocks along the look; it sticks to the block it hits, in the world or on a flying ship (the nearer) | docs (its tooltip), config (`maxPlungerLauncherRange` 64) | adapted: a ray, no plunger entity in flight |
 | Two of a player's plungers connect: a rope as long as they are apart reels in at 2 blocks a second (never a quarter block ahead of the ends) down to a block, pulling what they stick to together as a Rope Connector's rope does; stretched 25 past its length it snaps; a sneaking click removes them all ("Cleared launched plungers!") | docs ("Two fired Plungers will connect and pull attached blocks together", "Removes all rope-attached Plungers"), assumed (the reel's speed and lead, the block it stops at, the snap) | coded |
 | A shot drains a worn Backtank's air (a full one is worth 100 shots), or else wears the launcher: 100 shots | docs ("No Durability will be used. Instead, Air pressure is drained"), config (`maxPlungerLauncherShots` 100), assumed (the air per shot) | coded |
+
+| The mods' own art, from the player's jar, for every block and item the port has but the ship anchor (`tools/aeronautics_art.py`): block states, models, textures, language; Offroad's OBJ tires as they are | data (the jar's block states, checked against the port's) | coded: the pack written from the 1.3.3 jar checks clean (1207 files; 33 of Create's, found in Create's jar) |
+| The Symmetric Sails have the mod's `axis` states (x, y, z) and a panel through the middle of the block, 4/16 thick | data (its block states and model) , assumed (the collision shape follows the panel) | coded |
+| A Wheel Mount draws its tire with the mod's own model (`offroad:item/<tire>/<tire>`, its axle along the mount's axis) when the player's art pack has it, else a dark disc | data (the model's name and shape) | coded |
+| Engineer's Goggles on a propeller or propeller bearing: "Thrust" (its push now, signed, worded in `pN`/`kpN`/`MpN`), "Airflow" (m/s) and, pushing up, "Can lift" (its upward push over gravity, `kpg`), then its kinetic stats | docs (the lang keys `aeronautics.propeller.*`, `aeronautics.unit.*`), assumed (1 mass unit = 1 kpg, 1 N = 1 kpN; "Can lift" from 45° of straight up) | coded |
+| On a burner or vent: its gas's output ("Hot Air output: 500 m³", "Steam output"), its balloon's volume, its fill on a flying ship, and the total lift; "No suitable balloon found" when there is none | docs (`aeronautics.lifting_gas.*`), assumed (in the world the lift is what its output would fill; a burner is on by its `powered` state, at its panel's full setting) | coded |
+| On levitite: "Properties:" and "Floating 10 kpg" (End Stone's 2 is not shown) | docs (`simulated.tooltip.floating`, `simulated.unit.floating`) | coded |
+| On a Wheel Mount: its tire's name and its Suspension Strength | docs (`offroad.scroll_option.suspension_strength`) | coded |
+| On the sensors: an Altitude Sensor's height and air pressure, a Velocity Sensor's speed and its Away/Towards, a Gimbal Sensor's two angles, an Optical Sensor's detected block and its distance | docs (`simulated.altitude_sensor.*`, `simulated.gimbal_sensor.*`, the Display Link labels) | coded |
+| On a flying ship the goggles read the ship's block where it is now (its pose, its parts and balloons from the anchor, rewritten every two seconds); a mount's tire and a Velocity Sensor's switch aren't known there | assumed | adapted |
+| Aeronautics' Aviator's Goggles show the same lines once worn (`machines/airship_goggles.rs`: `GOGGLE_ITEMS`, `airship_goggle_lines`) | docs (their tooltip) | coded |
+| The three server config files, every key with the mods' default, read when a world opens and again when saved; a missing key or one that doesn't read keeps its default | config (the files the mods generate, as the Cogtopia lab captured them) | coded |
+| Used from the config: the stress impacts and capacities of the port's blocks, `maxBlocksMoved` (as a lower cap on the port's 4096), `mergingGlueRange`, the set-down limits and `disallowMidAirDisassembly`, the magnets' and connectors' strengths, clamps, lock distance and angle, the swivel's stiffness and damping (also a docked pair's), the staff's linear hold, `max_rope_range`, `max_rope_winch_stretch_allowed`, `max_swivel_bearing_speed`, the propellers' thrust and airflow, `hotAirStrength`, `steamStrength`, `break_blocks_on_levitite_crystallize`, the burner's and vent's panel tops and balloon search ranges | config | coded |
+| Read but not used yet: the Portable Engines', Borehead Bearing's, Plunger Launcher's and Docking Connector energy keys (not ported), `honeyGlueRange`, `maxDisassemblyTicks`, `swivel_friction`, `handleMaxForce`, the staff's angular hold, the sensors' range-panel tops (`optical_sensor_max_range`, `laser_pointer_max_range`), `max_rope_zipline_angle`, `recoil_magnitude`, `Primary Disassembly` | config | coded (the file says so) |
+| `propellerBearingThrust` and `propellerBearingAirflow` scale the measured bearing law and its fade relative to their defaults (0.2, 0.05); a propeller's `<kind>PropellerThrust` multiplies 2 N per RPM; steam lifts `steamStrength / hotAirStrength` of hot air | config, assumed (what the factors multiply) | coded |
+| The config's stress values replace the port's guesses: the Mounted Potato Cannon and the Propeller Bearings take 2 (were 4), the Steering Wheel gives a capacity of 16 (was 8) | config | coded |
 
 ### Offroad
 
@@ -244,7 +275,8 @@ the Borehead Bearing: `rules/borehead.rs`, `machines/borehead.rs`).
   a propeller points up until set by a command or wrench.
 - **Offroad:** the Borehead Bearing's structure isn't solid to players and its wheels don't turn on their own (they
   are drawn as their placeholder block); its storage is reached through a one-slot window in the bearing. The
-  Suspension Strength panel isn't ported (it stays at 10); a tire is drawn as a dark disc and has
+  Suspension Strength panel isn't ported (it stays at 10); a tire is drawn as a dark disc (the mod's
+  model with the player's art pack) and has
   no collision of its own (the ship's blocks still collide); a wheel has no spin of its own: a driven tire pulls the
   ship toward its rim's speed instead; there is no way yet to take a tire off but breaking the mount.
 - **Only these blocks so far:** Physics Assembler, Hot Air Burner, the 16 envelopes, the Wooden and Andesite
@@ -273,5 +305,6 @@ the Borehead Bearing: `rules/borehead.rs`, `machines/borehead.rs`).
    - the Physics Staff and the Plunger Launcher (coded; the launcher adapted: a ray, no plunger entity).
 5. **Offroad:** wheels, suspension, tyres, brakes and steering, the Borehead Bearing and the Rock Cutting Wheel, also
    on a ship (coded). Still to do: the Suspension Strength panel.
-6. **Polish:** art and text from the player's jar, ponder scenes, goggle readouts, config, multiplayer, performance,
-   and the Horizon API requests the work turns up.
+6. **Polish:** done: art and text from the player's jar (every block and item, checked), goggle readouts (Create's
+   goggles and the Aviator's Goggles' entry point), the mods' config files, and drafts of the Horizon API requests
+   (`docs/horizon-api-requests.md`). Still to do: ponder scenes, multiplayer, performance.

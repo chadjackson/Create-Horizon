@@ -224,26 +224,24 @@ declare("simulated", "steering_wheel", {
 names["simulated"]["block.simulated.steering_wheel"] = "Steering Wheel"
 tab["simulated"].append("simulated:steering_wheel")
 
-# Symmetric Sails: thin panels like Create's sails (same `facing` and shapes), one per dye colour.
-SAIL_BOXES = {"north": [0, 0, 0.375, 1, 1, 0.6875], "south": [0, 0, 0.3125, 1, 1, 0.625],
-              "east": [0.3125, 0, 0, 0.625, 1, 1], "west": [0.375, 0, 0, 0.6875, 1, 1],
-              "up": [0, 0.3125, 0, 1, 0.625, 1], "down": [0, 0.375, 0, 1, 0.6875, 1]}
-SAIL_TURNS = {"up": {}, "down": {"x": 180}, "north": {"x": 90}, "south": {"x": 90, "y": 180},
-              "east": {"x": 90, "y": 90}, "west": {"x": 90, "y": 270}}
+# Symmetric Sails: a panel through the middle of the block (4/16 thick, as the mod's model), one per dye colour. The
+# mod's states: `axis` (`data`: its block states rotate one model by axis); the shapes follow the panel (`assumed`).
+SAIL_BOXES = {"x": [0.375, 0, 0, 0.625, 1, 1], "y": [0, 0.375, 0, 1, 0.625, 1], "z": [0, 0, 0.375, 1, 1, 0.625]}
+SAIL_TURNS = {"x": {"x": 90, "y": 90}, "y": {}, "z": {"x": 90, "y": 180}}
 for colour in COLOURS:
     name = f"{colour}_symmetric_sail"
-    shapes = {"property": "facing", "values": {d: [box] for d, box in SAIL_BOXES.items()}}
+    shapes = {"property": "axis", "values": {a: [box] for a, box in SAIL_BOXES.items()}}
     declare("simulated", name, {
         "template": "minecraft:glass", "item": True,
         "properties": {**props(2.0, "minecraft:scaffolding", 8), "render_shape": "MODEL", "occludes": False},
-        "state_properties": {"facing": {"type": "enum", "values": FACINGS}},
-        "default_state": {"facing": "up"},
+        "state_properties": {"axis": {"type": "enum", "values": ["x", "y", "z"]}},
+        "default_state": {"axis": "y"},
         "shapes": shapes, "collision_shapes": shapes,
     }, {"parent": "minecraft:block/block", "textures": {"all": f"minecraft:block/{colour}_wool",
                                                          "particle": f"minecraft:block/{colour}_wool"},
-        "elements": [{"from": [0, 5, 0], "to": [16, 10, 16],
+        "elements": [{"from": [0, 6, 0], "to": [16, 10, 16],
                       "faces": {f: {"texture": "#all"} for f in ("north", "south", "east", "west", "up", "down")}}]},
-        None, {f"facing={d}": {"model": f"simulated:block/{name}", **SAIL_TURNS[d]} for d in FACINGS})
+        None, {f"axis={a}": {"model": f"simulated:block/{name}", **SAIL_TURNS[a]} for a in SAIL_BOXES})
     title = "Symmetric Sail" if colour == "white" else f"{colour.replace('_', ' ').title()} Symmetric Sail"
     names["simulated"][f"block.simulated.{name}"] = title
     tab["simulated"].append(f"simulated:{name}")
@@ -804,6 +802,44 @@ names["offroad"].update({
     "offroad.exceptions.borehead_bearing.too_many_items": "This contraption is unable to excavate.",
     "itemGroup.offroad.base": "Offroad",
 })
+# The goggle readouts (`rules/airship_goggles.rs`, whose `ENGLISH` holds the same text): the mods' own keys and words.
+GOGGLE_LINES = {
+    "aeronautics.propeller.thrust": "Thrust: %s",
+    "aeronautics.propeller.airflow": "Airflow: %s",
+    "aeronautics.propeller.can_lift": "Can lift: %s",
+    "aeronautics.generic.hot_air": "Hot Air",
+    "aeronautics.lifting_gas.steam": "Steam",
+    "aeronautics.lifting_gas.gas_output": "%s output: %s",
+    "aeronautics.lifting_gas.balloon_volume": "Balloon volume: %s",
+    "aeronautics.lifting_gas.fill": "Fill... %s",
+    "aeronautics.lifting_gas.total_lift": "Total lift: %s",
+    "aeronautics.lifting_gas.no_suitable_balloon": "No suitable balloon found",
+    "aeronautics.unit.pn": "%s pN",
+    "aeronautics.unit.kpn": "%s kpN",
+    "aeronautics.unit.mpn": "%s MpN",
+    "aeronautics.unit.gpn": "%s GpN",
+    "aeronautics.unit.kpg": "%s kpg",
+    "aeronautics.unit.mpg": "%s Mpg",
+    "aeronautics.unit.gpg": "%s Gpg",
+    "aeronautics.unit.meter_cubed": "%s m³",
+    "aeronautics.unit.meters_per_second": "%s m/s",
+    "simulated.tooltip.properties": "Properties:",
+    "simulated.tooltip.floating": "Floating",
+    "simulated.unit.floating": "%s kpg",
+    "simulated.altitude_sensor.height": "Height: %s",
+    "simulated.altitude_sensor.air_pressure": "Air Pressure: %s",
+    "simulated.display_source.velocity_sensor.speed": "Relative Speed",
+    "simulated.velocity_sensor.selection.away": "Away",
+    "simulated.velocity_sensor.selection.towards": "Towards",
+    "simulated.gimbal_sensor.x_angle": "X Angle: %s",
+    "simulated.gimbal_sensor.z_angle": "Z Angle: %s",
+    "simulated.display_source.optical_sensor.detected_block": "Detected Block",
+    "simulated.display_source.optical_sensor.block_distance": "Block Distance",
+    "simulated.unit.length_blocks": "Blocks",
+    "offroad.scroll_option.suspension_strength": "Suspension Strength",
+}
+for key, text in GOGGLE_LINES.items():
+    names[key.split(".", 1)[0]][key] = text
 for ns in ("simulated", "aeronautics", "offroad"):
     write(ROOT / "assets" / ns / "lang" / "en_us.json", dict(sorted(names[ns].items())))
     write(ROOT / "data" / ns / "horizon" / "creative_tab" / "base.json",

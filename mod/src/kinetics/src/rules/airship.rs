@@ -9,6 +9,7 @@
 //! - `docs`: the mod's in-game texts (its Ponder scenes and tooltips);
 //! - `assumed`: chosen here because nothing above gives it. Each says why.
 
+use super::airship_config::{self as config};
 use crate::{Dir, Pos};
 
 /// `measured`: Sable's gravity, in blocks per second squared (`sable-core`'s `SABLE_GRAVITY_M_S2`).
@@ -27,6 +28,12 @@ pub const DISASSEMBLY_MAX_SPEED: f64 = 5.0;
 pub const DISASSEMBLY_MAX_TURN_RATE: f64 = std::f64::consts::FRAC_PI_2;
 /// `config`: `assembly.disassemblyDegreeTolerance`.
 pub const DISASSEMBLY_TOLERANCE_DEGREES: f64 = 4.0;
+
+/// The most blocks a ship holds: this port's [`MAX_BLOCKS`], or fewer when `assembly.maxBlocksMoved` says so.
+pub fn max_blocks() -> usize {
+    let configured = config::current().max_blocks_moved.max(0);
+    MAX_BLOCKS.min(usize::try_from(configured).unwrap_or(MAX_BLOCKS))
+}
 
 /// `measured`: the mass Sable gives a block, in its mass units (1 unit = 1 kg in this port's forces), where the
 /// Cogtopia lab weighed it. `None` for a block the lab didn't weigh. Most agree with the data
@@ -82,9 +89,37 @@ pub const PANEL_LABEL: &str = "aeronautics.scroll_option.hot_air_amount";
 /// What a burner or vent is set to give at most: its value panel's number (`ScrollValue`, `None` before the panel was
 /// touched: the default), within the panel's range (`docs`: "The input panel can be used to select the maximum Hot Air
 /// output").
+/// The top of the panel is the config's (`blocks.hot_air_burner_max`, `blocks.steam_vent_hot_air_amount`); an untouched
+/// panel stands at its top.
 pub fn panel_output(block: &str, scroll: Option<i32>) -> f64 {
-    let (default, max) = if block == STEAM_VENT { (VENT_DEFAULT, VENT_MAX) } else { (BURNER_DEFAULT, BURNER_MAX) };
-    scroll.map_or(default, f64::from).clamp(0.0, max)
+    let max = panel_max(block);
+    scroll.map_or(max, f64::from).clamp(0.0, max)
+}
+
+/// The most a burner (or, for [`STEAM_VENT`], a vent) gives, from the config in force.
+pub fn panel_max(block: &str) -> f64 {
+    let c = config::current();
+    let max = if block == STEAM_VENT { c.steam_vent_max } else { c.hot_air_burner_max };
+    max.max(0) as f64
+}
+
+/// How far a burner's or a vent's balloon search reaches (`blocks.hot_air_burner_max_range`,
+/// `blocks.steam_vent_max_range`).
+pub fn balloon_range(block: &str) -> i32 {
+    let c = config::current();
+    let range = if block == STEAM_VENT { c.steam_vent_range } else { c.hot_air_burner_range };
+    i32::try_from(range.clamp(0, 1024)).unwrap_or(BALLOON_RANGE)
+}
+
+/// What a vent's steam lifts, as hot air: `physics.steamStrength` over `physics.hotAirStrength` (1 by default: steam
+/// lifts as hot air).
+pub fn steam_share() -> f64 {
+    let c = config::current();
+    if c.hot_air_strength.is_finite() && c.hot_air_strength > 0.0 && c.steam_strength.is_finite() {
+        (c.steam_strength / c.hot_air_strength).max(0.0)
+    } else {
+        1.0
+    }
 }
 
 /// A block that fills the balloon above it: the Hot Air Burner and the Steam Vent.
@@ -115,6 +150,17 @@ pub struct Balloon {
 /// balloon (the air would escape: `docs`, "Hot Air must be contained by Airtight Blocks"). Blocks inside that aren't
 /// airtight take room and hold none (`docs`, "Blocks inside the Balloon will reduce the available Volume").
 pub fn balloon(burner: [i32; 3], min: [i32; 3], max: [i32; 3], cell: &dyn Fn([i32; 3]) -> Option<String>) -> Option<Balloon> {
+    balloon_within(burner, min, max, BALLOON_RANGE, cell)
+}
+
+/// [`balloon`], reaching no further than `range` from the burner.
+pub fn balloon_within(
+    burner: [i32; 3],
+    min: [i32; 3],
+    max: [i32; 3],
+    range: i32,
+    cell: &dyn Fn([i32; 3]) -> Option<String>,
+) -> Option<Balloon> {
     let start = [burner[0], burner[1] + 1, burner[2]];
     if cell(start).is_some_and(|b| is_airtight(&b)) {
         return None;
@@ -123,7 +169,7 @@ pub fn balloon(burner: [i32; 3], min: [i32; 3], max: [i32; 3], cell: &dyn Fn([i3
     let mut queue = std::collections::VecDeque::from([start]);
     let mut empty = Vec::new();
     while let Some(at) = queue.pop_front() {
-        if (0..3).any(|i| at[i] < min[i] || at[i] > max[i]) || (0..3).any(|i| (at[i] - burner[i]).abs() > BALLOON_RANGE) {
+        if (0..3).any(|i| at[i] < min[i] || at[i] > max[i]) || (0..3).any(|i| (at[i] - burner[i]).abs() > range) {
             return None;
         }
         match cell(at) {
@@ -192,7 +238,8 @@ pub fn settling_height(hot_air: f64, mass: f64) -> Option<f64> {
 /// "Adjusting the Redstone Input will scale the selected output proportionally"), capped by the balloon's room
 /// (`docs`, "The Lift Force is limited by the size of the Balloon").
 pub fn hot_air_target(outputs: &[(f64, u8)], room: usize) -> f64 {
-    let wanted: f64 = outputs.iter().map(|(output, power)| output.clamp(0.0, VENT_MAX.max(BURNER_MAX)) * f64::from((*power).min(15)) / 15.0).sum();
+    let cap = panel_max(STEAM_VENT).max(panel_max(BURNER));
+    let wanted: f64 = outputs.iter().map(|(output, power)| output.clamp(0.0, cap) * f64::from((*power).min(15)) / 15.0).sum();
     wanted.min(room as f64)
 }
 
@@ -207,7 +254,13 @@ pub fn fill(current: f64, target: f64) -> f64 {
 
 /// The lift of `hot_air` cells of hot air at height `y`, in newtons (straight up).
 pub fn lift(hot_air: f64, y: f64) -> f64 {
-    hot_air.max(0.0) * HOT_AIR_STRENGTH * GRAVITY * pressure(y)
+    hot_air.max(0.0) * hot_air_strength() * GRAVITY * pressure(y)
+}
+
+/// `physics.hotAirStrength` in force (never negative).
+pub fn hot_air_strength() -> f64 {
+    let strength = config::current().hot_air_strength;
+    if strength.is_finite() { strength.max(0.0) } else { HOT_AIR_STRENGTH }
 }
 
 /// Where the hot air is: the middle of the top `hot_air` cells (the balloon fills from the top down).
@@ -256,14 +309,45 @@ pub const AIRFLOW_PER_RPM: f64 = 0.1;
 /// A propeller's thrust along its axis, in newtons: `rpm` signed by its turn (reversed spin reverses thrust: `docs`),
 /// `reversed` when a wrench reversed it (`docs`), `axial_speed` how fast the ship moves along the thrust's direction.
 pub fn thrust(rpm: f64, reversed: bool, axial_speed: f64, y: f64) -> f64 {
+    propeller_thrust(PROPELLERS[0], rpm, reversed, axial_speed, y)
+}
+
+/// The speed of the air `block` throws at `rpm`, blocks a second (the goggles' "Airflow"): its config's
+/// `physics.<kind>PropellerAirflow` per RPM, a Propeller Bearing's [`AIRFLOW_PER_RPM`] scaled by
+/// `physics.propellerBearingAirflow` over its default.
+pub fn propeller_airflow(block: &str, rpm: f64) -> f64 {
+    let c = config::current();
+    let per_rpm = match block {
+        "aeronautics:andesite_propeller" => c.andesite_propeller_airflow,
+        SMART_PROPELLER => c.smart_propeller_airflow,
+        PROPELLER_BEARING | GYRO_BEARING => AIRFLOW_PER_RPM * c.propeller_bearing_airflow / 0.05,
+        _ => c.wooden_propeller_airflow,
+    };
+    let flow = per_rpm * rpm.abs();
+    if flow.is_finite() { flow.max(0.0) } else { 0.0 }
+}
+
+/// [`thrust`] for the propeller `block`, with its config factors: `physics.<kind>PropellerThrust` on
+/// [`THRUST_PER_RPM`] and `physics.<kind>PropellerAirflow` (blocks a second per RPM) for the Wooden, Andesite and Smart
+/// Propellers.
+pub fn propeller_thrust(block: &str, rpm: f64, reversed: bool, axial_speed: f64, y: f64) -> f64 {
     if !rpm.is_finite() || rpm == 0.0 {
         return 0.0;
     }
+    let c = config::current();
+    let (factor, airflow_per_rpm) = match block {
+        "aeronautics:andesite_propeller" => (c.andesite_propeller_thrust, c.andesite_propeller_airflow),
+        SMART_PROPELLER => (c.smart_propeller_thrust, c.smart_propeller_airflow),
+        _ => (c.wooden_propeller_thrust, c.wooden_propeller_airflow),
+    };
+    if !factor.is_finite() || !airflow_per_rpm.is_finite() || airflow_per_rpm <= 0.0 {
+        return 0.0;
+    }
     let sign = rpm.signum() * if reversed { -1.0 } else { 1.0 };
-    let airflow = AIRFLOW_PER_RPM * rpm.abs();
+    let airflow = airflow_per_rpm * rpm.abs();
     let along = axial_speed * sign;
     let left = (1.0 - along / airflow).clamp(0.0, 1.0);
-    sign * THRUST_PER_RPM * rpm.abs() * left * pressure(y)
+    sign * factor * THRUST_PER_RPM * rpm.abs() * left * pressure(y)
 }
 
 // --- propeller bearings ------------------------------------------------------------------------------------------
@@ -351,13 +435,19 @@ pub fn smart_thrust_direction(pivot: [f64; 3]) -> Option<[f64; 3]> {
 /// the block in front of them"): the sails joined to the block in front, through sails. `assumed`: on a ship, where
 /// the whole ship is one structure, only sails joined through sails count, so a ship's other sails aren't counted.
 pub fn propeller_sails(cells: &std::collections::HashMap<Pos, String>, bearing: Pos, facing: Dir) -> u32 {
+    propeller_sails_by(&|at| cells.get(&at).cloned(), bearing, facing)
+}
+
+/// [`propeller_sails`] with the blocks read through `cell` (`None` for an empty cell): a bearing in the world, which the
+/// goggles count for (`machines/airship_goggles.rs`).
+pub fn propeller_sails_by(cell: &dyn Fn(Pos) -> Option<String>, bearing: Pos, facing: Dir) -> u32 {
     let n = facing.normal();
     let front = [bearing[0] + n[0], bearing[1] + n[1], bearing[2] + n[2]];
-    let Some(front_block) = cells.get(&front) else { return 0 };
+    let Some(front_block) = cell(front) else { return 0 };
     let mut seen = std::collections::HashSet::from([bearing, front]);
     let mut queue: Vec<Pos> = Vec::new();
     let mut sails = 0u32;
-    if is_sail(front_block) {
+    if is_sail(&front_block) {
         sails = 1;
     }
     queue.push(front);
@@ -365,7 +455,7 @@ pub fn propeller_sails(cells: &std::collections::HashMap<Pos, String>, bearing: 
         for d in Dir::ALL {
             let m = d.normal();
             let next = [at[0] + m[0], at[1] + m[1], at[2] + m[2]];
-            if seen.contains(&next) || cells.get(&next).is_none_or(|b| !is_sail(b)) {
+            if seen.contains(&next) || cell(next).is_none_or(|b| !is_sail(&b)) {
                 continue;
             }
             seen.insert(next);
@@ -388,8 +478,15 @@ pub fn bearing_thrust(rpm: f64, sails: u32, reversed: bool, axial_speed: f64, y:
     }
     let sign = rpm.signum() * if reversed { -1.0 } else { 1.0 };
     let omega = rpm.abs() * std::f64::consts::TAU / 60.0;
-    let law = SAIL_THRUST_COEFF * omega.powf(SAIL_OMEGA_EXPONENT) * f64::from(sails.min(MAX_SAILS)).powf(SAIL_EXPONENT);
-    let airflow = AIRFLOW_PER_RPM * rpm.abs();
+    // `config`: `physics.propellerBearingThrust` and `propellerBearingAirflow` scale the measured law and the
+    // propellers' fade, relative to their defaults (0.2 and 0.05), as the base they multiply isn't known.
+    let c = config::current();
+    let (thrust_factor, airflow_factor) = (c.propeller_bearing_thrust / 0.2, c.propeller_bearing_airflow / 0.05);
+    if !thrust_factor.is_finite() || !airflow_factor.is_finite() || airflow_factor <= 0.0 {
+        return 0.0;
+    }
+    let law = thrust_factor * SAIL_THRUST_COEFF * omega.powf(SAIL_OMEGA_EXPONENT) * f64::from(sails.min(MAX_SAILS)).powf(SAIL_EXPONENT);
+    let airflow = airflow_factor * AIRFLOW_PER_RPM * rpm.abs();
     let left = (1.0 - axial_speed * sign / airflow).clamp(0.0, 1.0);
     sign * law * left * pressure(y)
 }
@@ -453,7 +550,7 @@ impl Refusal {
 pub fn aligned_quarters(q: [f64; 4]) -> Option<i32> {
     use super::collider::quat_rotate;
     let up = quat_rotate(q, [0.0, 1.0, 0.0]);
-    let tolerance = DISASSEMBLY_TOLERANCE_DEGREES.to_radians();
+    let tolerance = config::current().disassembly_degree_tolerance.to_radians();
     if up[1] < tolerance.cos() {
         return None;
     }
@@ -467,14 +564,15 @@ pub fn aligned_quarters(q: [f64; 4]) -> Option<i32> {
 /// Whether a ship may be set down: slow enough, aligned, inside the world, and with ground within a block under it
 /// (`config`, `disallowMidAirDisassembly`; `assumed`: "near the ground" is a block within one of the lowest cells).
 pub fn may_set_down(speed: f64, turn_rate: f64, q: [f64; 4], inside_world: bool, ground_below: bool) -> Result<i32, Refusal> {
-    if !speed.is_finite() || speed > DISASSEMBLY_MAX_SPEED || !turn_rate.is_finite() || turn_rate > DISASSEMBLY_MAX_TURN_RATE {
+    let c = config::current();
+    if !speed.is_finite() || !(speed <= c.disassembly_max_velocity) || !turn_rate.is_finite() || !(turn_rate <= c.disassembly_max_angular_velocity) {
         return Err(Refusal::TooFast);
     }
     let Some(quarters) = aligned_quarters(q) else { return Err(Refusal::CouldNotAlign) };
     if !inside_world {
         return Err(Refusal::OutOfWorld);
     }
-    if !ground_below {
+    if !ground_below && c.disallow_mid_air_disassembly {
         return Err(Refusal::TooFarFromGround);
     }
     Ok(quarters)

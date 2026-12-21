@@ -82,6 +82,13 @@
   "item.simulated.plunger_launcher": "Plunger Launcher",
   "item.simulated.rope_coupling": "Rope Coupling",
   "itemGroup.simulated.base": "Create Simulated",
+  "simulated.altitude_sensor.air_pressure": "Air Pressure: %s",
+  "simulated.altitude_sensor.height": "Height: %s",
+  "simulated.display_source.optical_sensor.block_distance": "Block Distance",
+  "simulated.display_source.optical_sensor.detected_block": "Detected Block",
+  "simulated.display_source.velocity_sensor.speed": "Relative Speed",
+  "simulated.gimbal_sensor.x_angle": "X Angle: %s",
+  "simulated.gimbal_sensor.z_angle": "Z Angle: %s",
   "simulated.gui.assembly.exception.couldNotAlign": "Could not align Simulated Contraption to disassemble!",
   "simulated.gui.assembly.exception.nothing_glued": "Glue the blocks to assemble with Super Glue first",
   "simulated.gui.assembly.exception.outOfWorld": "Cannot disassemble out of the world!",
@@ -117,5 +124,11 @@
   "simulated.spring.out_of_range": "Out of range!",
   "simulated.spring.same_block": "Same block position!",
   "simulated.spring.too_compressed": "Too compressed!",
-  "simulated.spring.too_stretched": "Too stretched!"
+  "simulated.spring.too_stretched": "Too stretched!",
+  "simulated.tooltip.floating": "Floating",
+  "simulated.tooltip.properties": "Properties:",
+  "simulated.unit.floating": "%s kpg",
+  "simulated.unit.length_blocks": "Blocks",
+  "simulated.velocity_sensor.selection.away": "Away",
+  "simulated.velocity_sensor.selection.towards": "Towards"
 }

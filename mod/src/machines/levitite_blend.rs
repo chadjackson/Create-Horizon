@@ -98,6 +98,7 @@ fn set(host: &mut dyn Host, dimension: &str, at: Pos, block: &str) {
 /// crystal break, and the blend next to it is the next frontier.
 fn step(host: &mut dyn Host, r: &mut Reaction) {
     let frontier = std::mem::take(&mut r.frontier);
+    let break_moulds = create_kinetics::rules::airship_config::current().break_moulds;
     let mut turned = Vec::new();
     for &p in &frontier {
         if !is_blend(&*host, p) {
@@ -110,7 +111,8 @@ fn step(host: &mut dyn Host, r: &mut Reaction) {
         }
         turned.push(p);
         for q in rules::faces(p) {
-            if rules::breakable(&host.block(q)) {
+            // `config`: `blocks.break_blocks_on_levitite_crystallize`.
+            if break_moulds && rules::breakable(&host.block(q)) {
                 set(host, &r.dimension, q, "minecraft:air");
             }
         }
