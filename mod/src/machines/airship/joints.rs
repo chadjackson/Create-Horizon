@@ -14,8 +14,10 @@
 //!   follows the bearing's speed as a Mechanical Bearing's does. It is one constraint of `simulated-core`'s solver: a
 //!   fixed joint whose first body's frame is turned by that angle about the bearing's axis, so its rows are solved
 //!   implicitly (stable at the 20 Hz step) with the servo the Cogtopia lab measured, stiffness 1600 s⁻² and damping
-//!   40 s⁻¹. Powered by redstone the bearing unlocks (`docs`): the constraint becomes a hinge that spins freely, and
-//!   locked again it holds the angle the ship had then.
+//!   40 s⁻¹. Powered by redstone the bearing unlocks (`docs`): the constraint becomes a hinge that spins freely, braked
+//!   by the config's `swivel_friction` (0.3 of its spin a second, `assumed`), and locked again it holds the angle the
+//!   ship had then. Its value panel ("Redstone Locking Behavior", on the sides round its axis) picks when it locks:
+//!   unpowered (the default), powered, always or never (`rules::sim_panels::swivel_locked`).
 //! - **The two bodies don't collide** with each other (collision groups), and a bearing in the world is not a
 //!   collider for ships, so the link block that shares its cell isn't pushed out of it.
 //! - **Saving:** the bearing's block entity holds the ship's id and its angle (`Child`, `Angle`); the ship saves with
@@ -35,6 +37,7 @@ use std::sync::{LazyLock, Mutex};
 use cogtopia_physics_api::{BodyDesc, BodyId, BodyKind, BodyState, CollisionGroups, ForceSink, PhysicsWorld};
 use create_kinetics::rules::airship_joints::{self as rules, MergeRefusal};
 use create_kinetics::rules::airship_plot as plots;
+use create_kinetics::rules::sim_panels as panels;
 use create_kinetics::rules::contraption::{State, Transform};
 use create_kinetics::rules::super_glue::GlueBox;
 use create_kinetics::{Axis, Dir, Kind, Node, Pos};
@@ -58,6 +61,8 @@ mod springs;
 mod staff;
 
 pub use springs::SPRING;
+/// The ropes a dimension's clients draw (`airship/draw.rs`).
+pub(super) use ropes::lines as rope_lines;
 
 pub use rules::{DOCKING, LINK, MAGNET, MERGING_GLUE, ROPE_CONNECTOR, ROPE_WINCH, SWIVEL};
 
@@ -332,6 +337,20 @@ pub(super) fn step(world: &mut SableWorld, ships: &HashMap<u64, Ship>, dimension
         if let (Some(sa), Some(sb)) = (world.state(a), world.state(b)) {
             j.measured = signed_twist(sa.rotation.inverse() * sb.rotation, axis);
             j.gap = ((sa.translation + sa.rotation * anchor_a) - (sb.translation + sb.rotation * anchor_b)).length();
+            // Unlocked, the hinge's friction (`config`: `swivel_friction`) brakes its ship's spin against its parent.
+            if !j.locked
+                && let Some(inertia) = least_inertia(world, b)
+            {
+                let w_axis = sa.rotation * axis;
+                let spin = (sb.angular_velocity - sa.angular_velocity).dot(w_axis);
+                let torque = panels::swivel_friction_torque(inertia, spin, rules_tick());
+                if torque != 0.0 {
+                    world.apply_torque(b, w_axis * torque);
+                    if world.body_kind(a) == Some(BodyKind::Dynamic) {
+                        world.apply_torque(a, -w_axis * torque);
+                    }
+                }
+            }
         }
         world.wake_body(b, false);
         if world.body_kind(a) == Some(BodyKind::Dynamic) {
@@ -449,7 +468,8 @@ fn swivel_tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         }
         return;
     }
-    let locked = rules::swivel_locked(powered);
+    // Its value panel's "Redstone Locking Behavior" (`ScrollValue`, `rules::sim_panels::SWIVEL_MODES`).
+    let locked = panels::swivel_locked(crate::int(&event.entity.nbt, panels::SCROLL), powered);
     let before = double(&event.entity.nbt, ANGLE);
     let angle = {
         let mut table = lock(&TABLE);
@@ -868,6 +888,11 @@ impl Hooks for Joints {
             set_child(&mut nbt, 0, 0.0);
             (SWIVEL.to_owned(), nbt)
         })
+    }
+
+    /// A bearing's speed, and its value panel (`value_box::decorate` adds its `ScrollValue`).
+    fn block_entity_update_tag(&self, event: &mut crate::compat::BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        (event.entity.id == SWIVEL).then(|| kinetic::update_tag(event.entity))
     }
 
     fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {

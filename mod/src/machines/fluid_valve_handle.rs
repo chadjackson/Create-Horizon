@@ -65,21 +65,23 @@ fn is_handle(block: &str) -> bool {
 
 /// Simulated's Steering Wheel: a hand crank like the valve handle (a click turns its shaft a step, 45 degrees by
 /// default, the other way when sneaking: `adapted`, the original is held and dragged with the mouse, sneaking snapping
-/// to 45 degrees), whose turns add up to an angle kept within [`MAX_STEER`] either way, which a comparator reads
-/// (`docs`: "The output Signal is proportional to the configured maximum Angle").
-pub const WHEEL: &str = "simulated:steering_wheel";
-/// `assumed`: the largest angle it turns to either way (its value panel, which sets it, isn't ported).
-const MAX_STEER: i32 = 90;
+/// to 45 degrees), whose turns add up to an angle kept within its limit either way, which a comparator reads
+/// (`docs`: "The output Signal is proportional to the configured maximum Angle"). The limit is its value panel on the
+/// wheel's rim ("The maximum turning angle can be configured using the value panel": `ScrollValue`, 45 to 720 degrees,
+/// 90 to start, `rules::sim_panels`).
+pub const WHEEL: &str = create_kinetics::rules::sim_panels::STEERING_WHEEL;
 /// `SteeringAngle`: the wheel's angle, the sum of its turns.
 const STEER: &str = "SteeringAngle";
 
-/// The wheels' angles by level and place, for comparators (an analog output hook can't read a block entity).
-static STEERING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(u8, [i32; 3]), i32>>> =
+/// The wheels' angles and limits by level and place, for comparators (an analog output hook can't read a block entity).
+static STEERING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(u8, [i32; 3]), (i32, i32)>>> =
     std::sync::LazyLock::new(Default::default);
 
-/// What a comparator reads from a wheel at `angle`: its share of [`MAX_STEER`], 0 to 15.
-fn steering_signal(angle: i32) -> i32 {
-    ((angle.abs().min(MAX_STEER) as f32 / MAX_STEER as f32) * 15.0).round() as i32
+/// The largest angle a wheel turns to either way: its value panel's setting.
+fn steer_limit(nbt: &Compound) -> i32 {
+    use create_kinetics::rules::sim_panels as panels;
+    let set = util::has(nbt, panels::SCROLL).then(|| int(nbt, panels::SCROLL));
+    panels::setting(set, panels::STEERING_MIN, panels::STEERING_MAX, panels::STEERING_DEFAULT)
 }
 
 /// The way a crank's shaft goes: its `facing`, or up for a Steering Wheel lying on the floor.
@@ -170,7 +172,7 @@ fn clicked(host: &mut dyn Host, pos: [i32; 3], block: &str, held: Option<&str>, 
     // A Steering Wheel turns no further than its largest angle either way.
     let turn = handle.angle * if sneaking { -1 } else { 1 };
     let steered = int(&entity.nbt, STEER) + turn;
-    if block == WHEEL && steered.abs() > MAX_STEER {
+    if block == WHEEL && steered.abs() > steer_limit(&entity.nbt) {
         return;
     }
     if !handle.activate(kinetic::speed(&entity), sneaking) {
@@ -214,7 +216,7 @@ impl Hooks for Handles {
         };
         if event.entity.id == WHEEL {
             let level = signal::host_level(host);
-            let angle = int(&event.entity.nbt, STEER);
+            let angle = (int(&event.entity.nbt, STEER), steer_limit(&event.entity.nbt));
             // The lock goes before the neighbours hear of it: a comparator asks `analog_output`, which reads this table.
             let old = STEERING.lock().ok().map(|mut table| table.insert((level, pos), angle));
             if old.is_some_and(|old| old != Some(angle)) {
@@ -315,8 +317,8 @@ impl Hooks for Handles {
         }
         let at = [event.pos.x, event.pos.y, event.pos.z];
         let level_index = signal::level_index(event.dimension);
-        if let Some(angle) = STEERING.lock().ok().and_then(|t| t.get(&(level_index, at)).copied()) {
-            event.output = steering_signal(angle);
+        if let Some((angle, max)) = STEERING.lock().ok().and_then(|t| t.get(&(level_index, at)).copied()) {
+            event.output = create_kinetics::rules::sim_panels::steering_signal(angle, max);
         }
     }
 
@@ -396,10 +398,12 @@ mod tests {
 
     #[test]
     fn a_comparator_reads_a_steering_wheel_as_its_share_of_the_largest_angle() {
-        assert_eq!(steering_signal(0), 0);
-        assert_eq!(steering_signal(45), 8);
-        assert_eq!(steering_signal(-90), 15);
-        assert_eq!(steering_signal(400), 15);
+        assert_eq!(steer_limit(&Compound::new()), 90);
+        let mut nbt = Compound::new();
+        nbt.insert("ScrollValue".into(), Tag::Int(180));
+        assert_eq!(steer_limit(&nbt), 180);
+        nbt.insert("ScrollValue".into(), Tag::Int(5));
+        assert_eq!(steer_limit(&nbt), 45);
         assert!(is_handle(WHEEL) && colour_of(WHEEL).is_none());
     }
 

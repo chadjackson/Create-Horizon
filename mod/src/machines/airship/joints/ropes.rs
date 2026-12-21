@@ -9,7 +9,9 @@
 //! (`assumed`: what the stretch limit does). Each end's block entity keeps the rope's id, which end it is, and the
 //! length; ends report where they are each tick, as springs do.
 //!
-//! Not ported: the rope isn't drawn, and sliding down it with a wrench (the zipline).
+//! The client draws each rope from what [`lines`] tells it (`airship/draw.rs`): a placeholder strand hanging by its slack.
+//!
+//! Not ported: sliding down it with a wrench (the zipline).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
@@ -136,6 +138,41 @@ pub(super) fn step(world: &mut SableWorld, ships: &HashMap<u64, Ship>, dimension
         ropes.seen_distance.remove(&id);
         ropes.snapped.insert(id);
     }
+}
+
+/// The ropes of `dimension` whose two ends ticked lately, as its clients draw them (`airship/draw.rs`): an end on a
+/// ship is told by the ship's anchor, which the client draws the ship from. A ship with no anchor yet hides its ropes.
+pub(in crate::machines::airship) fn lines(dimension: &str, now: i64) -> Vec<create_kinetics::rules::airship_draw::RopeLine> {
+    use create_kinetics::rules::airship_draw::{RopeEnd, RopeLine};
+    let live: Vec<(u64, f64, [Parent; 2])> = {
+        let ropes = lock(&ROPES);
+        if ropes.ends.is_empty() {
+            return Vec::new();
+        }
+        ropes
+            .ends
+            .iter()
+            .filter_map(|(id, ends)| {
+                let (Some(a), Some(b)) = (&ends[0], &ends[1]) else { return None };
+                let fresh = |e: &End| e.dimension == dimension && now - e.seen <= 2;
+                (fresh(a) && fresh(b)).then(|| (*id, length_of(ends).unwrap_or(a.length), [a.at, b.at]))
+            })
+            .collect()
+    };
+    if live.is_empty() {
+        return Vec::new();
+    }
+    let ships = lock(&SHIPS);
+    let end = |at: Parent| match at {
+        Parent::World(p) => Some(RopeEnd::World(p)),
+        Parent::Ship(id, local) => ships.get(&id).and_then(|s| s.anchor).map(|anchor| RopeEnd::Ship { anchor, local }),
+    };
+    let mut out: Vec<RopeLine> = live
+        .into_iter()
+        .filter_map(|(id, length, [a, b])| Some(RopeLine { id, length, ends: [end(a)?, end(b)?] }))
+        .collect();
+    out.sort_by_key(|r| r.id);
+    out
 }
 
 pub(super) fn describe(dimension: &str) -> Vec<String> {

@@ -9,9 +9,9 @@
 //! receiver on a ship finds a beacon on the ground.
 //!
 //! Known differences, for the README (`adapted`):
-//! - The Modulating receiver has no configuration screen: a Wrench on the front's upper slot (the first) steps its
-//!   minimum range, on the other its maximum, through 0, 1, 2, 4 ... 256 blocks (the action bar shows both); a
-//!   minimum stepped past the maximum takes it along. Sneaking with the Wrench picks the block up.
+//! - The Modulating receiver has no configuration screen: its two ranges are value panels on its front, either side
+//!   of the frequency slots (the minimum on the left, the maximum on the right, 0 to 256 blocks;
+//!   `rules::value_box_blocks`); one set past the other takes it along. Sneaking with a Wrench picks the block up.
 //! - Like the Redstone Link here, a receiver falls off when the block it is on goes, its output is kept in a table for
 //!   `block_signal`, and one in a freshly loaded chunk gives 0 until it has ticked.
 //! - Only Redstone Links and Linked Controllers transmit to them; links on a ship still don't reach the ground's own
@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use create_kinetics::rules::sim_receivers::{
-    DEFAULT_MAX, DEFAULT_MIN, directional, modulating, next_range, ordered, rotate, strongest,
+    DEFAULT_MAX, DEFAULT_MIN, directional, follow, modulating, ordered, rotate, strongest,
 };
 use create_kinetics::{Dir, Pos};
 use crate::compat::{
@@ -77,6 +77,21 @@ fn ranges(nbt: &Compound) -> (i32, i32) {
     let min = if util::has(nbt, MIN_RANGE) { int(nbt, MIN_RANGE) } else { DEFAULT_MIN };
     let max = if util::has(nbt, MAX_RANGE) { int(nbt, MAX_RANGE) } else { DEFAULT_MAX };
     ordered(min, max)
+}
+
+/// After a value panel set `changed` (one of the ranges' keys) on the receiver at `pos`: the other range gives way
+/// when they cross.
+pub fn order_ranges(host: &mut dyn Host, pos: Pos, changed: &str) {
+    let Some(entity) = host.mod_block_entity(pos) else { return };
+    let min = if util::has(&entity.nbt, MIN_RANGE) { int(&entity.nbt, MIN_RANGE) } else { DEFAULT_MIN };
+    let max = if util::has(&entity.nbt, MAX_RANGE) { int(&entity.nbt, MAX_RANGE) } else { DEFAULT_MAX };
+    let (a, b) = follow(min, max, changed == MIN_RANGE);
+    if (a, b) != (min, max) {
+        host.change_mod_block_entity(pos, &mut |entity| {
+            entity.nbt.insert(MIN_RANGE.into(), Tag::Int(a));
+            entity.nbt.insert(MAX_RANGE.into(), Tag::Int(b));
+        });
+    }
 }
 
 /// A block's centre where it is in the world now, and the turn of the ship it is on (none on the ground).
@@ -227,38 +242,16 @@ impl Hooks for SimReceivers {
         link::click_slot(host, event)
     }
 
-    /// The Wrench on a Modulating receiver's front steps a range (its upper slot the minimum, the other the maximum);
-    /// sneaking picks either up.
+    /// Sneaking with a Wrench picks either up (the ranges are value panels now).
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
         if &*event.stack.item != util::WRENCH {
             return Flow::Continue;
         }
         let pos = event.pos;
-        let block = host.block(pos);
-        if !mine(&block) {
+        if !mine(&host.block(pos)) {
             return Flow::Continue;
         }
-        let face = Dir::from_normal(event.face);
-        util::wrench(host, pos, |host| {
-            let (Some(facing), Some(player)) = (util::facing(&*host, pos, "facing"), host.acting_player()) else { return };
-            if block != MODULATING || face != Some(facing) {
-                return;
-            }
-            let eye = [player.position[0], player.position[1] + f64::from(player.eye_height), player.position[2]];
-            let look = create_kinetics::rules::redstone_link::view_vector(player.yaw, player.pitch);
-            let Some(local) = create_kinetics::rules::redstone_link::front_hit(facing.normal(), pos, eye, look) else {
-                return;
-            };
-            let first = create_kinetics::rules::redstone_link::first_slot_hit(facing.normal(), local);
-            let Some(entity) = host.mod_block_entity(pos) else { return };
-            let (min, max) = ranges(&entity.nbt);
-            let (min, max) = if first { ordered(next_range(min), max) } else { ordered(min, next_range(max)) };
-            host.change_mod_block_entity(pos, &mut |entity| {
-                entity.nbt.insert(MIN_RANGE.into(), Tag::Int(min));
-                entity.nbt.insert(MAX_RANGE.into(), Tag::Int(max));
-            });
-            signal::tell(host, &format!("Minimum Range: {min}, Maximum Range: {max}"));
-        })
+        util::wrench(host, pos, |_| {})
     }
 }
 

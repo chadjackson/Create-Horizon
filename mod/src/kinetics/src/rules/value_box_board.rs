@@ -35,6 +35,13 @@ pub enum Behaviour {
     /// `FilteringBehaviour` with a count (`showCount`): "Up to" and "Exactly" bars of the filter's stack size,
     /// every 16 marked.
     Amount,
+    /// A number from `min` (which may be below 0) to `max` on one bar that starts at `min`, every ten marked: a
+    /// `ScrollValueBehaviour` whose range doesn't start at 0 (this port's, for the Altitude Sensor's heights; Create's
+    /// own bar always starts at 0).
+    Range { min: i32, max: i32, default: i32 },
+    /// `BrassDiodeScrollValueBehaviour`: a time in ticks, on three bars of 60, "Ticks", "Seconds" and "Minutes",
+    /// every ten marked; the value is clamped to `min..=max` ticks.
+    Timer { min: i32, max: i32, default: i32 },
 }
 
 /// What a board is made of before it is drawn.
@@ -77,8 +84,24 @@ pub fn board(behaviour: Behaviour, max_stack: i32, translate: &dyn Fn(&str) -> S
             rows: vec![translate("create.logistics.filter.up_to"), translate("create.logistics.filter.exactly")],
             icon_mode: false,
         },
+        Behaviour::Range { min, max, .. } => Board {
+            max_value: (max - min).max(0),
+            milestone_interval: 10,
+            rows: vec!["Value".to_owned()],
+            icon_mode: false,
+        },
+        Behaviour::Timer { .. } => Board {
+            max_value: 60,
+            milestone_interval: 10,
+            rows: vec!["Ticks".to_owned(), "Seconds".to_owned(), "Minutes".to_owned()],
+            icon_mode: false,
+        },
     }
 }
+
+/// Ticks in a second and a minute, the Timer's second and third rows.
+const SECOND: i32 = 20;
+const MINUTE: i32 = 20 * 60;
 
 /// The stored numbers a box's settings come from: the scroll value, or a filter's amount.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,6 +133,17 @@ pub fn settings_of(behaviour: Behaviour, v: &Values) -> Settings {
             row: i32::from(!v.up_to),
             value: if v.count == 0 { v.max_stack } else { v.count },
         },
+        Behaviour::Range { min, .. } => Settings { row: 0, value: v.scroll - min },
+        // `BrassDiodeScrollValueBehaviour.getValueSettings`: past a minute in minutes, past 60 ticks in seconds.
+        Behaviour::Timer { .. } => {
+            if v.scroll > MINUTE {
+                Settings { row: 2, value: v.scroll / MINUTE }
+            } else if v.scroll > 60 {
+                Settings { row: 1, value: v.scroll / SECOND }
+            } else {
+                Settings { row: 0, value: v.scroll }
+            }
+        }
     }
 }
 
@@ -135,6 +169,17 @@ pub fn apply(behaviour: Behaviour, v: &Values, settings: Settings) -> Option<Val
         Behaviour::Amount => {
             next.count = settings.value.clamp(1, v.max_stack.max(1));
             next.up_to = settings.row == 0;
+        }
+        Behaviour::Range { min, max, .. } => next.scroll = (settings.value + min).clamp(min, max),
+        // `BrassDiodeScrollValueBehaviour.setValueSettings`: at least 1 of a row, 2 ticks on the first.
+        Behaviour::Timer { min, max, .. } => {
+            let value = settings.value.max(1);
+            let ticks = match settings.row {
+                0 => value.max(2),
+                1 => value * SECOND,
+                _ => value * MINUTE,
+            };
+            next.scroll = ticks.clamp(min, max);
         }
     }
     (next != *v).then_some(next)
@@ -172,6 +217,16 @@ pub fn format(behaviour: Behaviour, max_stack: i32, settings: Settings, translat
             let sign = if settings.row == 0 { "\u{2264}" } else { "=" };
             format!("{sign}{}", settings.value.max(1))
         }
+        Behaviour::Range { min, .. } => (settings.value + min).to_string(),
+        // `BrassDiodeScrollValueBehaviour.formatSettings`.
+        Behaviour::Timer { .. } => {
+            let value = settings.value.max(1);
+            match settings.row {
+                0 => format!("{}t", value.max(2)),
+                1 => format!("0:{value:02}"),
+                _ => format!("{value}:00"),
+            }
+        }
     }
 }
 
@@ -180,6 +235,8 @@ pub fn format(behaviour: Behaviour, max_stack: i32, settings: Settings, translat
 pub fn box_text(behaviour: Behaviour, v: &Values) -> String {
     match behaviour {
         Behaviour::Kinetic { .. } => v.scroll.abs().to_string(),
+        // `BrassDiodeBlockEntity.format`: "20t", "3s", "5m".
+        Behaviour::Timer { .. } => super::diodes::format(v.scroll),
         _ => v.scroll.to_string(),
     }
 }
@@ -397,6 +454,37 @@ mod tests {
         assert_eq!(format(motor, 64, Settings { row: 0, value: 48 }, &words), "48\u{27f3}");
         assert_eq!(format(motor, 64, Settings { row: 1, value: 0 }, &words), "1\u{27f2}");
         assert_eq!(box_text(motor, &Values { scroll: -48, ..Values::default() }), "48");
+    }
+
+    #[test]
+    fn a_range_bar_starts_at_its_minimum() {
+        let b = Behaviour::Range { min: -64, max: 320, default: -64 };
+        let bd = board(b, 64, &words);
+        assert_eq!((bd.max_value, bd.milestone_interval), (384, 10));
+        let v = Values { scroll: 0, ..Values::default() };
+        assert_eq!(settings_of(b, &v), Settings { row: 0, value: 64 });
+        assert_eq!(apply(b, &v, Settings { row: 0, value: 0 }).unwrap().scroll, -64);
+        assert_eq!(apply(b, &v, Settings { row: 0, value: 999 }).unwrap().scroll, 320);
+        assert_eq!(apply(b, &v, Settings { row: 0, value: 64 }), None);
+        assert_eq!(format(b, 64, Settings { row: 0, value: 10 }, &words), "-54");
+    }
+
+    #[test]
+    fn a_timer_is_ticks_seconds_or_minutes() {
+        let b = Behaviour::Timer { min: 2, max: 72000, default: 10 };
+        let bd = board(b, 64, &words);
+        assert_eq!((bd.max_value, bd.rows.len()), (60, 3));
+        let v = |scroll| Values { scroll, ..Values::default() };
+        assert_eq!(settings_of(b, &v(10)), Settings { row: 0, value: 10 });
+        assert_eq!(settings_of(b, &v(100)), Settings { row: 1, value: 5 });
+        assert_eq!(settings_of(b, &v(6000)), Settings { row: 2, value: 5 });
+        assert_eq!(apply(b, &v(10), Settings { row: 0, value: 0 }).unwrap().scroll, 2);
+        assert_eq!(apply(b, &v(10), Settings { row: 1, value: 3 }).unwrap().scroll, 60);
+        assert_eq!(apply(b, &v(10), Settings { row: 2, value: 60 }).unwrap().scroll, 72000);
+        assert_eq!(format(b, 64, Settings { row: 1, value: 3 }, &words), "0:03");
+        assert_eq!(format(b, 64, Settings { row: 2, value: 7 }, &words), "7:00");
+        assert_eq!(format(b, 64, Settings { row: 0, value: 1 }, &words), "2t");
+        assert_eq!(box_text(b, &v(100)), "5s");
     }
 
     #[test]

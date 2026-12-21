@@ -8,9 +8,9 @@
 //!   between copying and inverting, as a brass diode's click does. `powered` shows an output above 0.
 //!
 //! Known differences, for the README (`adapted`):
-//! - There is no value panel: a Wrench clicked on a side steps the interval through the Pulse Repeater's steps (2 ticks
-//!   to an hour, as the original's panel ranges "up to an hour"), as this port's brass diodes do; the action bar
-//!   shows it. A Wrench on the top turns the block; sneaking with it picks the block up.
+//! - The interval is its value panel on its top (`ScrollValue`, Create's brass diodes' board: ticks, seconds and
+//!   minutes, 2 ticks to an hour, as the original's "range up to an hour"; `rules::value_box_blocks`). A Wrench on the
+//!   top turns the block; sneaking with it picks the block up.
 //! - The output is kept in a table for the `block_signal` hook (which can't read block entities): a block in a
 //!   freshly loaded chunk gives 0 until it has ticked once (it keeps its level in its block entity).
 
@@ -24,7 +24,7 @@ use create_kinetics::rules::sim_diodes::{
 };
 use create_kinetics::{Axis, Dir, Pos, looking};
 use crate::compat::{
-    AnalogOutputEvent, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockSignalEvent, BlockStateId,
+    AnalogOutputEvent, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockSignalEvent, BlockStateId,
     Compound, Flow, HasAnalogOutputEvent, Hooks, Host, IsSignalSourceEvent, LevelHost, ModBlockEntity, PlaceBlockEvent,
     RightClickBlockEvent, ServerTickEvent, ServerTickPhase, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
@@ -227,6 +227,11 @@ impl Hooks for SimDiodes {
         }
     }
 
+    /// The client draws the interval's panel from it (`value_box::decorate` adds the `ScrollValue`).
+    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        kind_of(&event.entity.id).map(|_| Compound::new())
+    }
+
     /// A click on an Inductor switches it between copying and inverting (`Copy`, `Invert`).
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
         let pos = event.pos;
@@ -247,7 +252,7 @@ impl Hooks for SimDiodes {
         Flow::Cancel
     }
 
-    /// The Wrench: on the top it turns the block; on a side it steps the interval. Sneaking picks it up.
+    /// The Wrench: on the top it turns the block. Sneaking picks it up.
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
         if &*event.stack.item != util::WRENCH || kind_of(&host.block(event.pos)).is_none() {
             return Flow::Continue;
@@ -259,15 +264,7 @@ impl Hooks for SimDiodes {
                 if let Some(facing) = util::facing(host, pos, "facing") {
                     host.set_block_property(pos, "facing", diodes::clockwise(facing).name());
                 }
-                return;
             }
-            let Some(entity) = host.mod_block_entity(pos) else { return };
-            let next = diodes::next_step(delay_of(&entity.nbt));
-            host.change_mod_block_entity(pos, &mut |entity| {
-                entity.nbt.insert(DELAY.into(), Tag::Int(next));
-                entity.nbt.insert(COUNT.into(), Tag::Int(0));
-            });
-            signal::tell(host, &format!("Input Delay: {}", diodes::format(next)));
         })
     }
 }

@@ -5,8 +5,9 @@
 //! Each tick it is one of four nodes of the kinetic network ([`rules::Mode`]): a shaft through it (relaying, stress
 //! impact 16, `config`), a disengaged clutch along its axis (at the limit), a generator on its front face only
 //! (springing back, capacity 8, `config`), or a passive shaft end on its front (held by redstone). Its angle is kept
-//! in its block entity (`SpringAngle`). `assumed`: the limit is 90 degrees (its value panel isn't ported), it springs
-//! back at up to 32 RPM, and the input's speed is read from the kinetic block right behind it.
+//! in its block entity (`SpringAngle`). Its limit is its value panel on the sides round its axis ("Max Angle",
+//! `ScrollValue`, 1 to 360 degrees, 90 to start: `rules::sim_panels`). `assumed`: it springs back at up to 32 RPM, and
+//! the input's speed is read from the kinetic block right behind it.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -60,12 +61,20 @@ fn new_entity() -> Compound {
     nbt
 }
 
+/// The spring's limit, degrees either way: its value panel's setting.
+fn limit_of(nbt: &Compound) -> f32 {
+    use create_kinetics::rules::sim_panels as panels;
+    let set = util::has(nbt, panels::SCROLL).then(|| crate::int(nbt, panels::SCROLL));
+    panels::setting(set, panels::TORSION_MIN, panels::TORSION_MAX, panels::TORSION_DEFAULT) as f32
+}
+
 fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     let pos = event.pos;
     let Some(facing) = util::facing(&*host, pos, "facing") else { return };
     let back = facing.opposite();
     let angle = util::float(&event.entity.nbt, ANGLE).unwrap_or(0.0);
     let sign = util::float(&event.entity.nbt, SIGN).unwrap_or(1.0);
+    let limit = limit_of(&event.entity.nbt);
     let server = !host.window();
     let dimension = host.dimension().to_owned();
     let powered = server && host.neighbor_signal(&dimension, pos) > 0;
@@ -75,7 +84,7 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     // The input: the kinetic block right behind it.
     let behind = util::add(pos, back.normal());
     let input = host.mod_block_entity(behind).map_or(0.0, |e| kinetic::speed(&e));
-    let mode = rules::mode(angle, input, sign, powered, rules::DEFAULT_LIMIT);
+    let mode = rules::mode(angle, input, sign, powered, limit);
     let node = match mode {
         Mode::Pass => Node { impact: create_kinetics::rules::airship_config::current().torsion_spring_impact as f32, ..Node::passive(Kind::shafts(&[back, facing])) },
         Mode::Limit => Node::passive(Kind::clutch(facing.axis())),
@@ -91,7 +100,7 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     if !server {
         return;
     }
-    let next = rules::advance(angle, mode, own, rules::DEFAULT_LIMIT);
+    let next = rules::advance(angle, mode, own, limit);
     if next != angle {
         util::set_float(&mut event.entity.nbt, ANGLE, next);
     }
@@ -109,7 +118,7 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     }
     // The table first, then the neighbours: a comparator asks `analog_output`, which reads it.
     let level = signal::host_level(&*host);
-    let reading = rules::comparator(next, rules::DEFAULT_LIMIT);
+    let reading = rules::comparator(next, limit);
     let old = SIGNALS.lock().unwrap_or_else(PoisonError::into_inner).insert((level, pos), reading);
     if old != Some(reading) {
         host.update_signal_neighbors(&dimension, pos);
@@ -171,5 +180,9 @@ mod tests {
         assert_eq!(util::float(&nbt, ANGLE), Some(0.0));
         assert_eq!(util::float(&nbt, SIGN), Some(1.0));
         assert_eq!(ID, "simulated:torsion_spring");
+        assert_eq!(limit_of(&nbt), rules::DEFAULT_LIMIT);
+        let mut set = nbt.clone();
+        set.insert("ScrollValue".into(), crate::compat::Tag::Int(30));
+        assert_eq!(limit_of(&set), 30.0);
     }
 }
