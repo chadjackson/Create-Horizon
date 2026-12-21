@@ -255,7 +255,9 @@ pub(super) fn clicked(host: &mut dyn Host, at: Parent, name: &str, face: Dir, it
         return true;
     };
     if first.at == at {
+        // The first end stays chosen: a click heard again late (past `repeat_on`'s window) mustn't lose it.
         say(host, who, SpringRefusal::SameBlock.key(), SpringRefusal::SameBlock.english(), vec![]);
+        lock(&PICKS).insert(who, first);
         return true;
     }
     let ends = [(first.at, first.face), (at, face)];

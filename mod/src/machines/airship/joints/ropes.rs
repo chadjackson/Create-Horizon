@@ -266,6 +266,11 @@ pub(super) fn clicked(host: &mut dyn Host, at: Parent, name: &str, item: &str, w
         Ok(l) => l,
         Err(r) => {
             say(host, who, r.key(), r.english(), vec![]);
+            // The first end stays chosen when the same block is clicked again: that is most often the same click heard
+            // late (past `repeat_on`'s window), and losing the first end made the next click a new first end.
+            if first.at == at {
+                lock(&PICKS).insert(who, first);
+            }
             return true;
         }
     };

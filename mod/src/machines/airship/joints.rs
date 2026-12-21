@@ -633,6 +633,10 @@ pub fn clicked(host: &mut dyn Host, anchor: Pos, local: Pos, face: Dir, held: Op
     if first.ship == id {
         let r = if first.local == local { MergeRefusal::SameBlock } else { MergeRefusal::SameShip };
         say(host, who, r.key(), r.english());
+        // The first face stays chosen when its own block is clicked again (most often the same click heard late).
+        if first.local == local {
+            lock(&PICKS).insert(who, first);
+        }
         return true;
     }
     match merge(host, &first, id, local, face) {
@@ -824,7 +828,23 @@ fn command(host: &mut dyn Host, who: u128) {
                 let body = ships[id].body;
                 let speed = world.state(body).map_or(0.0, |s| s.linear_velocity.length());
                 let asleep = world.is_sleeping(body).unwrap_or(false);
-                lines.push(format!("  ship {id}: {}, {speed:.2} blocks/s", if asleep { "asleep" } else { "awake" }));
+                // What is under it: straight down from its centre of mass, itself left out.
+                let below = world.centre_of_mass(body).and_then(|c| {
+                    let filter = cogtopia_physics_api::RayFilter::excluding(body);
+                    world.raycast_world(c, DVec3::NEG_Y, 8.0, filter)
+                });
+                let under = match below {
+                    Some(hit) => match (hit.body, hit.block) {
+                        (Some(b), _) => {
+                            let other = ships.iter().find(|(_, s)| s.body == b).map_or_else(|| format!("body {}", b.0), |(i, _)| format!("ship {i}"));
+                            format!("{other} {:.2} below", hit.distance)
+                        }
+                        (None, Some(cell)) => format!("terrain {:?} {:.2} below", cell.to_array(), hit.distance),
+                        (None, None) => format!("something {:.2} below", hit.distance),
+                    },
+                    None => "nothing within 8 below".to_owned(),
+                };
+                lines.push(format!("  ship {id}: {}, {speed:.2} blocks/s, {under}", if asleep { "asleep" } else { "awake" }));
             }
         }
     }
