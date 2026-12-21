@@ -67,8 +67,8 @@ fn is_handle(block: &str) -> bool {
 /// default, the other way when sneaking: `adapted`, the original is held and dragged with the mouse, sneaking snapping
 /// to 45 degrees), whose turns add up to an angle kept within its limit either way, which a comparator reads
 /// (`docs`: "The output Signal is proportional to the configured maximum Angle"). The limit is its value panel on the
-/// wheel's rim ("The maximum turning angle can be configured using the value panel": `ScrollValue`, 45 to 720 degrees,
-/// 90 to start, `rules::sim_panels`).
+/// wheel's rim ("The maximum turning angle can be configured using the value panel": `MaxAngle`, 45 to 720 degrees,
+/// 90 to start, `rules::sim_panels`; its `ScrollValue` is the valve handle's angle a click turns it by).
 pub const WHEEL: &str = create_kinetics::rules::sim_panels::STEERING_WHEEL;
 /// `SteeringAngle`: the wheel's angle, the sum of its turns.
 const STEER: &str = "SteeringAngle";
@@ -80,7 +80,8 @@ static STEERING: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<
 /// The largest angle a wheel turns to either way: its value panel's setting.
 fn steer_limit(nbt: &Compound) -> i32 {
     use create_kinetics::rules::sim_panels as panels;
-    let set = util::has(nbt, panels::SCROLL).then(|| int(nbt, panels::SCROLL));
+    // Not `ScrollValue` ([`ANGLE`]): that is the angle a click turns it by.
+    let set = util::has(nbt, panels::STEERING_KEY).then(|| int(nbt, panels::STEERING_KEY));
     panels::setting(set, panels::STEERING_MIN, panels::STEERING_MAX, panels::STEERING_DEFAULT)
 }
 
@@ -399,10 +400,12 @@ mod tests {
     #[test]
     fn a_comparator_reads_a_steering_wheel_as_its_share_of_the_largest_angle() {
         assert_eq!(steer_limit(&Compound::new()), 90);
-        let mut nbt = Compound::new();
-        nbt.insert("ScrollValue".into(), Tag::Int(180));
+        // A new wheel keeps its click's angle (45) in `ScrollValue`: its limit is still 90.
+        assert_eq!(steer_limit(&new_entity()), 90);
+        let mut nbt = new_entity();
+        nbt.insert("MaxAngle".into(), Tag::Int(180));
         assert_eq!(steer_limit(&nbt), 180);
-        nbt.insert("ScrollValue".into(), Tag::Int(5));
+        nbt.insert("MaxAngle".into(), Tag::Int(5));
         assert_eq!(steer_limit(&nbt), 45);
         assert!(is_handle(WHEEL) && colour_of(WHEEL).is_none());
     }

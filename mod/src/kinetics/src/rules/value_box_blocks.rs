@@ -294,7 +294,7 @@ static TORSION_SPRING: [BoxDef; 1] = [value(
 static STEERING_WHEEL: [BoxDef; 1] = [value(
     0,
     Slot::Spot { sides: Sides::AcrossFacing, at: [16, 16, 29] },
-    SCROLL,
+    panels::STEERING_KEY,
     panels::STEERING_LABEL,
     scroll(panels::STEERING_MIN, panels::STEERING_MAX, panels::STEERING_DEFAULT),
 )];
@@ -674,6 +674,8 @@ mod tests {
         assert_eq!(default_value(&boxes("simulated:altitude_sensor")[1]), 320);
         assert_eq!(default_value(&boxes("simulated:redstone_inductor")[0]), 10);
         assert_eq!(boxes("simulated:modulating_linked_receiver")[1].key(), Some("MaxRange"));
+        // The wheel's `ScrollValue` is the angle a click turns it by: its limit is kept apart.
+        assert_eq!(boxes("simulated:steering_wheel")[0].key(), Some("MaxAngle"));
     }
 
     #[test]

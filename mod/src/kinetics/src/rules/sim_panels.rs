@@ -71,6 +71,8 @@ pub const TORSION_DEFAULT: i32 = 90;
 
 /// This port's line ("Max Angle"): the Steering Wheel's panel has no name of its own in the mod's texts.
 pub const STEERING_LABEL: &str = "simulated.steering_wheel.angle_limit";
+/// Where the wheel keeps it: not `ScrollValue`, which is the angle a click turns it by (the valve handle's, 45).
+pub const STEERING_KEY: &str = "MaxAngle";
 /// `assumed`: 45 to 720 degrees either way (a click turns it 45), 90 to start.
 pub const STEERING_MIN: i32 = 45;
 pub const STEERING_MAX: i32 = 720;
