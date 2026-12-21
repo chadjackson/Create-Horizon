@@ -70,6 +70,41 @@ pub fn nearer(world: Option<f64>, ship: Option<f64>) -> Option<Hit> {
     }
 }
 
+/// The first cell a ray from `origin` along `dir` (any length) enters within `max` blocks for which `solid` holds, and
+/// how far along the ray it is entered (0 when the ray starts inside it): a grid walk (Amanatides and Woo), for the
+/// blocks of a ship in its own frame, each taken as a whole cube.
+pub fn first_cell(origin: [f64; 3], dir: [f64; 3], max: f64, solid: &dyn Fn([i32; 3]) -> bool) -> Option<([i32; 3], f64)> {
+    let len = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
+    if !(len > 0.0) || !len.is_finite() || !origin.iter().all(|c| c.is_finite()) {
+        return None;
+    }
+    let d = dir.map(|c| c / len);
+    let mut cell = origin.map(|c| c.floor() as i32);
+    let step = d.map(|c| if c > 0.0 { 1 } else if c < 0.0 { -1 } else { 0 });
+    let mut next = [0.0f64; 3];
+    let mut delta = [f64::INFINITY; 3];
+    for i in 0..3 {
+        if step[i] != 0 {
+            delta[i] = 1.0 / d[i].abs();
+            let edge = if step[i] > 0 { f64::from(cell[i]) + 1.0 } else { f64::from(cell[i]) };
+            next[i] = (edge - origin[i]) / d[i];
+        } else {
+            next[i] = f64::INFINITY;
+        }
+    }
+    let mut t = 0.0;
+    while t <= max {
+        if solid(cell) {
+            return Some((cell, t));
+        }
+        let i = if next[0] <= next[1] && next[0] <= next[2] { 0 } else if next[1] <= next[2] { 1 } else { 2 };
+        t = next[i];
+        next[i] += delta[i];
+        cell[i] += step[i];
+    }
+    None
+}
+
 /// What the shots so far do to the launcher.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wear {
@@ -109,6 +144,21 @@ mod tests {
         assert_eq!(nearer(Some(70.0), None), None);
         assert_eq!(nearer(None, Some(64.0)), Some(Hit::Ship));
         assert_eq!(nearer(None, None), None);
+    }
+
+    #[test]
+    fn the_grid_walk_finds_the_first_block_and_how_far() {
+        let solid = |c: [i32; 3]| c == [5, 0, 0] || c == [9, 0, 0];
+        let (cell, t) = first_cell([0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 64.0, &solid).unwrap();
+        assert_eq!(cell, [5, 0, 0]);
+        assert!((t - 4.5).abs() < 1e-9);
+        // Downhill at 45 degrees: enters [5, 0, 0] through its top-west edge.
+        let (cell, t) = first_cell([3.5, 2.5, 0.5], [1.0, -1.0, 0.0], 64.0, &|c| c[1] <= 0 && c[0] >= 5).unwrap();
+        assert_eq!(cell, [5, 0, 0]);
+        assert!((t - 1.5 * 2f64.sqrt()).abs() < 1e-9);
+        assert_eq!(first_cell([0.5, 0.5, 0.5], [1.0, 0.0, 0.0], 4.0, &solid), None);
+        assert_eq!(first_cell([0.5, 0.5, 0.5], [-1.0, 0.0, 0.0], 64.0, &solid), None);
+        assert_eq!(first_cell([5.5, 0.5, 0.5], [0.0, 1.0, 0.0], 64.0, &solid), Some(([5, 0, 0], 0.0)));
     }
 
     #[test]
