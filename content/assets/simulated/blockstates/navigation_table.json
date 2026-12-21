@@ -1,0 +1,30 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "simulated:block/navigation_table",
+      "x": 90
+    },
+    "facing=south": {
+      "model": "simulated:block/navigation_table",
+      "x": 90,
+      "y": 180
+    },
+    "facing=east": {
+      "model": "simulated:block/navigation_table",
+      "x": 90,
+      "y": 90
+    },
+    "facing=west": {
+      "model": "simulated:block/navigation_table",
+      "x": 90,
+      "y": 270
+    },
+    "facing=up": {
+      "model": "simulated:block/navigation_table"
+    },
+    "facing=down": {
+      "model": "simulated:block/navigation_table",
+      "x": 180
+    }
+  }
+}

@@ -3,6 +3,7 @@
   "aeronautics.burner.on": "Hot Air Burner lit",
   "aeronautics.propeller.off": "Propeller stopped",
   "aeronautics.propeller.on": "Propeller running",
+  "aeronautics.scroll_option.hot_air_amount": "Max Hot Air Output",
   "block.aeronautics.adjustable_burner": "Hot Air Burner",
   "block.aeronautics.andesite_propeller": "Andesite Propeller",
   "block.aeronautics.black_envelope": "Black Hot Air Envelope",

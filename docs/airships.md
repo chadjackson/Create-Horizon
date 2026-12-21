@@ -7,6 +7,11 @@ done, is in [Plan](#plan) below.
 
 - **Code:** `mod/src/machines/airship/` (the glue to the game; `plot.rs` keeps live ships' blocks, `joints.rs` joins ships: the Swivel Bearing and Merging Glue) and
   `mod/src/kinetics/src/rules/airship.rs`, `airship_plot.rs` and `airship_joints.rs` (the rules, tested without the game).
+- **Physics data:** `tools/airship_physics_data.py` writes `rules/airship_physics_data.rs`, every block's mass,
+  volume, friction, restitution, "fragile" and floating material, from Simulated's and Aeronautics' own
+  `physics_block_properties` and `floating_materials` (the player's jar, MIT) and Sable's rules and tags as the Cogtopia
+  port's Java oracle captured them (`tests/java-oracles/sable_block_properties.json`, MIT). `rules/airship_physics.rs`
+  reads it, and holds the water rules; `machines/airship/water.rs` and `fragile.rs` are their glue.
 - **Content:** `tools/content_airship.py` writes the blocks into `content/` in their own namespaces, `simulated:` and
   `aeronautics:`, with the mods' own ids and block states. `tools/content_aeronautics_data.py` imports the mods' MIT
   recipes and tags from the player's jar, keeping only those whose every item, tag and recipe type the port has.
@@ -74,8 +79,13 @@ dimension and puts nothing back.
 |---|---|---|
 | Glued blocks next to or under a Physics Assembler become one ship when it's right-clicked | docs (Physics Assembler ponder) | done |
 | A ship falls, collides with the world and comes to rest on the ground | docs ("Simulated Contraptions have physics") | done |
-| Block masses: stone 2, planks 0.5, envelope and wool 0.25, burner 4, iron block 4, slab 1, redstone block 0.5 | measured | done |
-| Masses of blocks the lab didn't weigh: planks, logs and glass 0.5; carpet and sails 0.25; metal 4; anything else 1 | assumed | adapted |
+| Block masses the lab weighed: stone 2, planks 0.5, envelope and wool 0.25, burner 4, iron block 4, slab 1, redstone block 0.5, slime block, dirt and glass 1, fence 0.25, bedrock 1000 | measured | done for the first seven; coded for the rest |
+| Every other block's mass, and each block's volume, friction and restitution, from the data: Sable's weight classes (`#sable:super_light` 0.25, `light` 0.5, `normal` 1, `heavy` 2, `super_heavy` 4, `weightless` 0), volumes (`half_volume` 0.5, `quarter_volume` 0.25), and the mods' own rules (handles and nameplates super light, the Steering Wheel light, a docking connector half when extended); a state can change them (a double slab weighs and displaces twice a slab); an untagged block weighs 1 | data (the mods' jar; Sable's rules and 1.21.1 tags as the Cogtopia oracle captured them, which this port's resolution reproduces block for block) | coded |
+| Where the data and the lab disagree the lab's number is kept: the Redstone Block (data 4, as a `#c:storage_blocks` it is `#sable:super_heavy`; weighed 0.5), the Hot Air Burner (no rule, so 1; weighed 4) and the Symmetric Sails (data 0.25, `#sable:super_light`; weighed 1). The earlier guesses by name are gone: glass now weighs 1 (it was 0.5), as the lab weighed it | measured, data | coded |
+| Blocks newer than the captured 1.21.1 tags weigh the default 1, except Pale Oak's, which take Oak's; `iron_chain` is the old `chain` | assumed | coded |
+| Slippery and sticky blocks, on a ship and under it: ice, packed and blue ice slide (friction 0), honey, soul sand and soil, cactus and Create's belt grip (1.65), mud 0.25, a grindstone 0.05; the rest 0.6 | data (`#sable:slippery`, `#sable:frictive`, `mud`, `grindstone`), measured (the default: the lab's μ ≈ 0.64) | coded |
+| Bouncy blocks (`#sable:bouncy`: slime, and the envelopes) give back half the speed they hit with (restitution 0.5); the rest none | data, measured (the lab's 0.518 for 0.5) | coded |
+| A ship's fragile blocks (`#sable:fragile`: leaves, ice, melons, pumpkins, cactus, bamboo, lily pads) break when it crashes, dropping their items where they were | data (the tag), docs ("Fragile", the assembler's ponder), assumed (what breaks them: a change of speed of 6 blocks/s in one tick) | coded |
 | Gravity 10.951 blocks/s², damping 0.08962 per second | measured | coded |
 | A redstone-powered burner fills the balloon above it, from the top down | docs | adapted: on a ship the burner is switched by a click, and redstone is read only when the ship is assembled |
 | The balloon is the space enclosed by airtight blocks (`#aeronautics:envelope` and wool); other blocks inside take room | docs, data (tag) | coded |
@@ -100,6 +110,11 @@ dimension and puts nothing back.
 | Levitite Blend is a fluid with a bucket, mixed in a heated basin from four End Stone Powder, two zinc nuggets and 500 mB of water (500 mB of blend); crushing End Stone gives the powder | data (the mod's recipes, imported), assumed (its colour, and that it flows as water, slower) | coded |
 | Heat crystallises Levitite Blend: a torch, fire, lit campfire, magma or lit blaze burner next to it (a cube one block round), or netherrack or a coal block touching it; the crystal then spreads through all the connected blend, a block every 4 ticks; sources become Levitite (Pearlescent Levitite with soul fire, soul torches, soul campfires, soul sand or soul soil), flowing blend vanishes; clay, mud, packed mud and coarse dirt touching the new crystal break, as moulds | docs (its ponder), data (the mod's catalyst and mould tags), assumed (the reach, the speed, what flowing blend becomes, the cap of 4096 blocks, and that the moulds break without drops) | coded; `adapted`: a flint and steel, fire charge or torch starts it by the fire or torch it places, as a click can't reach the fluid itself |
 | A Steam Vent fills the balloon above it like a burner, opened and scaled by its redstone level, its full output the boiler's engine efficiency times the burner's; it counts as one engine on its boiler, so vents and engines share the heat | docs (its ponder), assumed (its boiler is the tank right below it; its full output is the burner's, as its value panel isn't ported) | coded |
+| Levitite and Pearlescent Levitite hold a ship up, each block 10 mass units of it, never more than its weight (a ship can't climb on levitite alone), and resist motion: strongly when slow, much less from 3 blocks a second | docs (its ponder; the mod shows lift and mass in the same unit, "kpg"), data (`floating_materials/levitite`, read from the data table: lift 10, transition 3, frictions 2/0.1 up and down, 1.5/0.05 sideways), assumed (the resistance as a deceleration in the share of the weight held) | done: four blocks hold a stone raft between y 109.4 and 110.1 in mid-air for 10 s without lifting it; one block lets it down |
+| End stone blocks (`#sable:end_stones`, the End Stone Brick slab at half) float a ship as levitite does, 2 mass units a block, resisting motion less | data (`sable:end_stone`: lift 2, transition 2, frictions 0.4/0.02 and 0.3/0.01) | coded |
+| In water a ship's blocks float: each block under water is pushed up by the water it displaces (its volume from the data, water weighing 1 a block), at its own centre, so planks (0.5), wool and envelopes float and stone (2) sinks; the water brakes each block, quadratic in its speed with a little linear drag, so a ship settles at the surface and sinks slowly | data (the volumes), assumed (the water's weight, the Cogtopia core's float drag coefficient of 1, the linear drag of 0.5, a block's submersion by its centre's height, the source surface at 8/9 of its block) | coded |
+| A Hot Air Burner's value panel (on its four sides) sets the most hot air it gives, 0 to 500, scaled by its redstone; a lower setting lifts less, so the ship settles lower | docs ("The input panel can be used to select the maximum Hot Air output"), config (`hot_air_burner_max` 500), assumed (the sides; the top to start) | coded |
+| A Steam Vent fills the balloon above it like a burner, opened and scaled by its redstone level; its value panel sets its full output, 0 to 5000 steam, times the boiler's engine efficiency; it counts as one engine on its boiler, so vents and engines share the heat | docs (its ponder), config (`steam_vent_hot_air_amount` 5000; steam lifts as hot air, `steamStrength` 1.5), assumed (its boiler is the tank right below it; the panel's sides and starting value) | coded |
 | A Steering Wheel turns its shaft a step at a time (45° a click, the other way when sneaking) within 90° either way; a comparator reads its share of that, 0 to 15 | docs (its ponder), assumed (the 90°: its value panel isn't ported) | done: a comparator reads 8 at 45° and 15 at 90°, a click past 90° is refused, a sneak-click turns it back; `adapted`: clicked a step at a time where the original is grabbed and turned with the mouse |
 | An Envelope Encased Shaft is a shaft through an envelope: it turns as a shaft and is airtight, a balloon's wall | docs (its name), data (`#aeronautics:envelope` in the mod's tags) | coded |
 | Honey Glue glues a box as Super Glue does, but only a Physics Assembler takes it: Create's moving structures ignore it, while a ship takes both glues; it leaves the level with the ship and comes back at set-down | docs (its ponder) | done: a raft glued with Honey Glue alone becomes a ship and falls; `assumed`: one in a stack with 99 uses, as Super Glue; its recipe is the mod's: a Spout fills an iron plate with 500 mB of honey |
@@ -125,6 +140,11 @@ dimension and puts nothing back.
 | A Modulating Linked Receiver gives the signal of Redstone Links on its frequencies by their distance: full within its minimum range, nothing past its maximum, in proportion between | docs (its ponder), assumed (straight-line falloff; ranges 2 and 16 blocks when placed) | coded; adapted: a Wrench on its front's upper slot steps the minimum (0, 1, 2, 4 … 256), on the lower one the maximum; no screen |
 | The receivers take their frequencies as Redstone Links do (items on the two slots of the front) | docs ("respect the same item frequencies") | coded |
 | On a flying ship the receivers measure from where they are in the world now, their facing turned with the ship (also for transmitters on ships) | assumed (needed to steer by a beacon) | coded |
+| An Auger Shaft or Auger Cogwheel is a kinetic block along its axis (a shaft; the cog also meshes with cogs), stress impact 0.5; a wrench swaps one for the other, an Industrial Iron Block encases it | docs (its ponder), config (the impact), data (its states `axis`, `encased`, `section`) | coded |
+| Powered, a line of augers carries items along its axis, the way its spin says, and puts them into the block past its far end; hoppers and funnels put items into the shafts in the middle of the line, never into a cog or either end | docs ("Powered Auger Shafts will transport items"; "Items cannot be inserted or extracted from the Auger Cog… or either end"), assumed (1 block a second per 32 RPM; a positive spin carries towards the axis' positive side; the ends are `front` on the positive side and `end` on the negative, `middle` between; nothing is taken out of the middle either) | coded; collecting from harvesting actors is not ported |
+| A Navigation Table holds one Navigation Item (`#simulated:rotate_with_nav_arrow`: a click puts it in, an empty-handed click takes it out, hoppers too) and gives a redstone signal out of the face towards the item's target, weaker as a face turns away: 15 × the cosine of the angle across the four faces round its top, nothing from its top and bottom; a compass points at its lodestone, or at the world spawn in the Overworld | docs (its ponder), data (the tag), assumed (the cosine law, the faces, one item) | coded; the Recovery Compass (its holder's last death) and the Redstone Magnet give nothing yet, and on a flying ship the table reads from its plot |
+| Nameplates side by side with the same facing read as one row (`position` left, middle, right or single); a name tag writes its name along the row, a dye colours the name, honeycomb locks it, and the name is drawn across the row | docs (its tooltip), data (its states), assumed (black text to start; dye and honeycomb used up, the name tag kept; at most 32 plates and 50 characters) | coded; `adapted`: named with a name tag where the original opens an editor; naming the ship (all its nameplates share its name) waits for ship names |
+| Holding the use button on a Handle hangs the player on it, pulled back to where they grabbed it (which breaks a fall) until they let go or are 3 blocks off | docs (its tooltip, "Break a very long fall by grabbing on to a Handle"), assumed (the pull of 0.4 of the gap a tick, the 3 blocks, 6 ticks after the last click heard) | coded; moving a ship by its handle (sneaking) and the scroll to change the distance are not ported |
 | Each block collides with its own shape (slabs, carpets, levers), and weighs its mass whatever the shape; shapes thinner than 1/16 block are thickened, and a block with no shape holds its mass in a tiny core | assumed | coded |
 | Setting down: refused when faster than 5 blocks/s, turning faster than π/2 rad/s, tilted more than 4°, out of the world, or not near the ground | config (the limits), assumed ("near": ground within a block or two under the lowest blocks) | coded |
 | A ship that is set down returns to blocks, squared to the nearest quarter turn, with its glue | docs, assumed (the tolerance is on the tilt only; a turn about the vertical is squared) | done: 151 envelopes back in the world after landing |
@@ -144,7 +164,8 @@ dimension and puts nothing back.
 
 - **Placing and breaking blocks on a flying ship** doesn't work yet: Horizon has no call to use a block, or open its
   menu, at a far position on a player's behalf. Clicks that only change a block's state (burners, levers, doors, a
-  wrench on a propeller) do work. Burners have no value panel yet.
+  wrench on a propeller) do work. A burner's or vent's value panel is set before assembly (or in the plot); on a
+  flying ship it isn't reachable yet.
 - **A Propeller Bearing doesn't turn its sails:** they stay where they are on the ship, drawn still, while it pushes.
   Symmetric Sails don't yet give the drag they give in flight.
 - **Merging** is a real merge: the smaller ship's blocks move into the larger one's plot at once, and no Merging Glue
@@ -152,12 +173,16 @@ dimension and puts nothing back.
 - **The Swivel Bearing** has no value panel yet (its redstone mode is the default, `Unpowered -> Locked`), doesn't
   pass a shaft's rotation through to its ship, doesn't say "Too Fast", and isn't disassembled by itself: a Physics
   Assembler on its ship sets that ship down. Its ship is a ship like any other (it has its own anchor and plot).
-- **Collision:** the world under a ship is whole cubes for the physics (the ship's own blocks have their real shapes),
-  and no block is slippery or fragile.
+- **Collision:** the world under a ship is whole cubes for the physics (the ship's own blocks have their real shapes);
+  their friction is the data's. Fragile blocks break only on the ship, and when it crashes (the original's trigger isn't
+  known). A block's inertia override (Create's Flywheel) isn't used: a ship's inertia comes from its blocks' shapes.
+- **Water:** the push and the drag are this port's model (nothing published measures the original's); a block's
+  submersion is read at its centre, so a turned ship is approximate, and flowing water counts as still water. The
+  mods' block tooltip of physical properties ("Properties:", the weight class, "Slippery", "Fragile") isn't shown.
 - **Placement:** blocks are placed in their default state. The assembler always stands on the floor facing north, and
   a propeller points up until set by a command or wrench.
 - **Only these blocks so far:** Physics Assembler, Hot Air Burner, the 16 envelopes, the Wooden and Andesite
-  Propellers, the Smart Propeller, the Propeller Bearing and its Gyroscopic sibling, Levitite, Pearlescent Levitite and Levitite Blend (with End Stone Powder), the Steam Vent, the 16 Symmetric Sails, the 16 Envelope Encased Shafts, the Steering Wheel, the Throttle Lever, the Mounted Potato Cannon, Simulated's redstone parts (the Redstone Accumulator and Inductor, the Directional Gearshift, the Analog Transmission, the Directional and Modulating Linked Receivers), its sensors (Altitude, Velocity, Gimbal, Optical and Laser Sensors, and the Laser Pointer) and its joints (the Swivel Bearing, the Spring, and Merging Glue as a slime ball), with the mods' recipes for them (74 recipes and 5 tags imported; the rest wait for their blocks). The Linked Typewriter isn't ported yet: its key capture, key binding and screen are a port of their own (on the Lectern Controller's session code).
+  Propellers, the Smart Propeller, the Propeller Bearing and its Gyroscopic sibling, Levitite, Pearlescent Levitite and Levitite Blend (with End Stone Powder), the Steam Vent, the 16 Symmetric Sails, the 16 Envelope Encased Shafts, the Steering Wheel, the Throttle Lever, the Mounted Potato Cannon; Simulated's redstone parts (the Redstone Accumulator and Inductor, the Directional Gearshift, the Analog Transmission, the Directional and Modulating Linked Receivers), its sensors (Altitude, Velocity, Gimbal, Optical and Laser Sensors, and the Laser Pointer), its joints (the Swivel Bearing, the Spring, and Merging Glue as a slime ball), the Auger Shaft and Cogwheel, the Navigation Table, the 16 Nameplates and the 18 Handles; with the mods' recipes for them (116 recipes and 7 tags imported; the rest wait for their blocks). The Linked Typewriter isn't ported yet: its key capture, key binding and screen are a port of their own (on the Lectern Controller's session code).
 - **Storage plots** sit near the world border (x from 29 000 000), one 256-block square per ship. Near the top or bottom
   of the world, the anchor that draws a ship stays at the limit.
 - **The numbers marked `assumed`** in the table are this port's, not the original's.
@@ -165,13 +190,17 @@ dimension and puts nothing back.
 ## Plan
 
 1. **Live ships** (in place, except placing and breaking blocks on a flying ship, which waits for a Horizon API).
-2. **Data and environment.** Done: recipes and tags, drag, burner redstone, real collision shapes for a ship's blocks.
-   Still to do: physics block properties and floating materials as data, water buoyancy, the burner's value panel.
+2. **Data and environment.** Done: recipes and tags, drag, burner redstone, real collision shapes for a ship's blocks,
+   physics block properties and floating materials as data (mass, volume, friction, restitution, fragile, levitite
+   and end stone), water buoyancy and drag, the burner's and the vent's value panels. Still to do: the physical
+   properties tooltip, and the value panels on a flying ship.
 3. **Flight content:**
    - the Propeller Bearing with Simulated's symmetric sails, the Smart and Gyroscopic propellers;
    - the Steering Wheel and Throttle Lever;
    - Merging Glue, and joining ships (coded: a slime ball merges two ships).
 4. **Simulated's mechanisms:**
+   - done: the Auger Shaft and Cogwheel, the Navigation Table, Nameplates and Handles (their rows above say what is
+     still missing);
    - joints (the Swivel Bearing and the Spring are coded), the Torsion Spring, ropes, docking and magnets;
    - the Portable Engines (the redstone parts are in, but for the Linked Typewriter; the sensors are in, without their value panels, UIs and filters);
    - the Physics Staff and Plunger Launcher.

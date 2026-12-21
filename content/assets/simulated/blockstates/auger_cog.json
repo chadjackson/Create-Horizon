@@ -1,0 +1,64 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "axis": "x",
+        "encased": "false"
+      },
+      "apply": {
+        "model": "simulated:block/auger_cog",
+        "x": 90,
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "x",
+        "encased": "true"
+      },
+      "apply": {
+        "model": "simulated:block/auger_cog_encased",
+        "x": 90,
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "y",
+        "encased": "false"
+      },
+      "apply": {
+        "model": "simulated:block/auger_cog"
+      }
+    },
+    {
+      "when": {
+        "axis": "y",
+        "encased": "true"
+      },
+      "apply": {
+        "model": "simulated:block/auger_cog_encased"
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "encased": "false"
+      },
+      "apply": {
+        "model": "simulated:block/auger_cog",
+        "x": 90
+      }
+    },
+    {
+      "when": {
+        "axis": "z",
+        "encased": "true"
+      },
+      "apply": {
+        "model": "simulated:block/auger_cog_encased",
+        "x": 90
+      }
+    }
+  ]
+}

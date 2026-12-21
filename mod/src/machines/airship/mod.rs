@@ -9,7 +9,7 @@
 //!   block next to it, and every glue box touching those, give the blocks of the ship (`docs`, "Use Super Glue or
 //!   Honey Glue to select a group of blocks"). They leave the world as one structure (Create's `Contraption`
 //!   layout, `contraption::capture`), local to the assembler's cell, and become one Rapier body whose blocks each
-//!   weigh what `rules::mass_of` says.
+//!   weigh, slide and bounce as the data says (`rules::airship_physics`).
 //! - **The server owns it.** Each level tick, every ship of the level: the world blocks round it are made static
 //!   colliders, its burners' balloons and its propellers push it (`apply_force_at`), and the level's physics world
 //!   takes one step of one tick (sable-core drops the forces after each step).
@@ -22,13 +22,16 @@
 //! - **Set down** by a click on any Physics Assembler on it, when slow, level and near the ground (`rules::may_set_down`).
 
 pub mod joints;
+mod fragile;
 pub mod plot;
+mod water;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use cogtopia_physics_api::{BlockCollider, BodyDesc, BodyId, ForceSink, PhysicsWorld, StepConfig};
 use create_kinetics::rules::airship::{self as rules, Balloon};
+use create_kinetics::rules::airship_physics as physics;
 use create_kinetics::rules::airship_plot as plots;
 use create_kinetics::rules::collider::Quat;
 use create_kinetics::rules::contraption::{State, Transform};
@@ -125,6 +128,43 @@ pub const BLOCKS: &[&str] = &[
     joints::LINK,
     joints::MERGING_GLUE,
     joints::SPRING,
+    "simulated:auger_shaft",
+    "simulated:auger_cog",
+    "simulated:navigation_table",
+    "simulated:white_nameplate",
+    "simulated:orange_nameplate",
+    "simulated:magenta_nameplate",
+    "simulated:light_blue_nameplate",
+    "simulated:yellow_nameplate",
+    "simulated:lime_nameplate",
+    "simulated:pink_nameplate",
+    "simulated:gray_nameplate",
+    "simulated:light_gray_nameplate",
+    "simulated:cyan_nameplate",
+    "simulated:purple_nameplate",
+    "simulated:blue_nameplate",
+    "simulated:brown_nameplate",
+    "simulated:green_nameplate",
+    "simulated:red_nameplate",
+    "simulated:black_nameplate",
+    "simulated:iron_handle",
+    "simulated:copper_handle",
+    "simulated:white_handle",
+    "simulated:orange_handle",
+    "simulated:magenta_handle",
+    "simulated:light_blue_handle",
+    "simulated:yellow_handle",
+    "simulated:lime_handle",
+    "simulated:pink_handle",
+    "simulated:gray_handle",
+    "simulated:light_gray_handle",
+    "simulated:cyan_handle",
+    "simulated:purple_handle",
+    "simulated:blue_handle",
+    "simulated:brown_handle",
+    "simulated:green_handle",
+    "simulated:red_handle",
+    "simulated:black_handle",
     "aeronautics:white_envelope_encased_shaft",
     "aeronautics:orange_envelope_encased_shaft",
     "aeronautics:magenta_envelope_encased_shaft",
@@ -185,6 +225,9 @@ pub const BLOCK_ENTITIES: &[&str] =
       "simulated:altitude_sensor", "simulated:velocity_sensor", "simulated:gimbal_sensor", "simulated:optical_sensor",
       "simulated:laser_sensor", "simulated:laser_pointer",
       joints::SWIVEL, joints::SPRING,
+      // The burner and the vent keep their value panel's setting (`ScrollValue`).
+      rules::BURNER, rules::STEAM_VENT,
+      "simulated:auger_shaft", "simulated:auger_cog", "simulated:navigation_table", "simulated:white_nameplate", "simulated:orange_nameplate", "simulated:magenta_nameplate", "simulated:light_blue_nameplate", "simulated:yellow_nameplate", "simulated:lime_nameplate", "simulated:pink_nameplate", "simulated:gray_nameplate", "simulated:light_gray_nameplate", "simulated:cyan_nameplate", "simulated:purple_nameplate", "simulated:blue_nameplate", "simulated:brown_nameplate", "simulated:green_nameplate", "simulated:red_nameplate", "simulated:black_nameplate",
       "aeronautics:white_envelope_encased_shaft",
       "aeronautics:orange_envelope_encased_shaft",
       "aeronautics:magenta_envelope_encased_shaft",
@@ -360,13 +403,15 @@ fn body_desc(moving: &Moving, translation: DVec3, rotation: DQuat) -> BodyDesc {
         let boxes: Vec<([f64; 3], [f64; 3])> = shape.iter().map(|b| (b.min, b.max)).collect();
         let cell = IVec3::new(block.local[0], block.local[1], block.local[2]);
         let at = cell.as_dvec3();
-        for c in rules::collider_boxes(&boxes, rules::mass_of(&block.state.name)) {
+        // Mass, friction and restitution from the data (`rules::airship_physics`), for the block's state.
+        let physics = physics::physics_of(&block.state.name, &|k| block.state.get(k).map(str::to_owned));
+        for c in rules::collider_boxes(&boxes, physics.mass) {
             desc.blocks.push(BlockCollider {
                 block: cell,
                 min: at + DVec3::from_array(c.min),
                 max: at + DVec3::from_array(c.max),
-                friction: 0.6,
-                restitution: 0.0,
+                friction: physics.friction,
+                restitution: physics.restitution,
                 density: c.density,
             });
         }
@@ -553,7 +598,7 @@ fn read_parts(nbt: &Compound) -> (Vec<Burner>, Vec<Propeller>, Vec<f64>) {
         .filter_map(|c| {
             Some(Burner {
                 local: pos_of(util::get(c, "Local"))?,
-                output: double_of(c, "Output").clamp(0.0, rules::BURNER_MAX),
+                output: double_of(c, "Output").clamp(0.0, rules::VENT_MAX.max(rules::BURNER_MAX)),
                 on: util::boolean(c, "On"),
                 power: 15,
             })
@@ -699,7 +744,8 @@ fn assemble(host: &mut dyn Host, assembler: Pos, who: u128) -> bool {
     for (pos, state) in &found {
         if state.name == rules::BURNER {
             let on = host.neighbor_signal(dimension, *pos) > 0 || state.get("powered") == Some("true");
-            burners.push(Burner { local: local_of(*pos), output: rules::BURNER_DEFAULT, on, power: 15 });
+            let output = panel_at(&*host, *pos, rules::BURNER);
+            burners.push(Burner { local: local_of(*pos), output, on, power: 15 });
         } else if state.name == rules::STEAM_VENT {
             let power = host.neighbor_signal(dimension, *pos).clamp(0, 15) as u8;
             let output = vent_output(&*host, *pos, None);
@@ -797,7 +843,8 @@ fn world_box(min: Pos, max: Pos, position: DVec3, rotation: DQuat, margin: i32) 
 }
 
 /// The world's solid blocks in `b`, for colliders (Create's `solid`: a block with a collision shape).
-fn solid_cells(host: &dyn Host, b: [i32; 6]) -> Vec<IVec3> {
+/// The world's solid cells in box `b`, each with its friction (`rules::airship_physics`).
+fn solid_cells(host: &dyn Host, b: [i32; 6]) -> Vec<(IVec3, f64)> {
     let mut out = Vec::new();
     let mut looked = 0usize;
     for x in b[0]..=b[3] {
@@ -813,7 +860,7 @@ fn solid_cells(host: &dyn Host, b: [i32; 6]) -> Vec<IVec3> {
                     continue;
                 }
                 if engine::solid(&State::parse(&name)) {
-                    out.push(IVec3::new(x, y, z));
+                    out.push((IVec3::new(x, y, z), physics::physics_of_name(&name).friction));
                 }
             }
         }
@@ -832,6 +879,8 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
         }
         return;
     }
+    // Fragile blocks a crash broke last tick, before any ship table is locked.
+    fragile::flush(host, dimension);
     // Colliders of the world round each ship, then forces, then one step for the level.
     let mut levels = lock(&LEVELS);
     let level = levels.entry(dimension.to_owned()).or_default();
@@ -867,11 +916,21 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
         let Some((position, rotation)) = world.body_world_transform(ship.body) else { continue };
         let b = world_box(ship.min, ship.max, position, rotation, TERRAIN_MARGIN);
         if level.read.get(id) != Some(&b) {
-            let cells = solid_cells(&*host, b);
-            world.add_static_blocks(cells);
+            // The world's blocks, each sliding as the data says (ice is slippery, honey and soul sand sticky).
+            let mut by_friction: Vec<(f64, Vec<IVec3>)> = Vec::new();
+            for (cell, friction) in solid_cells(&*host, b) {
+                match by_friction.iter_mut().find(|(f, _)| *f == friction) {
+                    Some((_, cells)) => cells.push(cell),
+                    None => by_friction.push((friction, vec![cell])),
+                }
+            }
+            for (friction, cells) in by_friction {
+                world.add_static_blocks_with_friction(cells, friction);
+            }
             level.read.insert(*id, b);
         }
         apply_forces(world, ship, position, rotation);
+        water::apply(&*host, world, ship, position, rotation, now);
     }
     // The joints between ships (`joints.rs`): their forces, before the step.
     joints::step(world, &ships, dimension, now);
@@ -900,6 +959,7 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
             frames.push((p.index, (p.origin, pose, com)));
         }
         follow(host, *id, ship, &pose, now);
+        fragile::after_step(*id, ship, Some(pose.velocity), position, rotation);
     }
     {
         let mut table = lock(&FRAMES);
@@ -942,17 +1002,24 @@ fn apply_forces(world: &mut SableWorld, ship: &mut Ship, position: DVec3, rotati
         }
     }
     let velocity = world.state(body).map_or(DVec3::ZERO, |s| s.linear_velocity);
-    // Levitite: holds the ship up (never more than its weight) and resists slow motion, at the levitite's centre.
-    let levitite: Vec<Pos> = ship.cells.iter().filter(|(_, name)| rules::is_levitite(name)).map(|(p, _)| *p).collect();
-    if !levitite.is_empty() {
+    // Floating materials that lift (levitite, end stone: the data's `floating_materials`): they hold the ship up (never
+    // more than its weight) and resist slow motion, at their blocks' centre.
+    let mut floats: Vec<(&'static physics::Floating, f64)> = Vec::new();
+    let (mut mid, mut n) = (DVec3::ZERO, 0.0);
+    for (p, name) in &ship.cells {
+        let Some((f, scale)) = physics::lift_of(name) else { continue };
+        match floats.iter_mut().find(|(m, _)| m.id == f.id) {
+            Some((_, count)) => *count += scale,
+            None => floats.push((f, scale)),
+        }
+        mid += DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2]));
+        n += 1.0;
+    }
+    if !floats.is_empty() {
         let mass = world.state(body).map_or(0.0, |s| s.mass);
-        let force = DVec3::from_array(rules::levitite_force(levitite.len(), mass, velocity.to_array()));
+        let force = DVec3::from_array(physics::floating_force(&floats, mass, velocity.to_array()));
         if force.length_squared() > 0.0 {
-            let n = levitite.len() as f64;
-            let mid = levitite.iter().fold(DVec3::ZERO, |a, p| a + DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2])))
-                / n
-                + DVec3::splat(0.5);
-            world.apply_force_at(body, force, position + rotation * mid);
+            world.apply_force_at(body, force, position + rotation * (mid / n + DVec3::splat(0.5)));
             pushed = true;
         }
     }
@@ -1260,6 +1327,8 @@ fn plot_step(host: &mut dyn Host, ship: &mut Ship, now: i64) {
         let powered = text.is_some_and(|t| t.contains("powered=true"));
         b.on = powered || host.neighbor_signal(dimension, w) > 0;
         b.power = 15;
+        // Its value panel, set in the plot like any block's.
+        b.output = panel_at(&*host, w, rules::BURNER);
     }
     for pr in &mut ship.propellers {
         let w = plots::to_plot(origin, pr.local);
@@ -1403,7 +1472,7 @@ fn refreshed_burners(moving: &Moving, old: &[Burner]) -> Vec<Burner> {
         .filter(|b| rules::is_lifter(&b.state.name))
         .map(|b| old.iter().find(|o| o.local == b.local).cloned().unwrap_or(Burner {
             local: b.local,
-            output: if b.state.name == rules::STEAM_VENT { 0.0 } else { rules::BURNER_DEFAULT },
+            output: if b.state.name == rules::STEAM_VENT { 0.0 } else { rules::panel_output(rules::BURNER, panel_of(b.data.as_ref())) },
             on: b.state.get("powered") == Some("true"),
             power: if b.state.name == rules::STEAM_VENT { 0 } else { 15 },
         }))
@@ -1721,9 +1790,21 @@ fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     draw.pop();
 }
 
-/// A Steam Vent's output at `at`: [`rules::VENT_MAX`] times the efficiency of the boiler below it, as Create's steam
-/// engines share a boiler (`Boiler::engine_efficiency`; `assumed`: the tank is right below the vent). With `now`, the
-/// vent also counts as one engine on that boiler, so vents and engines share its heat.
+/// The number a burner's or vent's value panel is set to (`ScrollValue` in its block entity), if it was ever set.
+fn panel_of(nbt: Option<&Compound>) -> Option<i32> {
+    nbt.filter(|n| util::has(n, super::value_box::SCROLL_VALUE)).map(|n| crate::int(n, super::value_box::SCROLL_VALUE))
+}
+
+/// What the burner or vent at `at` is set to give at most (its value panel).
+fn panel_at(host: &dyn Host, at: Pos, block: &str) -> f64 {
+    let entity = host.mod_block_entity(at);
+    rules::panel_output(block, panel_of(entity.as_ref().map(|e| &e.nbt)))
+}
+
+/// A Steam Vent's output at `at`: its value panel's setting (at most [`rules::VENT_MAX`]) times the efficiency of the
+/// boiler below it, as Create's steam engines share a boiler (`Boiler::engine_efficiency`; `assumed`: the tank is
+/// right below the vent). With `now`, the vent also counts as one engine on that boiler, so vents and engines share
+/// its heat.
 fn vent_output(host: &dyn Host, at: Pos, now: Option<i64>) -> f64 {
     use crate::machines::steam_engine_boiler as boiler;
     let below = [at[0], at[1] - 1, at[2]];
@@ -1731,7 +1812,7 @@ fn vent_output(host: &dyn Host, at: Pos, now: Option<i64>) -> f64 {
     if let Some(now) = now {
         boiler::register(host.dimension(), tank.controller, at, boiler::Attached::Engine, now);
     }
-    rules::VENT_MAX * f64::from(tank.boiler.engine_efficiency(tank.size).clamp(0.0, 1.0))
+    panel_at(host, at, rules::STEAM_VENT) * f64::from(tank.boiler.engine_efficiency(tank.size).clamp(0.0, 1.0))
 }
 
 /// Where a propeller points: its `facing`; for a Smart Propeller, which has none, its pivot (`axis`), as east or south.
@@ -1885,6 +1966,10 @@ impl Hooks for Airships {
         if rules::is_propeller(event.block) {
             return Some((event.block.to_owned(), crate::kinetic::new_entity()));
         }
+        if rules::is_lifter(event.block) {
+            // Its value panel's number, the top of its range until set (`machines/value_box.rs` writes it).
+            return Some((event.block.to_owned(), Compound::new()));
+        }
         (event.block == ANCHOR).then(|| (ANCHOR.to_owned(), Compound::new()))
     }
 
@@ -1912,6 +1997,10 @@ impl Hooks for Airships {
     }
 
     fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        if rules::is_lifter(&event.entity.id) {
+            // The client draws the value panel from it.
+            return Some(event.entity.nbt.clone());
+        }
         if event.entity.id != ANCHOR {
             return None;
         }
