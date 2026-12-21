@@ -500,7 +500,10 @@ impl Hooks for Parts {
         match event.entity.id.as_str() {
             AUGER_SHAFT | AUGER_COG => {
                 let section = host.block_property(event.pos, "section").unwrap_or_default();
-                if rules::takes_items(&event.entity.id, &section) && first_item(event.entity).is_none() {
+                // `docs` ("Moving %s stacks / second"): an auger carries a stack, so a shaft in the middle takes items
+                // while it is empty or holds the same item (the slot's own size caps it).
+                let joins = first_item(event.entity).is_none_or(|held| util::same_item(&held, event.stack));
+                if rules::takes_items(&event.entity.id, &section) && joins {
                     Flow::Continue
                 } else {
                     Flow::Cancel
