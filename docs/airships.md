@@ -50,7 +50,9 @@ burner in its floor. The ship rises until lift and weight balance.
 python tools/aeronautics_art.py <the jar> <instance folder>
 ```
 
-It writes a resource pack of the three mods' own models, textures and text into that instance, and turns it on. With
+It writes a resource pack of the three mods' own models, textures and text into that instance, and turns it on. The
+pack also holds the mods' Ponder structures and texts, which the port's Ponder scenes for the three mods play on
+(below): rerun it after updating, or the scenes aren't listed. With
 `--out <folder>` instead of the instance it only writes the pack there and checks it (`--create-jar <Create's jar>`
 also checks what the mods borrow from Create). Before writing, it matches every block and item of the port to its art
 (all of them but the invisible ship anchor have some), leaves out a mod block state file whose states don't fit the
@@ -241,6 +243,24 @@ the Borehead Bearing: `rules/borehead.rs`, `machines/borehead.rs`).
 | On a flying ship the bearing (in its plot) cuts the world where its wheels really are, turned with the ship | assumed (needed to tunnel with a ship) | coded |
 | The Rock Cutting Wheel weighs 4 mass units | data (`#sable:super_heavy`) | coded |
 
+### Ponder
+
+The mods' 54 Ponder scenes, in the port's Ponder library beside Create's (`rules/ponder_airship/` holds the
+storyboards and their tests, `mod/src/ponder/airship.rs` the glue). Each storyboard is the port's: what happens when
+was written from the scene's texts and what its structure file holds, never from the mods' code. The structures and
+the texts are read at run time from the player's resource pack (`tools/aeronautics_art.py`, above); none of either is
+in the repository or the package. `/createdebug ponder` tells how many were listed and whether the last one opened
+found its structure.
+
+| Behaviour | Evidence | Status |
+|---|---|---|
+| The library lists a scene for every header in the mods' language files (35 of Simulated's, 16 of Aeronautics', 3 of Offroad's) after Create's, under its own title, when the player's pack is on; without it none is listed | docs (the language keys `<ns>.ponder.<scene>.header`) | coded |
+| A scene plays its captions (`.text_1` onwards, each once, in order, worded from the pack) over the blocks of its structure (`assets/<ns>/ponder/<path>.nbt`, from the pack), revealing, moving and turning them as its storyboard says; a block the port doesn't have is drawn as a gray block | docs (the texts), data (the structures' blocks) | coded |
+| Holding W over an item with a scene opens it ("Hold [W] to Ponder"): levitite and its blend, the Hot Air Burner, envelopes, the Steam Vent, propeller bearings and propellers, the Mounted Potato Cannon, the Physics Assembler, Honey Glue, the Docking Connector, ropes, the Swivel Bearing, Symmetric Sails, the sensors, the redstone parts, the Analog Transmission, the Directional Gearshift, the Torsion Spring, the Auger Shaft, the Steering Wheel and Throttle Lever; and the Nozzle, the Portable Engine, Offroad's Borehead Bearing and Rock Cutting Wheel, which aren't ported | docs (which block each scene's texts are about) | coded |
+| The mods' five tags are in the index: Breaks When Crystallizing (clay, mud, packed mud, coarse dirt), Navigation Items (the Redstone Magnet, compass, recovery compass), Physics Behavior, Physics Sensor Blocks and Thrust Producing Blocks | docs (the tags' names and descriptions), data (`#aeronautics:levitite_breakable`, `#simulated:rotate_with_nav_arrow`), assumed (which blocks the last three hold, from their descriptions; their icons) | coded |
+| The timing, camera, outlines and motions of every scene, and the speeds and angles they show (a rotor at 18° a tick, tilts of 12 to 20°, the moves of ships across their plates, the drives' RPM where the structure saves none) | assumed | coded |
+| Scenes that show flight (levitite, propellers, gyroscopic bearings, air pressure, nozzle, sails, the assembler's contraptions, swivels, ropes, docking, magnets, sensors on the move, the Borehead Bearing) move their contraption a few blocks as a set motion over its plate; hot air and steam fill a balloon as outlines; ropes and lasers are lines; Nixie Tubes show no number. Each scene says why in its `adapted` note (`rules/ponder_airship/`) | assumed | adapted |
+
 ## Differences from the original
 
 - **Using a block on a flying ship** that opens a menu, or uses the held item on it (a bucket, a dye), doesn't work:
@@ -307,4 +327,5 @@ the Borehead Bearing: `rules/borehead.rs`, `machines/borehead.rs`).
    on a ship (coded). Still to do: the Suspension Strength panel.
 6. **Polish:** done: art and text from the player's jar (every block and item, checked), goggle readouts (Create's
    goggles and the Aviator's Goggles' entry point), the mods' config files, and drafts of the Horizon API requests
-   (`docs/horizon-api-requests.md`). Still to do: ponder scenes, multiplayer, performance.
+   (`docs/horizon-api-requests.md`). Done too: the 54 Ponder scenes, as the port's storyboards
+   (coded). Still to do: multiplayer, performance.

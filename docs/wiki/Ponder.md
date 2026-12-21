@@ -34,3 +34,8 @@ arm, deployer, bearing and pulley movement, train stations (parrots, minecarts a
 particles, funnel flaps, and belt items that are removed again. A scene using those plays without
 that part. The hint boxes (`showControls`) draw only a small gold cross, not Create's mouse and
 item icons.
+
+The airship mods' 54 scenes (Simulated, Aeronautics and Offroad) join the library when the player's resource pack of
+the Aeronautics jar is on (`python tools/aeronautics_art.py <jar> <instance>`, which copies their structures and
+texts). Their storyboards are this port's own, written from the scenes' texts and structures: see
+[docs/airships.md](https://github.com/leanwrldd/Create-Horizon/blob/main/docs/airships.md#ponder).

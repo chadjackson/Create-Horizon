@@ -17,9 +17,11 @@ use crate::compat::{
 
 use super::scene::Pos;
 
-/// Create's structure file `assets/create/ponder/<path>.nbt`: gzip around a structure's NBT.
+/// Create's structure file `assets/create/ponder/<path>.nbt`: gzip around a structure's NBT. A path `<ns>:<path>` is
+/// another mod's, `assets/<ns>/ponder/<path>.nbt` (the airship mods' scenes, `super::airship`).
 pub fn load(host: &dyn Host, path: &str) -> Option<Structure> {
-    let bytes = host.client_resources().read(&format!("assets/create/ponder/{path}.nbt"))?;
+    let (namespace, path) = path.split_once(':').unwrap_or(("create", path));
+    let bytes = host.client_resources().read(&format!("assets/{namespace}/ponder/{path}.nbt"))?;
     let mut raw = Vec::new();
     flate2::read::GzDecoder::new(bytes.as_slice()).take(64 * 1024 * 1024).read_to_end(&mut raw).ok()?;
     let (_, root) = schematic_nbt::read(&raw).ok()?;

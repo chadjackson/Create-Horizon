@@ -22,7 +22,9 @@ What is taken, and what is checked before anything is written:
   file, or its item model (the port's item model names the block's model, which the pack replaces, where the mod has
   no item model of its own, as for the dyed Symmetric Sails);
 - every model, parent, texture and OBJ material the pack's files name must be in the pack, in the port's own content,
-  in Create's jar (`create:`) or in vanilla (`minecraft:`, not checked).
+  in Create's jar (`create:`) or in vanilla (`minecraft:`, not checked);
+- the Ponder scenes' structures (`ponder/`): the port's Ponder library plays its own storyboards for the three mods on
+  them (`mod/src/ponder/airship.rs`); without the pack those scenes aren't listed.
 """
 import hashlib
 import io
@@ -36,7 +38,8 @@ PACK = "aeronautics-art"
 NAMESPACES = ("aeronautics", "simulated", "offroad")
 # The bundled jars (META-INF/jarjar/<prefix>...): their art only.
 INNER = ("dev.eriksonn.aeronautics.", "dev.simulated_team.simulated.", "dev.ryanhcode.offroad.")
-PARTS = ("blockstates/", "models/", "textures/", "lang/")
+# `ponder/`: the Ponder scenes' structure files, which the port's storyboards (`rules/ponder_airship`) are played on.
+PARTS = ("blockstates/", "models/", "textures/", "lang/", "ponder/")
 CONTENT = Path(__file__).resolve().parent.parent / "content"
 # Models every game has without a file.
 BUILTIN = {"minecraft:builtin/generated", "minecraft:builtin/entity", "builtin/generated", "builtin/entity"}
