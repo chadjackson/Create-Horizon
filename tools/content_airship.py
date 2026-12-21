@@ -264,6 +264,16 @@ for colour in COLOURS:
     names["aeronautics"][f"block.aeronautics.{name}"] = title
     tab["aeronautics"].append(f"aeronautics:{name}")
 
+# Honey Glue: an item like Super Glue (one in a stack, 99 uses: `assumed` Super Glue's), glue only Physics Assemblers take.
+write(ROOT / "data" / "simulated" / "horizon" / "item" / "honey_glue.json",
+      {"template": "minecraft:iron_ingot", "max_stack_size": 1, "components": {"minecraft:max_damage": 99}})
+write(ROOT / "assets" / "simulated" / "models" / "item" / "honey_glue.json",
+      {"parent": "minecraft:item/generated", "textures": {"layer0": "minecraft:item/honeycomb"}})
+write(ROOT / "assets" / "simulated" / "items" / "honey_glue.json",
+      {"model": {"type": "minecraft:model", "model": "simulated:item/honey_glue"}})
+names["simulated"]["item.simulated.honey_glue"] = "Honey Glue"
+tab["simulated"].append("simulated:honey_glue")
+
 # The port's own lines (the mods' language files are their art and stay in their jar).
 names["simulated"].update({
     "simulated.gui.assembly.exception.nothing_glued": "Glue the blocks to assemble with Super Glue first",

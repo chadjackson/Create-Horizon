@@ -19,6 +19,7 @@
   "block.simulated.throttle_lever": "Throttle Lever",
   "block.simulated.white_symmetric_sail": "Symmetric Sail",
   "block.simulated.yellow_symmetric_sail": "Yellow Symmetric Sail",
+  "item.simulated.honey_glue": "Honey Glue",
   "itemGroup.simulated.base": "Create Simulated",
   "simulated.gui.assembly.exception.couldNotAlign": "Could not align Simulated Contraption to disassemble!",
   "simulated.gui.assembly.exception.nothing_glued": "Glue the blocks to assemble with Super Glue first",

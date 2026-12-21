@@ -72,6 +72,8 @@ const SPIN: &str = "Spin";
 const TIME: &str = "Time";
 const BURNERS: &str = "Burners";
 const PROPELLERS: &str = "Propellers";
+/// The anchor's saved Honey Glue boxes.
+const HONEY: &str = "Honey";
 const HOT_AIR: &str = "HotAir";
 const PLOT_INDEX: &str = "PlotIndex";
 const PLOT_ORIGIN: &str = "PlotOrigin";
@@ -223,6 +225,8 @@ struct Ship {
     data_at: i64,
     /// The shape table's version the body was built with ([`crate::solid::shapes::version`]).
     shapes_at: u64,
+    /// Its Honey Glue (relative to its anchor), taken from the level at assembly and put back at set-down.
+    honey: Vec<create_kinetics::rules::super_glue::GlueBox>,
     /// The pose a tick ago, for the solid registry's carry.
     prev: Option<(DVec3, DQuat)>,
     /// The game time the anchor's data was saved at when this ship was read from it.
@@ -513,6 +517,9 @@ fn anchor_data(id: u64, ship: &Ship, pose: &Pose) -> Compound {
     c.insert(engine::RUNNING.into(), Tag::Byte(1));
     c.insert(engine::CONTRAPTION.into(), Tag::Compound(ship.moving.to_nbt(false)));
     c.insert(SHIP_ID.into(), Tag::Long(id as i64));
+    if !ship.honey.is_empty() {
+        c.insert(HONEY.into(), super::super_glue::boxes_tag(&ship.honey));
+    }
     if let Some(p) = &ship.plot {
         c.insert(PLOT_INDEX.into(), Tag::Int(p.index as i32));
         c.insert(PLOT_ORIGIN.into(), pos_tag(p.origin));
@@ -540,7 +547,11 @@ fn sub(a: Pos, b: Pos) -> Pos {
 /// The glued cells of a ship assembled at `assembler`: the glue boxes holding it or a block next to it, and the
 /// glue boxes touching those (as Create's glue holds a structure together).
 fn glued_cells(host: &mut dyn Host, assembler: Pos) -> Vec<Pos> {
-    let set = super::super_glue::load(host);
+    // Super Glue and Honey Glue alike (`docs`: Honey Glue "exclusively attaches to Simulated Contraptions"; overlapping
+    // boxes of either join).
+    let mut boxes = super::super_glue::load(host).boxes;
+    boxes.extend(super::super_glue::load_kind(host, super::super_glue::Kind::Honey).boxes);
+    let set = create_kinetics::rules::super_glue::GlueSet::new(boxes);
     let touches = |b: &create_kinetics::rules::super_glue::GlueBox, p: Pos| (0..3).all(|i| p[i] >= b.min[i] - 1 && p[i] <= b.max[i] + 1);
     let mut chosen: Vec<usize> = set.boxes.iter().enumerate().filter(|(_, b)| touches(b, assembler)).map(|(i, _)| i).collect();
     let mut grew = true;
@@ -635,6 +646,12 @@ fn assemble(host: &mut dyn Host, assembler: Pos, who: u128) -> bool {
         }
     }
     let moving = engine::capture(host, assembler, &found, &[], &local_of);
+    // Its Honey Glue leaves the level with it, as Super Glue does (`engine::capture`).
+    let cells: Vec<Pos> = found.iter().map(|(p, _)| *p).collect();
+    let honey: Vec<create_kinetics::rules::super_glue::GlueBox> = super::super_glue::capture_honey(host, &cells, &cells, [0; 3])
+        .into_iter()
+        .map(|g| create_kinetics::rules::super_glue::GlueBox::span(local_of(g.min), local_of(g.max)))
+        .collect();
     engine::remove_from_world(host, &moving, &|local| add(local, assembler), &mut |_, _, _| false);
     let translation = DVec3::new(f64::from(assembler[0]), f64::from(assembler[1]), f64::from(assembler[2]));
     let desc = body_desc(&moving, translation, DQuat::IDENTITY);
@@ -670,6 +687,7 @@ fn assemble(host: &mut dyn Host, assembler: Pos, who: u128) -> bool {
         anchor: None,
         data_at: i64::MIN,
         shapes_at: 0,
+        honey,
         prev: None,
         born_from: now,
         plot: None,
@@ -1054,6 +1072,7 @@ fn revive(host: &mut dyn Host, pos: Pos, entity: &ModBlockEntity) {
         anchor: Some(pos),
         data_at: util::game_time(&*host),
         shapes_at: 0,
+        honey: super::super_glue::boxes_of_tag(util::get(&entity.nbt, HONEY)),
         prev: None,
         born_from: pose.time,
         plot: saved_plot(&entity.nbt),
@@ -1284,6 +1303,7 @@ fn split_off(world: &mut SableWorld, dimension: &str, moving: Moving, pose: (DVe
         anchor: None,
         data_at: i64::MIN,
         shapes_at: 0,
+        honey: Vec::new(),
         prev: None,
         born_from: 0,
         plot: None,
@@ -1491,6 +1511,7 @@ fn set_down(host: &mut dyn Host, id: u64, who: u128) {
     let transform = Transform::from_angle(origin, Axis::Y, quarters as f32 * 90.0);
     engine::place_in_world(host, &moving, &transform, &mut |_, _, _| false);
     super::super_glue::restore(host, &moving.glue, &transform);
+    super::super_glue::restore_honey(host, &ship.honey, &transform);
     util::create_sound_at(host, "contraption_disassemble", origin, 1.0, 1.0);
 }
 

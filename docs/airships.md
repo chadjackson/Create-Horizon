@@ -100,6 +100,7 @@ dimension and puts nothing back.
 | A Steam Vent fills the balloon above it like a burner, opened and scaled by its redstone level, its full output the boiler's engine efficiency times the burner's; it counts as one engine on its boiler, so vents and engines share the heat | docs (its ponder), assumed (its boiler is the tank right below it; its full output is the burner's, as its value panel isn't ported) | coded |
 | A Steering Wheel turns its shaft a step at a time (45° a click, the other way when sneaking) within 90° either way; a comparator reads its share of that, 0 to 15 | docs (its ponder), assumed (the 90°: its value panel isn't ported) | done: a comparator reads 8 at 45° and 15 at 90°, a click past 90° is refused, a sneak-click turns it back; `adapted`: clicked a step at a time where the original is grabbed and turned with the mouse |
 | An Envelope Encased Shaft is a shaft through an envelope: it turns as a shaft and is airtight, a balloon's wall | docs (its name), data (`#aeronautics:envelope` in the mod's tags) | coded |
+| Honey Glue glues a box as Super Glue does, but only a Physics Assembler takes it: Create's moving structures ignore it, while a ship takes both glues; it leaves the level with the ship and comes back at set-down | docs (its ponder) | done: a raft glued with Honey Glue alone becomes a ship and falls; `assumed`: one in a stack with 99 uses, as Super Glue; its recipe (honey poured on Super Glue) waits for fluids |
 | A Throttle Lever gives an analog signal of 0 to 15 like Create's Analog Lever; a wrench inverts it (15 less the level) | docs | done: five clicks give 5, a wrench makes it 10, a sneak-click then 11; `adapted`: set by clicks (click raises, sneak-click lowers) where the original is dragged |
 | A Smart Propeller pushes across its pivot axis, as near straight up as it can, driven through a shaft along that axis; a wrench reverses it | docs (its tooltip), assumed (the shaft, and the wooden propeller's thrust) | coded |
 | Each block collides with its own shape (slabs, carpets, levers), and weighs its mass whatever the shape; shapes thinner than 1/16 block are thickened, and a block with no shape holds its mass in a tiny core | assumed | coded |
@@ -134,7 +135,7 @@ dimension and puts nothing back.
    - the Propeller Bearing with Simulated's symmetric sails, the Smart and Gyroscopic propellers;
    - the Steering Wheel and Throttle Lever;
    - Levitite Blend (the fluid that crystallises) and the Mounted Potato Cannon;
-   - Honey Glue and Merging Glue.
+   - Merging Glue, and joining ships.
 4. **Simulated's mechanisms:**
    - joints, springs, ropes, docking and magnets;
    - the sensors, the redstone parts and the Portable Engines;

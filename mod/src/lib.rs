@@ -691,6 +691,13 @@ impl mod_api::Hooks for Mod {
                 r.item_part(item, parts::CreateItem { id: full });
             }
         }
+        // Simulated's Honey Glue: an item only (`machines/super_glue.rs` handles it).
+        {
+            let full = machines::super_glue::HONEY_ITEM;
+            let item = r.item_key(full);
+            compat::events::note_item(item, full);
+            r.item_part(item, parts::CreateItem { id: full });
+        }
         for &full in machines::airship::BLOCK_ENTITIES {
             let kind = r.block_entity_type(full).blocks(&[full]).build();
             r.block_entity_part(&kind, parts::CreateEntity { id: full }).expect("a native block entity type");
