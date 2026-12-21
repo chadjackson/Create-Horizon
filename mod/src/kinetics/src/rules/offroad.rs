@@ -338,6 +338,44 @@ mod tests {
         assert_eq!(mount_facing(Some("west")), Dir::West);
     }
 
+    /// The ship-local velocity a tire on a mount facing `facing` and turning at `rpm` gives the ship.
+    fn rolls(facing: Dir, rpm: f32) -> [f64; 3] {
+        rolling_direction(facing).map(|v| v * rim_speed(f64::from(rpm), 1.0))
+    }
+
+    #[test]
+    fn a_two_sided_axle_turning_one_way_drives_straight() {
+        use crate::{Axis, Kind, Node, Pos, solve};
+        use std::collections::BTreeMap;
+        // A car's axle as the scene builds it: a mount facing west at x -1 and one facing east at x 4, each driven
+        // through a shaft by its own Creative Motor in the middle (a mount's only shaft is its back), both motors
+        // turning their shafts the same way about +x.
+        let mount = |facing: Dir| Node { impact: MOUNT_IMPACT, ..Node::passive(Kind::shafts(&[facing.opposite()])) };
+        let motor = |facing: Dir, rpm: f32| Node { kind: Kind::Motor(facing), generated: rpm, capacity: 16384.0, impact: 0.0 };
+        let mut nodes: BTreeMap<Pos, Node> = BTreeMap::new();
+        nodes.insert([-1, 0, 0], mount(Dir::West));
+        nodes.insert([0, 0, 0], Node::passive(Kind::Shaft(Axis::X)));
+        // The scene: a motor facing west at -64 shows -64 and turns its shaft at +64 (Create's
+        // `convertToDirection`); one facing east at 64 turns its shaft at +64 too.
+        nodes.insert([1, 0, 0], motor(Dir::West, crate::generators::motor_speed(-64, Dir::West)));
+        nodes.insert([2, 0, 0], motor(Dir::East, crate::generators::motor_speed(64, Dir::East)));
+        nodes.insert([3, 0, 0], Node::passive(Kind::Shaft(Axis::X)));
+        nodes.insert([4, 0, 0], mount(Dir::East));
+        let speeds = solve(&nodes).speeds;
+        let (west, east) = (speeds[&[-1, 0, 0]], speeds[&[4, 0, 0]]);
+        assert_eq!(west, 64.0);
+        assert_eq!(west, east);
+        // Both tires push the ship the same way: it goes straight, along +z.
+        assert_eq!(rolls(Dir::West, west), rolls(Dir::East, east));
+        assert!(rolls(Dir::West, west)[2] > 0.0);
+        // Whatever the speed of one line, a mount at each end of it (west and east) rolls the same way: the roll
+        // depends on the axle's axis and the line's speed, not on which way the mount faces.
+        for rpm in [-128.0, -1.0, 16.0, 256.0] {
+            assert_eq!(rolls(Dir::West, rpm), rolls(Dir::East, rpm));
+            assert_eq!(rolls(Dir::North, rpm), rolls(Dir::South, rpm));
+        }
+    }
+
     #[test]
     fn a_mount_placed_on_a_side_faces_out_of_it() {
         assert_eq!(placement_facing(Dir::East, Dir::North), Dir::East);
