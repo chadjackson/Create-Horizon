@@ -186,7 +186,8 @@ pub fn filter_item(nbt: &Compound, def: &BoxDef, side: Dir) -> Option<ItemStack>
 /// The numbers saved for the box (`ScrollValue`, `FilterAmount`, `UpTo`), with Create's defaults and
 /// `FilteringBehaviour.read`'s migration of a 0 amount.
 pub fn values_of(host: &dyn Host, nbt: &Compound, def: &BoxDef, side: Dir) -> Values {
-    let scroll = if util::has(nbt, SCROLL_VALUE) { int(nbt, SCROLL_VALUE) } else { table::default_value(def) };
+    let key = def.key().unwrap_or(SCROLL_VALUE);
+    let scroll = if util::has(nbt, key) { int(nbt, key) } else { table::default_value(def) };
     let max_stack = filter_item(nbt, def, side)
         .and_then(|stack| host.max_stack_size(&stack.item))
         .map_or(64, |max| max as i32);
@@ -212,13 +213,17 @@ fn play_feedback(host: &mut dyn Host, pos: Pos) {
     host.play_sound("minecraft:block.note_block.iron_xylophone", util::centre(pos), BLOCKS, 0.03, 1.125);
 }
 
-/// `ScrollValueBehaviour.setValue`: saves the number and tells what has to follow it.
-fn write_scroll(host: &mut dyn Host, pos: Pos, block: &str, value: i32) {
+/// `ScrollValueBehaviour.setValue`: saves the number (under the box's key) and tells what has to follow it.
+fn write_scroll(host: &mut dyn Host, pos: Pos, block: &str, key: &str, value: i32) {
     host.change_mod_block_entity(pos, &mut |entity| {
-        if int(&entity.nbt, SCROLL_VALUE) != value || !util::has(&entity.nbt, SCROLL_VALUE) {
-            entity.nbt.insert(SCROLL_VALUE.into(), Tag::Int(value));
+        if int(&entity.nbt, key) != value || !util::has(&entity.nbt, key) {
+            entity.nbt.insert(key.into(), Tag::Int(value));
         }
     });
+    // A Modulating Linked Receiver keeps its minimum within its maximum (`sim_receivers.rs`).
+    if block == super::sim_receivers::MODULATING {
+        super::sim_receivers::order_ranges(host, pos, key);
+    }
     // `ScrollOptionBehaviour` callbacks: a Brass Tunnel passes its mode to the tunnels beside it.
     if block == "create:brass_tunnel" {
         tunnel_distribute::set_mode_group(host, pos, create_kinetics::rules::tunnel_brass::Mode::from_ordinal(value));
@@ -341,7 +346,7 @@ fn apply_settings(host: &mut dyn Host, pos: Pos, block: &str, def: &BoxDef, side
         return;
     };
     match def.kind {
-        Kind::Value { .. } => write_scroll(host, pos, block, next.scroll),
+        Kind::Value { key, .. } => write_scroll(host, pos, block, key, next.scroll),
         Kind::Filter { .. } => {
             let mut current = chute_inv::filter_of(&entity.nbt);
             current.amount = chute_rules::Amount { count: next.count, up_to: next.up_to };
@@ -486,11 +491,12 @@ pub fn decorate(block: &str, nbt: &Compound, tag: &mut Compound) {
         return;
     }
     const KEYS: &[&str] = &[SCROLL_VALUE, FILTER, FILTER_AMOUNT, UP_TO, FILTERS];
-    for key in KEYS {
+    let own = table::boxes(block).iter().filter_map(BoxDef::key);
+    for key in KEYS.iter().copied().chain(own) {
         if !util::has(tag, key)
             && let Some(value) = util::get(nbt, key)
         {
-            tag.insert((*key).into(), value.clone());
+            tag.insert(key.into(), value.clone());
         }
     }
     if block == "create:brass_tunnel" {

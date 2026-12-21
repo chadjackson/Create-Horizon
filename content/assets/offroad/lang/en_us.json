@@ -5,5 +5,6 @@
   "item.offroad.small_tire": "Small Tire",
   "item.offroad.tire": "Tire",
   "item.offroad.tire.placement_error": "Must be placed on the front of a Wheel Mount!",
-  "itemGroup.offroad.base": "Offroad"
+  "itemGroup.offroad.base": "Offroad",
+  "offroad.scroll_option.suspension_strength": "Suspension Strength"
 }

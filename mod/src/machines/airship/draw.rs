@@ -1,0 +1,446 @@
+//! What the client draws of the airship parts that move on their own: the rope between a rope's two ends, the Laser
+//! Pointer's beam, the sails a Propeller Bearing turns on a ship and the tires on a ship's Wheel Mounts (a Wheel Mount
+//! in the world draws its own tire, `machines/wheel_mount.rs`). The shapes are `rules::airship_draw`'s placeholders.
+//!
+//! The client can't read either of the first two kinds of facts itself, so the server tells it:
+//! - **Ropes** ([`ROPES_CHANNEL`]): each rope of the player's dimension with both ends, a world block or a ship's cell
+//!   told by the ship's anchor. The rope is drawn by one block only (its first world end, else its first end's
+//!   anchor), as a parabola hanging by its slack, between where its ends are drawn this frame (a ship's end moves
+//!   with the ship's pose as the client draws the ship).
+//! - **A ship's turning parts** ([`PARTS_CHANNEL`]): the speed of each Propeller Bearing and Wheel Mount on it, and
+//!   each mount's tire and steering, which live in the ship's plot. A ship's structure, which the client draws it
+//!   from, carries no block entity data.
+//!
+//! Each is sent to a player when it changes, and again every 5 s. The Laser Pointer's beam needs nothing more: the
+//! client sees its `powered` state and casts the beam against its own copy of the world, once a tick.
+//!
+//! Differences, for the README: a Propeller Bearing's sails turn as drawn only (they collide and weigh where they are);
+//! a bearing in the world doesn't turn its sails (it doesn't assemble them); a laser on a flying ship isn't drawn (its
+//! block is in the ship's plot); a tire is drawn at its mount's front, not at the suspension's travel.
+
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::{Arc, LazyLock, Mutex};
+
+use create_kinetics::rules::airship as ship_rules;
+use create_kinetics::rules::airship_draw::{self as rules, RopeEnd, RopeLine, ShipPart};
+use create_kinetics::rules::contraption::State;
+use create_kinetics::rules::offroad;
+use create_kinetics::rules::sensors as sensor_rules;
+use create_kinetics::{Dir, Pos};
+use glam::DVec3;
+
+use crate::compat::{
+    BlockEntityDraw, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, Compound, CubeFace, Hooks, Host,
+    NetFromServerEvent, PlayerTickEvent,
+};
+use crate::machines::contraption::{self as engine, Parsed};
+use crate::machines::wheel_mount;
+use crate::util;
+
+use super::{ANCHOR, NEWS_RANGE, RECEIVED, Ship, latest, lock, to_dquat};
+
+/// The ropes of the player's dimension.
+pub const ROPES_CHANNEL: &str = "simulated:ropes";
+/// One ship's turning parts.
+pub const PARTS_CHANNEL: &str = "simulated:ship_parts";
+/// How often an unchanged message is sent again, in ticks.
+const RESEND: i64 = 100;
+/// `assumed`: the rope's placeholder texture.
+const ROPE_SPRITE: &str = "block/brown_wool";
+const BEAM_SPRITE: &str = "block/white_concrete";
+
+struct Draw;
+
+pub fn hooks() -> Box<dyn Hooks> {
+    Box::new(Draw)
+}
+
+fn hash_of(bytes: &[u8]) -> u64 {
+    let mut h = DefaultHasher::new();
+    bytes.hash(&mut h);
+    h.finish()
+}
+
+// --- the server's news ----------------------------------------------------------------------------------------------
+
+struct PartsNews {
+    dimension: String,
+    time: i64,
+    bytes: Vec<u8>,
+    hash: u64,
+}
+
+/// Each ship's turning parts, by its anchor.
+static PARTS: LazyLock<Mutex<HashMap<Pos, PartsNews>>> = LazyLock::new(Mutex::default);
+/// Each dimension's ropes as a message, and the tick they were read at.
+static ROPE_NEWS: LazyLock<Mutex<HashMap<String, (i64, Vec<u8>, u64)>>> = LazyLock::new(Mutex::default);
+/// What each player was sent last: the ropes' hash and when, and each anchor's.
+static SENT_ROPES: LazyLock<Mutex<HashMap<u128, (u64, i64)>>> = LazyLock::new(Mutex::default);
+static SENT_PARTS: LazyLock<Mutex<HashMap<u128, HashMap<Pos, (u64, i64)>>>> = LazyLock::new(Mutex::default);
+
+/// A live ship's turning parts this tick (from the plot step, after its propellers and wheels were read).
+pub(super) fn note_parts(ship: &Ship, dimension: &str, origin: Pos, now: i64) {
+    let Some(anchor) = ship.anchor else { return };
+    let mut parts: Vec<ShipPart> = ship
+        .propellers
+        .iter()
+        .filter(|p| ship.cells.get(&p.local).is_some_and(|name| ship_rules::is_sail_bearing(name)))
+        .map(|p| ShipPart { local: p.local, rpm: p.rpm as f32, tire: 0, steer: 0.0 })
+        .collect();
+    for r in super::wheels::peek(dimension, origin) {
+        parts.push(ShipPart { local: r.local, rpm: r.rpm as f32, tire: super::wheels::tyre_code(r.tyre), steer: r.steer as f32 });
+    }
+    let mut table = lock(&PARTS);
+    if parts.is_empty() {
+        if !table.is_empty() {
+            table.remove(&anchor);
+        }
+        return;
+    }
+    let bytes = rules::encode_parts(anchor, &parts);
+    let hash = hash_of(&bytes);
+    table.insert(anchor, PartsNews { dimension: dimension.to_owned(), time: now, bytes, hash });
+}
+
+/// The ropes of `dimension` as a message, read once a tick.
+fn rope_news(dimension: &str, now: i64) -> (Vec<u8>, u64) {
+    if let Some((at, bytes, hash)) = lock(&ROPE_NEWS).get(dimension)
+        && *at == now
+    {
+        return (bytes.clone(), *hash);
+    }
+    let bytes = rules::encode_ropes(&super::joints::rope_lines(dimension, now));
+    let hash = hash_of(&bytes);
+    lock(&ROPE_NEWS).insert(dimension.to_owned(), (now, bytes.clone(), hash));
+    (bytes, hash)
+}
+
+/// Sends the acting player what changed (or is due again): its dimension's ropes, the parts of the ships near it.
+fn send_news(host: &mut dyn Host) {
+    if host.window() {
+        return;
+    }
+    let Some(player) = host.acting_player() else { return };
+    let dimension = host.dimension().to_owned();
+    let now = util::game_time(&*host);
+    let mut out: Vec<(&'static str, Vec<u8>)> = Vec::new();
+    let (bytes, hash) = rope_news(&dimension, now);
+    {
+        let mut sent = lock(&SENT_ROPES);
+        let empty = hash_of(&rules::encode_ropes(&[]));
+        let last = sent.get(&player.uuid).copied().unwrap_or((empty, now));
+        if last.0 != hash || (hash != empty && now - last.1 >= RESEND) {
+            sent.insert(player.uuid, (hash, now));
+            out.push((ROPES_CHANNEL, bytes));
+        }
+    }
+    {
+        let mut parts = lock(&PARTS);
+        if !parts.is_empty() {
+            parts.retain(|_, p| now - p.time <= 40);
+        }
+        let mut sent = lock(&SENT_PARTS);
+        let seen = sent.entry(player.uuid).or_default();
+        seen.retain(|anchor, _| parts.contains_key(anchor));
+        for (anchor, p) in parts.iter() {
+            if p.dimension != dimension {
+                continue;
+            }
+            let d = [0, 1, 2].map(|i| f64::from(anchor[i]) + 0.5 - player.position[i]);
+            if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > NEWS_RANGE * NEWS_RANGE {
+                continue;
+            }
+            if seen.get(anchor).is_some_and(|&(h, at)| h == p.hash && now - at < RESEND) {
+                continue;
+            }
+            seen.insert(*anchor, (p.hash, now));
+            out.push((PARTS_CHANNEL, p.bytes.clone()));
+        }
+    }
+    for (channel, bytes) in out {
+        let _ = host.net_send_to_player(player.uuid, channel, &bytes);
+    }
+}
+
+// --- the client's copy ------------------------------------------------------------------------------------------------
+
+static CLIENT_ROPES: LazyLock<Mutex<Vec<RopeLine>>> = LazyLock::new(Mutex::default);
+static CLIENT_PARTS: LazyLock<Mutex<HashMap<Pos, Vec<ShipPart>>>> = LazyLock::new(Mutex::default);
+
+fn received(event: &NetFromServerEvent<'_>) {
+    if event.channel == ROPES_CHANNEL {
+        if let Some(lines) = rules::decode_ropes(event.data) {
+            *lock(&CLIENT_ROPES) = lines;
+        }
+    } else if event.channel == PARTS_CHANNEL
+        && let Some((anchor, parts)) = rules::decode_parts(event.data)
+    {
+        let mut table = lock(&CLIENT_PARTS);
+        if table.len() > 1024 {
+            table.clear();
+        }
+        table.insert(anchor, parts);
+    }
+}
+
+/// Where a rope end is drawn at game time `t`: a world block's middle, or its ship's cell's middle as the ship is
+/// drawn (its anchor's pose).
+fn end_point(host: &dyn Host, end: RopeEnd, t: Option<f64>) -> Option<DVec3> {
+    match end {
+        RopeEnd::World(p) => Some(DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2])) + DVec3::splat(0.5)),
+        RopeEnd::Ship { anchor, local } => {
+            // The news first: the anchor's data holds the whole structure, too much to copy every frame.
+            let news = lock(&RECEIVED).get(&anchor).copied();
+            let pose = match news {
+                Some(pose) => pose,
+                None => latest(anchor, &host.mod_block_entity(anchor)?.nbt)?,
+            };
+            let (position, rotation) = pose.at(t.unwrap_or(pose.time as f64));
+            let l = DVec3::new(f64::from(local[0]), f64::from(local[1]), f64::from(local[2])) + DVec3::splat(0.5);
+            Some(DVec3::from_array(position) + to_dquat(rotation) * l)
+        }
+    }
+}
+
+/// The ropes the block at `pos` draws.
+fn ropes_of(pos: Pos) -> Vec<RopeLine> {
+    let all = lock(&CLIENT_ROPES);
+    if all.is_empty() {
+        return Vec::new();
+    }
+    all.iter().filter(|l| l.drawer() == pos).copied().collect()
+}
+
+/// Draws the ropes the block at `pos` draws, in its block's frame.
+pub(super) fn ropes(host: &dyn Host, draw: &mut BlockEntityDraw, pos: Pos) {
+    let lines = ropes_of(pos);
+    if lines.is_empty() {
+        return;
+    }
+    let t = draw.game_time as f64 + f64::from(draw.partial);
+    let base = DVec3::new(f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]));
+    for line in lines {
+        let (Some(a), Some(b)) = (end_point(host, line.ends[0], Some(t)), end_point(host, line.ends[1], Some(t))) else {
+            continue;
+        };
+        let points = rules::rope_points((a - base).to_array(), (b - base).to_array(), line.length);
+        for pair in points.windows(2) {
+            let Some(quads) = rules::strip_quads(pair[0], pair[1], rules::ROPE_RADIUS) else { continue };
+            let along = ((DVec3::from_array(pair[1]) - DVec3::from_array(pair[0])).length() * 16.0).min(16.0) as f32;
+            let uv = [7.0, 0.0, 9.0, along];
+            for q in quads {
+                host.draw_quad(draw, ROPE_SPRITE, q, uv, 0xFF_FFFF);
+                host.draw_quad(draw, ROPE_SPRITE, [q[3], q[2], q[1], q[0]], uv, 0xFF_FFFF);
+            }
+        }
+    }
+}
+
+/// Widens a drawer's box to its ropes (with their sag).
+fn rope_bounds(host: &dyn Host, pos: Pos, bounds: &mut [f32; 6]) {
+    let lines = ropes_of(pos);
+    let base = DVec3::new(f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]));
+    for line in lines {
+        for end in line.ends {
+            let Some(p) = end_point(host, end, None) else { continue };
+            let p = p - base;
+            let sag = line.length.min(rules::MAX_SAG) as f32;
+            for i in 0..3 {
+                let below = if i == 1 { sag } else { 1.0 };
+                bounds[i] = bounds[i].min(p[i] as f32 - below - 1.0);
+                bounds[i + 3] = bounds[i + 3].max(p[i] as f32 + 1.0);
+            }
+        }
+    }
+}
+
+// --- a ship's turning parts -------------------------------------------------------------------------------------------
+
+struct Bearing {
+    local: Pos,
+    facing: Dir,
+    parts: Vec<(Pos, State)>,
+}
+
+#[derive(Default)]
+struct Groups {
+    skip: HashSet<Pos>,
+    bearings: Vec<Bearing>,
+    mounts: Vec<(Pos, Dir)>,
+}
+
+/// The bearings' and mounts' groups of each ship, by its anchor, for the structure they were found in.
+static GROUPS: LazyLock<Mutex<HashMap<Pos, (usize, Arc<Groups>)>>> = LazyLock::new(Mutex::default);
+
+fn groups_of(anchor: Pos, parsed: &Arc<Parsed>) -> Arc<Groups> {
+    let key = Arc::as_ptr(parsed) as usize;
+    if let Some((k, g)) = lock(&GROUPS).get(&anchor)
+        && *k == key
+    {
+        return g.clone();
+    }
+    let blocks = &parsed.moving.blocks;
+    let mut groups = Groups::default();
+    if blocks.iter().any(|b| ship_rules::is_sail_bearing(&b.state.name) || b.state.name == offroad::WHEEL_MOUNT) {
+        let cells: HashMap<Pos, String> = blocks.iter().map(|b| (b.local, b.state.name.clone())).collect();
+        let states: HashMap<Pos, &State> = blocks.iter().map(|b| (b.local, &b.state)).collect();
+        for b in blocks {
+            if ship_rules::is_sail_bearing(&b.state.name) {
+                let Some(facing) = b.state.get("facing").and_then(Dir::from_name) else { continue };
+                let parts: Vec<(Pos, State)> = rules::propeller_parts(&cells, b.local, facing)
+                    .into_iter()
+                    .filter(|p| groups.skip.insert(*p))
+                    .filter_map(|p| Some((p, (*states.get(&p)?).clone())))
+                    .collect();
+                groups.bearings.push(Bearing { local: b.local, facing, parts });
+            } else if b.state.name == offroad::WHEEL_MOUNT {
+                groups.mounts.push((b.local, offroad::mount_facing(b.state.get("facing"))));
+            }
+        }
+    }
+    let groups = Arc::new(groups);
+    let mut table = lock(&GROUPS);
+    if table.len() > 256 {
+        table.clear();
+    }
+    table.insert(anchor, (key, groups.clone()));
+    groups
+}
+
+/// Draws a ship's blocks in its own frame: the sails its Propeller Bearings turn, turning at the bearings' speed
+/// about their axes, and a tire on each Wheel Mount the server says has one.
+pub(super) fn ship_blocks(host: &dyn Host, draw: &mut BlockEntityDraw, anchor: Pos, parsed: &Arc<Parsed>) {
+    let groups = groups_of(anchor, parsed);
+    if groups.bearings.is_empty() && groups.mounts.is_empty() {
+        engine::draw_blocks(host, draw, parsed, [0.0; 3]);
+        return;
+    }
+    let parts = lock(&CLIENT_PARTS).get(&anchor).cloned().unwrap_or_default();
+    let skip = &groups.skip;
+    engine::draw_blocks_but(host, draw, parsed, [0.0; 3], None, &|local| skip.contains(&local));
+    let speed = |local: Pos| parts.iter().find(|p| p.local == local);
+    for b in &groups.bearings {
+        let rpm = speed(b.local).map_or(0.0, |p| p.rpm);
+        draw.push();
+        if rpm != 0.0 {
+            let centre = b.local.map(|v| v as f32 + 0.5);
+            draw.spin(b.facing.axis().unit(), centre, rules::degrees_per_tick(rpm), 0.0);
+        }
+        for (local, state) in &b.parts {
+            draw.push();
+            draw.translate(local.map(|v| v as f32));
+            engine::draw_state(host, draw, state);
+            draw.pop();
+        }
+        draw.pop();
+        draw.still();
+    }
+    for &(local, facing) in &groups.mounts {
+        let Some(p) = speed(local) else { continue };
+        let Some(radius) = rules::tire_of_code(p.tire).and_then(rules::tire_radius) else { continue };
+        draw.push();
+        draw.translate(local.map(|v| v as f32));
+        wheel_mount::draw_tire(host, draw, facing, radius, p.rpm, p.steer);
+        draw.pop();
+    }
+}
+
+// --- the Laser Pointer's beam -----------------------------------------------------------------------------------------
+
+/// The longest a Laser Pointer at `nbt` casts its beam: its value panel's setting (`ScrollValue`, 32 to start).
+pub fn laser_max_length(nbt: &Compound) -> f64 {
+    crate::machines::sensors::laser_range(nbt)
+}
+
+/// Each pointer's beam length and the tick it was cast at, on the client.
+static BEAMS: LazyLock<Mutex<HashMap<Pos, (i64, f64)>>> = LazyLock::new(Mutex::default);
+
+/// Whether a cell stops a beam: anything with a collision shape (as `machines/sensors.rs` casts it).
+fn blocks_beam(host: &dyn Host, at: Pos) -> bool {
+    let name = host.block(at);
+    !(name.is_empty() || name == "minecraft:air" || name == "minecraft:cave_air" || name == "minecraft:void_air")
+        && !host.block_collision(at).is_empty()
+}
+
+/// How far the beam of the pointer at `pos` reaches from its face, cast against the client's world once a tick.
+fn beam_length(host: &dyn Host, pos: Pos, facing: Dir, range: f64, now: i64) -> f64 {
+    if let Some(&(at, length)) = lock(&BEAMS).get(&pos)
+        && at == now
+    {
+        return length;
+    }
+    let length = sensor_rules::beam_cells(pos, facing, range).find(|(at, _)| blocks_beam(host, *at)).map_or(range, |(_, d)| d);
+    let mut table = lock(&BEAMS);
+    if table.len() > 512 {
+        table.clear();
+    }
+    table.insert(pos, (now, length));
+    length
+}
+
+fn laser(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
+    if host.block_state_property(event.state, "powered") != Some("true") {
+        return;
+    }
+    let Some(facing) = host.block_state_property(event.state, "facing").and_then(Dir::from_name) else { return };
+    let range = laser_max_length(&event.entity.nbt);
+    let length = beam_length(host, event.pos, facing, range, event.draw.game_time);
+    let Some((from, to)) = rules::beam_box(facing, length) else { return };
+    let draw = &mut *event.draw;
+    let face = Some(CubeFace { sprite: BEAM_SPRITE, uv: None });
+    draw.ctx().unlit(true);
+    host.draw_cube(draw, from, to, [face; 6], rules::BEAM_COLOUR);
+    draw.ctx().unlit(false);
+}
+
+fn laser_bounds(host: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+    let Some(facing) = host.block_state_property(event.state, "facing").and_then(Dir::from_name) else { return };
+    let range = laser_max_length(&event.entity.nbt) as f32;
+    let i = facing.axis().index();
+    if facing.sign() > 0 {
+        event.bounds[i + 3] = event.bounds[i + 3].max(1.0 + range);
+    } else {
+        event.bounds[i] = event.bounds[i].min(-range);
+    }
+}
+
+// --- the hooks ----------------------------------------------------------------------------------------------------------
+
+fn is_rope_end(block: &str) -> bool {
+    block == super::joints::ROPE_CONNECTOR || block == super::joints::ROPE_WINCH
+}
+
+impl Hooks for Draw {
+    fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
+        send_news(host);
+    }
+
+    fn net_from_server(&self, _: &mut dyn Host, event: &mut NetFromServerEvent<'_>) {
+        if event.channel == ROPES_CHANNEL || event.channel == PARTS_CHANNEL {
+            received(event);
+        }
+    }
+
+    fn block_entity_submit(&self, host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
+        if is_rope_end(event.block) {
+            ropes(host, &mut *event.draw, event.pos);
+        } else if event.block == sensor_rules::LASER_POINTER {
+            laser(host, event);
+        }
+    }
+
+    fn block_entity_render_bounding_box(&self, host: &dyn Host, event: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
+        if is_rope_end(event.block) || event.block == ANCHOR {
+            rope_bounds(host, event.pos, event.bounds);
+        } else if event.block == sensor_rules::LASER_POINTER {
+            laser_bounds(host, event);
+        } else if event.block == offroad::WHEEL_MOUNT {
+            // The tire, in front of the mount, up to 2 blocks round its axle.
+            for i in 0..3 {
+                event.bounds[i] = event.bounds[i].min(-3.0);
+                event.bounds[i + 3] = event.bounds[i + 3].max(4.0);
+            }
+        }
+    }
+}

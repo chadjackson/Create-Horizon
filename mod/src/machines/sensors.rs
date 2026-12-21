@@ -11,9 +11,15 @@
 //! world from where the block really is, turned with the ship; the nearer hit counts. Off a ship a sensor is a still,
 //! level block.
 //!
-//! Differences, for the README: their value panels, UIs and filters aren't ported (the ranges are fixed, `assumed`);
-//! the goggle readout of the Altitude Sensor is given on the action bar when it's clicked with a Wrench; the laser
-//! isn't drawn; a laser from the world doesn't reach a sensor on a flying ship (the world's ray doesn't meet ships).
+//! **Value panels** (`rules::sim_panels`, placed by `rules::value_box_blocks`): the Altitude Sensor's lowest and highest
+//! heights (its sides, left and right) and which way its signal rises (its top), which the original sets in a screen
+//! (`adapted`); the Velocity Sensor's speed of full signal and its output side (round its axis); the Gimbal Sensor's
+//! angle of full signal (its sides) and its direction (its top); the Optical Sensor's reach (its back); the Laser
+//! Pointer's reach (its back).
+//!
+//! Differences, for the README: the filters aren't ported; the goggle readout of the Altitude Sensor is given on the
+//! action bar when it's clicked with a Wrench; a laser from the world doesn't reach a sensor on a flying ship (the
+//! world's ray doesn't meet ships). The beam is drawn by `airship/draw.rs`.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
@@ -23,16 +29,28 @@ use create_kinetics::rules::analog_lever::connected_direction;
 use create_kinetics::rules::sensors::{self as rules, Frame};
 use create_kinetics::{Axis, Dir, Pos, looking};
 use crate::compat::{
-    AnalogOutputEvent, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockSignalEvent, BlockStateId,
+    AnalogOutputEvent, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockSignalEvent, BlockStateId,
     ClipBlock, ClipFluid, Compound, Flow, HasAnalogOutputEvent, Hooks, Host, IsSignalSourceEvent, LevelHost,
-    RightClickBlockEvent, ServerTickEvent, ServerTickPhase, StateForPlacementEvent, Tag, Text,
+    RightClickBlockEvent, ServerTickEvent, ServerTickPhase, StateForPlacementEvent, Text,
 };
+
+use create_kinetics::rules::sim_panels as panels;
 
 use super::diodes_signal as signal;
 use crate::util;
 
-/// `Towards`: a Velocity Sensor switched to give its signal towards its motion.
-const TOWARDS: &str = "Towards";
+/// `Towards`: a Velocity Sensor switched to give its signal towards its motion (its side panel, 1 for towards).
+const TOWARDS: &str = panels::VELOCITY_TOWARDS;
+
+/// A panel's number from the sensor's block entity, kept in `min..=max`, `default` when never set.
+fn panel(nbt: &Compound, key: &str, min: i32, max: i32, default: i32) -> i32 {
+    panels::setting(util::has(nbt, key).then(|| crate::int(nbt, key)), min, max, default)
+}
+
+/// The longest a Laser Pointer with block entity `nbt` casts its beam (its panel on its back).
+pub fn laser_range(nbt: &Compound) -> f64 {
+    f64::from(panel(nbt, panels::SCROLL, panels::LASER_MIN, panels::LASER_MAX, panels::LASER_DEFAULT))
+}
 
 /// Ticks a sensor may miss before its entry counts as gone; a laser's hit lasts as long.
 const MAX_AGE: i64 = 3;
@@ -156,7 +174,11 @@ fn tick(host: &mut dyn Host, pos: Pos, id: &str, nbt: &Compound) {
     match id {
         rules::ALTITUDE => {
             let (frame, _) = frame_of(&*host, pos);
-            let level = rules::altitude_signal(frame.position[1] - 0.5);
+            let (floor, ceiling) = (panels::ALTITUDE_FLOOR, panels::ALTITUDE_CEILING);
+            let low = panel(nbt, panels::ALTITUDE_LOW, floor, ceiling, floor);
+            let high = panel(nbt, panels::ALTITUDE_HIGH, floor, ceiling, ceiling);
+            let falling = util::boolean(nbt, panels::ALTITUDE_FALLING);
+            let level = rules::altitude_signal_in(frame.position[1] - 0.5, f64::from(low), f64::from(high), falling);
             // Into the block it stands on as well (strongly), as a lever does.
             let face = host.block_property(pos, "face").unwrap_or_else(|| "floor".into());
             let facing = host.block_property(pos, "facing").unwrap_or_else(|| "north".into());
@@ -167,20 +189,24 @@ fn tick(host: &mut dyn Host, pos: Pos, id: &str, nbt: &Compound) {
             let Some(facing) = util::facing(&*host, pos, "facing") else { return };
             let (frame, _) = frame_of(&*host, pos);
             let along = frame.speed_along(facing);
-            let level = rules::speed_signal(along);
-            let powered = rules::velocity_powered(along, util::boolean(nbt, TOWARDS));
+            let max = f64::from(panel(nbt, panels::SCROLL, panels::VELOCITY_MIN, panels::VELOCITY_MAX, panels::VELOCITY_DEFAULT));
+            let level = rules::speed_signal_at(along, max);
+            let powered = rules::velocity_powered_at(along, util::boolean(nbt, TOWARDS), max);
             set_property(host, pos, "powered", &powered.to_string());
             give(host, pos, Dir::ALL.map(|side| rules::velocity_side_signal(facing, powered, level, side)), None);
         }
         rules::GIMBAL => {
             let (frame, _) = frame_of(&*host, pos);
-            give(host, pos, rules::gimbal_signals(frame.rotation), None);
+            let max = f64::from(panel(nbt, panels::SCROLL, panels::GIMBAL_MIN, panels::GIMBAL_MAX, panels::GIMBAL_DEFAULT));
+            let inverted = util::boolean(nbt, panels::GIMBAL_INVERTED);
+            give(host, pos, rules::gimbal_signals_with(frame.rotation, max, inverted), None);
         }
         rules::OPTICAL => {
             let Some(look) = look_of(&*host, pos) else { return };
             let (frame, on_ship) = frame_of(&*host, pos);
-            let hit = beam(host, pos, &frame, on_ship, look, rules::OPTICAL_RANGE);
-            let level = rules::optical_signal(hit.map(|(_, d)| d));
+            let range = f64::from(panel(nbt, panels::SCROLL, panels::OPTICAL_MIN, panels::OPTICAL_MAX, panels::OPTICAL_DEFAULT));
+            let hit = beam(host, pos, &frame, on_ship, look, range);
+            let level = rules::optical_signal_in(hit.map(|(_, d)| d), range);
             set_property(host, pos, "powered", if level > 0 { "true" } else { "false" });
             give(host, pos, [level; 6], None);
         }
@@ -205,7 +231,7 @@ fn tick(host: &mut dyn Host, pos: Pos, id: &str, nbt: &Compound) {
                 return;
             }
             let (frame, on_ship) = frame_of(&*host, pos);
-            if let Some((at, _)) = beam(host, pos, &frame, on_ship, facing, rules::LASER_RANGE)
+            if let Some((at, _)) = beam(host, pos, &frame, on_ship, facing, laser_range(nbt))
                 && host.block(at) == rules::LASER_SENSOR
             {
                 let key = (signal::host_level(host), at);
@@ -293,7 +319,7 @@ fn output_at(dimension: crate::compat::LevelDimension, pos: Pos) -> Option<Outpu
 }
 
 /// A Wrench on a sensor: the Altitude Sensor turns its dial and tells its height and air pressure (its goggle
-/// lines); the Velocity Sensor switches the side it gives to; the Laser Pointer inverts its redstone.
+/// lines); the Laser Pointer inverts its redstone. (The Velocity Sensor's side is its panel now.)
 fn wrenched(host: &mut dyn Host, pos: Pos, block: &str) {
     let who = host.acting_player().map(|p| p.uuid);
     match block {
@@ -305,16 +331,6 @@ fn wrenched(host: &mut dyn Host, pos: Pos, block: &str) {
             if let Some(who) = who {
                 let line = format!("Height: {y:.1} | Air Pressure: {}%", rules::air_pressure_percent(y));
                 host.action_bar(who, Text::literal(line));
-            }
-        }
-        rules::VELOCITY => {
-            let mut towards = false;
-            host.change_mod_block_entity(pos, &mut |e| {
-                towards = !util::boolean(&e.nbt, TOWARDS);
-                e.nbt.insert(TOWARDS.into(), Tag::Byte(i8::from(towards)));
-            });
-            if let Some(who) = who {
-                host.action_bar(who, Text::literal(if towards { "Towards" } else { "Away" }.to_owned()));
             }
         }
         rules::LASER_POINTER => {
@@ -371,6 +387,11 @@ impl Hooks for Sensors {
 
     fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {
         rules::is_any(event.block).then(|| (event.block.to_owned(), Compound::new()))
+    }
+
+    /// The client draws the panels from it (`value_box::decorate` adds their keys), and the Laser Pointer's beam.
+    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        create_kinetics::rules::value_box_blocks::has_boxes(&event.entity.id).then(Compound::new)
     }
 
     fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {

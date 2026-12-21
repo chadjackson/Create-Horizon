@@ -117,6 +117,26 @@ pub fn read(host: &dyn Host, dimension: &str, origin: Pos, moving: &Moving) {
     }
 }
 
+/// The readings [`read`] left for a plot, left in place: for the client's drawing of the tires (`draw.rs`).
+pub fn peek(dimension: &str, origin: Pos) -> Vec<Reading> {
+    let table = readings();
+    if table.is_empty() {
+        return Vec::new();
+    }
+    table.get(&(dimension.to_owned(), origin)).cloned().unwrap_or_default()
+}
+
+/// The code of a tyre in a ship's parts message (`rules::airship_draw::tire_code` of its item).
+pub fn tyre_code(tyre: Tyre) -> u8 {
+    let item = match tyre {
+        Tyre::Small => rules::SMALL_TIRE,
+        Tyre::Standard => rules::TIRE,
+        Tyre::Large => rules::LARGE_TIRE,
+        Tyre::Monstrous => rules::MONSTROUS_TIRE,
+    };
+    create_kinetics::rules::airship_draw::tire_code(item)
+}
+
 /// The readings [`read`] left for a plot, taken (they are good for one tick).
 fn take(dimension: &str, origin: Pos) -> Vec<Reading> {
     let mut table = readings();

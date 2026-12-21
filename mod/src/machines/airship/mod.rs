@@ -21,6 +21,7 @@
 //!   on it and are carried, by the client's collision patch as on Create's own structures.
 //! - **Set down** by a click on any Physics Assembler on it, when slow, level and near the ground (`rules::may_set_down`).
 
+pub mod draw;
 pub mod joints;
 mod fragile;
 pub mod plot;
@@ -1350,6 +1351,8 @@ fn plot_step(host: &mut dyn Host, ship: &mut Ship, now: i64) {
     }
     // Offroad's wheel mounts: their tires, speed and redstone (`wheels.rs`).
     wheels::read(&*host, dimension, origin, &ship.moving);
+    // What its clients draw turning: its Propeller Bearings' sails and its tires (`draw.rs`).
+    draw::note_parts(ship, dimension, origin, now);
 }
 
 /// Reads a live ship's blocks again from its plot. A changed set of blocks rebuilds its body, and a ship that fell
@@ -1800,8 +1803,11 @@ fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     if angle.abs() > 1e-6 {
         draw.rotate_about([axis.x as f32, axis.y as f32, axis.z as f32], angle.to_degrees() as f32, [0.0; 3]);
     }
-    engine::draw_blocks(host, draw, &parsed, [0.0; 3]);
+    // Its blocks, the sails its Propeller Bearings turn and the tires on its Wheel Mounts (`draw.rs`).
+    draw::ship_blocks(host, draw, event.pos, &parsed);
     draw.pop();
+    // The ropes this ship draws (those with no end in the world).
+    draw::ropes(host, draw, event.pos);
 }
 
 /// The number a burner's or vent's value panel is set to (`ScrollValue` in its block entity), if it was ever set.

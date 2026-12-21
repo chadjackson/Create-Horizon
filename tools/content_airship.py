@@ -737,6 +737,32 @@ names["simulated"].update({
     "simulated.gui.assembly.exception.outOfWorld": "Cannot disassemble out of the world!",
     "itemGroup.simulated.base": "Create Simulated",
     "simulated.nameplate.waxed": "The Nameplate is locked",
+    # The value panels (`rules::sim_panels`): the mod's own labels where it has them, this port's otherwise.
+    "simulated.scroll_option.swivel_default_locked": "Redstone Locking Behavior",
+    "simulated.generic.swivel_default_locked": "Unpowered -> Locked",
+    "simulated.generic.swivel_default_unlocked": "Powered -> Locked",
+    "simulated.generic.swivel_default_always_locked": "Always Locked",
+    "simulated.generic.swivel_default_always_unlocked": "Always Unlocked",
+    "simulated.torsion_spring.angle_limit": "Max Angle",
+    "simulated.steering_wheel.angle_limit": "Max Angle",
+    "simulated.redstone_diode.interval": "Interval",
+    "simulated.altitude_sensor.min_height": "Lowest Height",
+    "simulated.altitude_sensor.max_height": "Highest Height",
+    "simulated.altitude_sensor.direction": "Signal Direction",
+    "simulated.altitude_sensor.rising": "Stronger Upwards",
+    "simulated.altitude_sensor.falling": "Stronger Downwards",
+    "simulated.velocity_sensor.description": "Max Speed",
+    "simulated.velocity_sensor.output_side": "Output Side",
+    "simulated.velocity_sensor.selection.away": "Away",
+    "simulated.velocity_sensor.selection.towards": "Towards",
+    "simulated.gimbal_sensor.max_angle": "Max Signal Angle",
+    "simulated.gimbal_sensor.direction": "Output Direction",
+    "simulated.gimbal_sensor.downhill": "Downhill",
+    "simulated.gimbal_sensor.uphill": "Uphill",
+    "simulated.optical_sensor.max_length": "Max Detection Distance",
+    "simulated.laser_pointer.max_length": "Max Casting Distance",
+    "simulated.gui.modulating_linked_receiver.minimum_range": "Minimum Range",
+    "simulated.gui.modulating_linked_receiver.maximum_range": "Maximum Range",
 })
 names["aeronautics"].update({
     "aeronautics.burner.on": "Hot Air Burner lit",
@@ -748,6 +774,7 @@ names["aeronautics"].update({
 })
 names["offroad"].update({
     "item.offroad.tire.placement_error": "Must be placed on the front of a Wheel Mount!",
+    "offroad.scroll_option.suspension_strength": "Suspension Strength",
     "itemGroup.offroad.base": "Offroad",
 })
 for ns in ("simulated", "aeronautics", "offroad"):

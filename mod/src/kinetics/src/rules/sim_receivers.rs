@@ -105,9 +105,30 @@ pub fn ordered(min: i32, max: i32) -> (i32, i32) {
     (min, max.max(min))
 }
 
+/// The two ranges after a value panel set one of them (`set_min` for the minimum): the other gives way when they
+/// cross (`assumed`).
+pub fn follow(min: i32, max: i32, set_min: bool) -> (i32, i32) {
+    let (min, max) = (min.clamp(0, LINK_RANGE as i32), max.clamp(0, LINK_RANGE as i32));
+    if min <= max {
+        (min, max)
+    } else if set_min {
+        (min, min)
+    } else {
+        (max, max)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_range_set_past_the_other_takes_it_along() {
+        assert_eq!(follow(4, 16, true), (4, 16));
+        assert_eq!(follow(20, 16, true), (20, 20));
+        assert_eq!(follow(20, 16, false), (16, 16));
+        assert_eq!(follow(0, 999, false), (0, 256));
+    }
 
     const AT: [f64; 3] = [0.5, 64.5, 0.5];
     const NORTH: [f64; 3] = [0.0, 0.0, -1.0];

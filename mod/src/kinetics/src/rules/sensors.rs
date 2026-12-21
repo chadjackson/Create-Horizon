@@ -49,7 +49,18 @@ pub const ALTITUDE_MAX: f64 = 320.0;
 
 /// What an Altitude Sensor at height `y` gives.
 pub fn altitude_signal(y: f64) -> i32 {
-    level_of((y - ALTITUDE_MIN) / (ALTITUDE_MAX - ALTITUDE_MIN))
+    altitude_signal_in(y, ALTITUDE_MIN, ALTITUDE_MAX, false)
+}
+
+/// What an Altitude Sensor at height `y` gives with its range set to `low..high` (`docs`: "The minimum and maximum
+/// altitudes can be changed"), rising with height or, `falling`, the other way round ("It can also be set to decrease
+/// in strength as it travels upwards"). `assumed`: the ends given either way round mean the same range; a range of no
+/// height is a step at it.
+pub fn altitude_signal_in(y: f64, low: f64, high: f64, falling: bool) -> i32 {
+    let (low, high) = if low <= high { (low, high) } else { (high, low) };
+    let share = if high - low < 1e-9 { if y >= high { 1.0 } else { 0.0 } } else { (y - low) / (high - low) };
+    let level = level_of(share);
+    if falling { 15 - level } else { level }
 }
 
 /// The goggle line "Air Pressure: %s", as a percentage of the air at sea level (`docs`: the advancement "Observe an
@@ -68,7 +79,12 @@ pub const MAX_SPEED: f64 = 15.0;
 
 /// The level for a speed of `along` blocks a second along the sensor's axis (either way).
 pub fn speed_signal(along: f64) -> i32 {
-    level_of(along.abs() / MAX_SPEED)
+    speed_signal_at(along, MAX_SPEED)
+}
+
+/// [`speed_signal`] with the speed of full signal set to `max` blocks a second (its value box).
+pub fn speed_signal_at(along: f64, max: f64) -> i32 {
+    level_of(along.abs() / max.max(1e-9))
 }
 
 /// Which face a Velocity Sensor gives its signal from, as its `powered` state says it: 0 none, 1 the face it points
@@ -76,7 +92,12 @@ pub fn speed_signal(along: f64) -> i32 {
 /// also change the output side to be towards the direction of motion", "Velocity is only measured through the facing
 /// axis". `along` is its speed along `facing` (positive when it moves the way it points); `towards` the switched side.
 pub fn velocity_powered(along: f64, towards: bool) -> u8 {
-    if speed_signal(along) == 0 {
+    velocity_powered_at(along, towards, MAX_SPEED)
+}
+
+/// [`velocity_powered`] with the speed of full signal at `max`.
+pub fn velocity_powered_at(along: f64, towards: bool, max: f64) -> u8 {
+    if speed_signal_at(along, max) == 0 {
         return 0;
     }
     // Moving the way it points: the face ahead is towards the motion.
@@ -103,7 +124,12 @@ pub const MAX_TILT_DEGREES: f64 = 45.0;
 
 /// The level for a side that dips `degrees` below the horizon (none for a side that rises).
 pub fn tilt_signal(degrees: f64) -> i32 {
-    level_of(degrees / MAX_TILT_DEGREES)
+    tilt_signal_at(degrees, MAX_TILT_DEGREES)
+}
+
+/// [`tilt_signal`] with full signal at a tilt of `max` degrees (its value box).
+pub fn tilt_signal_at(degrees: f64, max: f64) -> i32 {
+    level_of(degrees / max.max(1e-9))
 }
 
 /// How far, in degrees, the side `side` of a block turned by `rotation` (the ship's) dips below the horizon: the
@@ -117,7 +143,19 @@ pub fn dip_degrees(rotation: Quat, side: Dir) -> f64 {
 /// What a Gimbal Sensor gives towards each horizontal side, in [`Dir::ALL`] order (up and down give nothing): the
 /// downhill side of each axis, by how far it dips.
 pub fn gimbal_signals(rotation: Quat) -> [i32; 6] {
-    Dir::ALL.map(|side| if side.axis() == crate::Axis::Y { 0 } else { tilt_signal(dip_degrees(rotation, side)) })
+    gimbal_signals_with(rotation, MAX_TILT_DEGREES, false)
+}
+
+/// [`gimbal_signals`] with full signal at `max` degrees, and, `inverted` (`docs`: "...and invert the output
+/// direction"), out of the uphill sides instead.
+pub fn gimbal_signals_with(rotation: Quat, max: f64, inverted: bool) -> [i32; 6] {
+    Dir::ALL.map(|side| {
+        if side.axis() == crate::Axis::Y {
+            return 0;
+        }
+        let dip = dip_degrees(rotation, side);
+        tilt_signal_at(if inverted { -dip } else { dip }, max)
+    })
 }
 
 /// The goggle and Display Link angles ("X Angle", "Z Angle"), in degrees: the tilt along each horizontal axis, its
@@ -157,9 +195,15 @@ pub const OPTICAL_RANGE: f64 = 16.0;
 /// from the sensor's face the beam was stopped (0 for a block right against it), `None` when nothing stopped it within
 /// the range. `assumed`: 15 against the face, falling evenly to 1 at the end of the range.
 pub fn optical_signal(distance: Option<f64>) -> i32 {
+    optical_signal_in(distance, OPTICAL_RANGE)
+}
+
+/// [`optical_signal`] with the beam's reach set to `range` blocks (its value panel).
+pub fn optical_signal_in(distance: Option<f64>, range: f64) -> i32 {
+    let range = range.max(1e-9);
     match distance {
-        Some(d) if d.is_finite() && d <= OPTICAL_RANGE => {
-            let share = 1.0 - d.max(0.0) / OPTICAL_RANGE;
+        Some(d) if d.is_finite() && d <= range => {
+            let share = 1.0 - d.max(0.0) / range;
             (1 + (share * 14.0).round() as i32).clamp(1, 15)
         }
         _ => 0,
@@ -306,6 +350,34 @@ mod tests {
         assert!((x - 45.0).abs() < 1e-9 && z.abs() < 1e-9);
         // A turn about the vertical alone is level.
         assert_eq!(gimbal_signals(turn(1, 70.0)), [0; 6]);
+    }
+
+    #[test]
+    fn the_panels_set_the_sensors_ranges_and_inversion() {
+        // Altitude: a range of 100 to 200, rising and falling.
+        assert_eq!(altitude_signal_in(100.0, 100.0, 200.0, false), 0);
+        assert_eq!(altitude_signal_in(150.0, 100.0, 200.0, false), 8);
+        assert_eq!(altitude_signal_in(250.0, 100.0, 200.0, false), 15);
+        assert_eq!(altitude_signal_in(250.0, 200.0, 100.0, false), 15);
+        assert_eq!(altitude_signal_in(100.0, 100.0, 200.0, true), 15);
+        assert_eq!(altitude_signal_in(250.0, 100.0, 200.0, true), 0);
+        assert_eq!(altitude_signal(80.0), altitude_signal_in(80.0, ALTITUDE_MIN, ALTITUDE_MAX, false));
+        // Velocity: full signal at 5 blocks/s.
+        assert_eq!(speed_signal_at(5.0, 5.0), 15);
+        assert_eq!(speed_signal_at(-2.5, 5.0), 8);
+        assert_eq!(velocity_powered_at(1.0, false, 5.0), 2);
+        assert_eq!(velocity_powered_at(1.0, true, 5.0), 1);
+        // Gimbal: full at 15°, and inverted gives out of the side that rises.
+        let pitched = gimbal_signals_with(turn(0, 15.0), 15.0, false);
+        let at = |l: [i32; 6], d: Dir| l[Dir::ALL.iter().position(|&x| x == d).unwrap()];
+        assert_eq!(at(pitched, Dir::South), 15);
+        let inverted = gimbal_signals_with(turn(0, 15.0), 15.0, true);
+        assert_eq!(at(inverted, Dir::South), 0);
+        assert_eq!(at(inverted, Dir::North), 15);
+        // Optical: a reach of 4 blocks.
+        assert_eq!(optical_signal_in(Some(4.0), 4.0), 1);
+        assert_eq!(optical_signal_in(Some(5.0), 4.0), 0);
+        assert_eq!(optical_signal_in(Some(0.0), 4.0), 15);
     }
 
     #[test]
