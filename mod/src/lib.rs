@@ -702,6 +702,13 @@ impl mod_api::Hooks for Mod {
             compat::events::note_item(item, full);
             r.item_part(item, parts::CreateItem { id: full });
         }
+        // Simulated's and Aeronautics' plain items (`machines/aero_items.rs`: the Gyroscopic Mechanism, the Engine
+        // Assembly and their incomplete forms, Aviator's Goggles, the Contraption Diagram).
+        for &full in machines::aero_items::ITEMS {
+            let item = r.item_key(full);
+            compat::events::note_item(item, full);
+            r.item_part(item, parts::CreateItem { id: full });
+        }
         // Simulated's Honey Glue: an item only (`machines/super_glue.rs` handles it).
         {
             let full = machines::super_glue::HONEY_ITEM;

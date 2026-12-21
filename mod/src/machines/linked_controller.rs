@@ -199,10 +199,12 @@ impl Hooks for Controller {
         if !host.equipment(EquipmentSlot::MainHand).is_some_and(|stack| is_controller(&stack)) {
             return;
         }
-        // On a Redstone Link it is bind mode; on a lectern the controller goes there (or is used there), not toggled;
-        // anywhere else it toggles the controller.
+        // On a Redstone Link it is bind mode; on a lectern the controller goes there (or is used there), and on a
+        // Linked Typewriter its keys go to the typewriter, not toggled; anywhere else it toggles the controller.
         let hit = host.raycast(REACH);
-        if hit.as_ref().is_some_and(|hit| hit.block == LECTERN || hit.block == LECTERN_CONTROLLER) {
+        if hit.as_ref().is_some_and(|hit| {
+            hit.block == LECTERN || hit.block == LECTERN_CONTROLLER || hit.block == super::linked_typewriter::ID
+        }) {
             return;
         }
         let at_link = hit

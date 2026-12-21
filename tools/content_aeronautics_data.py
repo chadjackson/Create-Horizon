@@ -160,6 +160,24 @@ def convert(recipe: dict) -> dict:
     return recipe
 
 
+COLOURS = ("white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan",
+           "purple", "blue", "brown", "green", "red", "black")
+# Special recipe types this script writes as plain recipes instead (`adapted`): the type, and the recipes it stands for.
+DYEING = "simulated:portable_engine_dyeing"
+
+
+def engine_dyeing(path: str) -> list[tuple[str, dict]]:
+    """`simulated:portable_engine_dyeing` (a special crafting recipe: a Portable Engine and a dye make the engine of
+    that colour) as sixteen shapeless recipes, one a colour, over the port's `#simulated:portable_engines` tag. The
+    engine's fuel isn't carried over to the dyed one (`adapted`)."""
+    base = path[:-len(".json")]
+    return [(f"{base}/{c}.json", {
+        "type": "minecraft:crafting_shapeless", "category": "misc",
+        "ingredients": ["#simulated:portable_engines", f"minecraft:{c}_dye"],
+        "result": {"count": 1, "id": f"simulated:{c}_portable_engine"},
+    }) for c in COLOURS]
+
+
 def known_types() -> set[str]:
     """Vanilla's recipe types, and Create's that the port reads (a folder of `content/data/create/recipe/`)."""
     create = {f"create:{d.name}" for d in (CONTENT / "data" / "create" / "recipe").iterdir() if d.is_dir()}
@@ -223,11 +241,20 @@ def main() -> int:
 
     left_out: dict[str, list[str]] = {}
     keep: list[tuple[str, dict]] = []
+    converted: list[tuple[str, dict]] = []
     types = known_types()
     fluids = port_fluids()
     for _, path, value in files:
         parts = path.split("/")
         if len(parts) < 3 or parts[1] != "recipe" or parts[0] not in NAMESPACES:
+            continue
+        if value.get("type") == DYEING:
+            engines = [f"simulated:{c}_portable_engine" for c in COLOURS]
+            missing = [e for e in engines if e not in known]
+            if missing:
+                left_out[path] = [f"item {e}" for e in missing]
+            else:
+                converted.extend(engine_dyeing(path))
             continue
         named: list[tuple[str, str]] = []
         names({k: v for k, v in value.items() if k != "type"}, named)
@@ -265,7 +292,9 @@ def main() -> int:
         written += write(CONTENT / "data" / candidates[key][0], {"values": kept})
     for path, value in keep:
         written += write(CONTENT / "data" / path, convert(value))
-    recipes = len(keep)
+    for path, value in converted:
+        written += write(CONTENT / "data" / path, value)
+    recipes = len(keep) + len(converted)
 
     print(f"{len(tags)} tags and {recipes} recipes kept ({written} files changed); {len(left_out)} recipes left out:")
     for path, misses in sorted(left_out.items()):

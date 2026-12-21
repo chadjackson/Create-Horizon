@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#simulated:portable_engines",
+    "minecraft:purple_dye"
+  ],
+  "result": {
+    "count": 1,
+    "id": "simulated:purple_portable_engine"
+  }
+}
