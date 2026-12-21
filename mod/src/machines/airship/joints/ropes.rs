@@ -25,7 +25,7 @@ use crate::compat::{BlockEntityEvent, BlockEntityTickEvent, Compound, Flow, Host
 use crate::{kinetic, util};
 
 use super::super::{SHIPS, Ship, lock};
-use super::springs::{double, first_this_tick, level_cell, say, world_point};
+use super::springs::{double, first_this_tick, level_cell, repeat_on, say, world_point};
 use super::{Parent, locate};
 
 pub const SHEARS: &str = "minecraft:shears";
@@ -239,7 +239,7 @@ pub(super) fn clicked(host: &mut dyn Host, at: Parent, name: &str, item: &str, w
         return false;
     }
     let now = util::game_time(&*host);
-    if !first_this_tick(who, now) {
+    if !first_this_tick(who, now) || repeat_on(who, at, now) {
         return true;
     }
     let dimension = host.dimension().to_owned();

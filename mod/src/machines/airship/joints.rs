@@ -620,6 +620,10 @@ pub fn clicked(host: &mut dyn Host, anchor: Pos, local: Pos, face: Dir, held: Op
     let Some(id) = super::ship_of_anchor(&*host, anchor) else { return false };
     let dimension = host.dimension().to_owned();
     let now = util::game_time(&*host);
+    // The same click heard again (the off hand's turn, late): neither a second face nor "Same block position!".
+    if springs::repeat_on(who, Parent::Ship(id, local), now) {
+        return true;
+    }
     let first = lock(&PICKS).remove(&who).filter(|p| p.dimension == dimension && now - p.at <= rules::MERGE_PATIENCE);
     let Some(first) = first else {
         lock(&PICKS).insert(who, Pick { dimension, ship: id, local, face, at: now });
@@ -992,5 +996,33 @@ mod tests {
         let s = w.state(arm).unwrap();
         assert!(gap < 0.15, "{gap}");
         assert!(s.angular_velocity.y.abs() > 0.05, "it stopped: {:?}", s.angular_velocity);
+    }
+
+    /// A raft asleep on a block whose block is taken away: woken weakly it stays asleep in mid-air (Rapier puts a body
+    /// that could sleep for long enough back to sleep before gravity moves it), woken strongly it falls. Why a ship
+    /// on a removed platform floated, and why the level wakes its ships strongly when it reads its colliders again.
+    #[test]
+    fn a_ship_asleep_on_a_removed_block_falls_only_when_woken_strongly() {
+        let mut w = world();
+        w.add_static_blocks((-2..=2).flat_map(|x| (-2..=2).map(move |z| IVec3::new(x, 63, z))));
+        let raft = slab(&mut w, DVec3::new(0.0, 64.0, 0.0), &[[0, 0, 0], [1, 0, 0], [0, 0, 1], [1, 0, 1]]);
+        for _ in 0..200 {
+            w.advance(rules_tick());
+        }
+        assert_eq!(w.is_sleeping(raft), Some(true), "the raft should be asleep on its platform");
+        let rest = w.state(raft).unwrap().translation.y;
+        w.clear_terrain();
+        w.wake_body(raft, false);
+        for _ in 0..10 {
+            w.advance(rules_tick());
+        }
+        let weak = w.state(raft).unwrap().translation.y;
+        w.wake_body(raft, true);
+        for _ in 0..10 {
+            w.advance(rules_tick());
+        }
+        let strong = w.state(raft).unwrap().translation.y;
+        assert!((weak - rest).abs() < 1e-6, "woken weakly it moved: {rest} -> {weak}");
+        assert!(strong < rest - 1.0, "woken strongly it should fall: {rest} -> {strong}");
     }
 }

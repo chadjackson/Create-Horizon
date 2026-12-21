@@ -193,6 +193,23 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
 
 // --- clicks ------------------------------------------------------------------------------------------------------------
 
+/// `assumed`: ticks in which a click on the same block is the same click heard again: the off hand's turn of it (a
+/// tick or more late on a busy server, past `util::click_repeated`'s window) or the button held down.
+const SAME_CLICK: i64 = 10;
+
+/// The last block each player's spring, rope, glue or staff click acted on, and when.
+static LAST_TARGET: LazyLock<Mutex<HashMap<u128, (Parent, i64)>>> = LazyLock::new(Mutex::default);
+
+/// Whether a click by `who` on `at` is the one before it heard again (see [`SAME_CLICK`]); records it either way, so a
+/// held button stays one click. A second end clicked on the same block as the first is this, not "Same block
+/// position!": that refusal is for a second click made on purpose, after the window.
+pub(super) fn repeat_on(who: u128, at: Parent, now: i64) -> bool {
+    let mut last = lock(&LAST_TARGET);
+    let repeat = last.get(&who).is_some_and(|(p, t)| *p == at && (0..=SAME_CLICK).contains(&(now - *t)));
+    last.insert(who, (at, now));
+    repeat
+}
+
 /// Counts a player's spring click once a tick (the ship's hook and the world's may both see it).
 pub(super) fn first_this_tick(who: u128, now: i64) -> bool {
     let mut last = lock(&LAST);
@@ -211,7 +228,7 @@ pub(super) fn clicked(host: &mut dyn Host, at: Parent, name: &str, face: Dir, it
         return false;
     }
     let now = util::game_time(&*host);
-    if !first_this_tick(who, now) {
+    if !first_this_tick(who, now) || repeat_on(who, at, now) {
         return true;
     }
     let dimension = host.dimension().to_owned();

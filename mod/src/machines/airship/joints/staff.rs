@@ -63,7 +63,7 @@ fn say(host: &mut dyn Host, who: u128, key: &str, english: &str) {
 /// A click with the staff on block `local` of ship `id`. True when taken.
 pub(super) fn clicked(host: &mut dyn Host, id: u64, local: Pos, who: u128) -> bool {
     let now = util::game_time(&*host);
-    if !super::springs::first_this_tick(who, now) {
+    if !super::springs::first_this_tick(who, now) || super::springs::repeat_on(who, super::Parent::Ship(id, local), now) {
         return true;
     }
     let dimension = host.dimension().to_owned();
