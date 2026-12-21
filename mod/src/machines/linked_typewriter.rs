@@ -32,7 +32,7 @@ use create_kinetics::rules::linked_typewriter::{self as rules, Binds, Client, Me
 use create_kinetics::rules::redstone_link::Key;
 use crate::compat::{
     BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, ComponentTypesEvent,
-    DestroyBlockEvent, EquipmentSlot, Flow, Hooks, Host, HudEvent, InventoryTickEvent, ItemStack, KeyEvent, LevelHost,
+    DestroyBlockEvent, Flow, Hooks, Host, HudEvent, InventoryTickEvent, ItemStack, KeyEvent, LevelHost,
     LootDropsEvent, MovementInputEvent, NativeScreenKind, NetFromClientEvent, NetFromServerEvent, PlaceBlockEvent,
     PlayerTickEvent, RightClickBlockEvent, StateForPlacementEvent, Tag, Text, UseItemOnEvent,
 };
@@ -46,8 +46,6 @@ pub const ID: &str = rules::BLOCK;
 const LINK: &str = "create:redstone_link";
 /// The saved binds, in the block entity and in the item's component.
 const KEYS: &str = "Keys";
-/// How far a player reaches for a link (the block interaction range).
-const REACH: f32 = 4.5;
 /// Ticks a typist's own tick may be missing before the typewriter lets them go (the lectern's).
 const SEEN_MAX_AGE: i64 = 5;
 /// `Player.getEyeHeight`.
@@ -235,6 +233,18 @@ fn receive(host: &mut dyn Host, uuid: u128, level: u8, pos: [i32; 3], keys: &[St
     entry.0.receive(pos, &keyed, pressed)
 }
 
+/// The typewriter item used on the Redstone Link at `link`: the server tells the client, which then waits for the
+/// next key (a click the control socket makes reaches no client mouse hook, so the server's side of it decides).
+/// Heard once for both hands and both hooks.
+fn bind_click(host: &mut dyn Host, who: u128, link: [i32; 3]) {
+    if !util::first_click(&*host, who, link) {
+        return;
+    }
+    tell(host, who, &Reply::Bind { link });
+    say(host, who, "simulated.linked_typewriter.bind_item", "Press any key to bind this frequency to the respective key",
+        vec![]);
+}
+
 fn playing(host: &dyn Host) -> bool {
     host.client_state().is_some_and(|client| client.screen == NativeScreenKind::Playing)
 }
@@ -373,7 +383,11 @@ impl Hooks for Typewriter {
         if block == LINK {
             let Some(player) = host.acting_player() else { return Flow::Continue };
             let holds = host.held_stack(player.uuid).is_some_and(|s| is_typewriter(&s));
-            return if holds && !player.sneaking { Flow::Cancel } else { Flow::Continue };
+            if !holds || player.sneaking {
+                return Flow::Continue;
+            }
+            bind_click(host, player.uuid, pos);
+            return Flow::Cancel;
         }
         if block != ID {
             return Flow::Continue;
@@ -446,6 +460,12 @@ impl Hooks for Typewriter {
     /// The typewriter item on a Redstone Link isn't placed (bind mode is the client's).
     fn use_item_on(&self, host: &mut dyn Host, event: &mut UseItemOnEvent<'_>) -> Flow {
         if is_typewriter(event.stack) && host.block(event.pos) == LINK {
+            // Whichever of the two hooks hears the click first starts bind mode.
+            if let Some(player) = host.acting_player()
+                && !player.sneaking
+            {
+                bind_click(host, player.uuid, event.pos);
+            }
             return Flow::Cancel;
         }
         Flow::Continue
@@ -455,18 +475,6 @@ impl Hooks for Typewriter {
 
     fn key(&self, host: &mut dyn Host, event: &mut KeyEvent<'_>) {
         if !host.window() {
-            return;
-        }
-        if event.key == "key.mouse.right" {
-            if !event.pressed || !playing(&*host) || host.sneaking() {
-                return;
-            }
-            if !host.equipment(EquipmentSlot::MainHand).is_some_and(|s| is_typewriter(&s)) {
-                return;
-            }
-            if let Some(hit) = host.raycast(REACH).filter(|hit| hit.block == LINK) {
-                lock(&CLIENT).toggle_bind([hit.block_x, hit.block_y, hit.block_z]);
-            }
             return;
         }
         let idle = lock(&CLIENT).mode == Mode::Idle;
@@ -523,6 +531,7 @@ impl Hooks for Typewriter {
                 let messages = lock(&CLIENT).end();
                 send(host, messages);
             }
+            Some(Reply::Bind { link }) => lock(&CLIENT).toggle_bind(link),
             None => {}
         }
     }

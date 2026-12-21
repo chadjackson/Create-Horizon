@@ -3,7 +3,9 @@
 //!
 //! - Two slots: fuel (furnace fuels and Blaze Cakes; hoppers and funnels put them in from any side, a click with one
 //!   in hand puts the stack in) and byproduct (what a fuel leaves, a lava bucket's bucket; hoppers take it out). The
-//!   engine takes the next item when the last burnt out; a fuel whose byproduct has no room waits.
+//!   engine takes the next item when the last burnt out; a fuel whose byproduct has no room waits. A Blaze Cake clicked
+//!   in goes straight into the superheat when the engine has none, so a burning engine (its slot full of its fuel)
+//!   takes one too.
 //! - Its shaft is out of its back, the face away from its front (`assumed`); it is placed with its front to the player
 //!   (`assumed`, from its `facing`); `lit` while it burns (`data`).
 //! - A Wrench reverses it (`adapted`: the ponder says it "can be configured to run in either direction"); a click with
@@ -305,6 +307,19 @@ impl Hooks for Engines {
                     engine.creative = !engine.creative;
                     write(&mut e.nbt, &engine);
                 });
+                host.block_entity_sync(pos);
+            }
+            // A cake in hand goes straight into the superheat when it has none (the fuel slot may hold the fuel
+            // burning, and holds one kind of item); otherwise it waits in the slot like any fuel.
+            Some((stack, Fuel::Cake)) if host.mod_block_entity(pos).is_some_and(|e| read(&e.nbt).wants(Fuel::Cake)) => {
+                host.change_mod_block_entity(pos, &mut |e| {
+                    let mut engine = read(&e.nbt);
+                    engine.take(Fuel::Cake);
+                    write(&mut e.nbt, &engine);
+                });
+                if player.game_mode != util::CREATIVE {
+                    host.take_items(&stack.item, 1);
+                }
                 host.block_entity_sync(pos);
             }
             Some((stack, _)) => {

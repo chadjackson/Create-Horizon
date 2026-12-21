@@ -143,6 +143,9 @@ pub enum Reply {
     Start { pos: [i32; 3], keys: Vec<String> },
     /// The session ended.
     End,
+    /// The player used the typewriter item on the Redstone Link at `link`: bind mode, or out of it. The server sees
+    /// the click (a click the control socket makes reaches no client mouse hook), so it is the one that says.
+    Bind { link: [i32; 3] },
 }
 
 fn put_pos(out: &mut Vec<u8>, pos: [i32; 3]) {
@@ -263,6 +266,10 @@ pub fn encode_reply(reply: &Reply) -> Vec<u8> {
             put_names(&mut out, keys);
         }
         Reply::End => out.push(0),
+        Reply::Bind { link } => {
+            out.push(2);
+            put_pos(&mut out, *link);
+        }
     }
     out
 }
@@ -272,6 +279,7 @@ pub fn decode_reply(data: &[u8]) -> Option<Reply> {
     let reply = match r.byte()? {
         1 => Reply::Start { pos: r.pos()?, keys: r.names()? },
         0 => Reply::End,
+        2 => Reply::Bind { link: r.pos()? },
         _ => return None,
     };
     r.done().then_some(reply)
@@ -493,7 +501,7 @@ mod tests {
         ] {
             assert_eq!(decode(&encode(&m)), Some(m));
         }
-        for r in [Reply::Start { pos: [1, 2, 3], keys: vec!["key.keyboard.w".into()] }, Reply::End] {
+        for r in [Reply::Start { pos: [1, 2, 3], keys: vec!["key.keyboard.w".into()] }, Reply::End, Reply::Bind { link: [-1, 64, 7] }] {
             assert_eq!(decode_reply(&encode_reply(&r)), Some(r));
         }
         assert_eq!(decode(&[]), None);
