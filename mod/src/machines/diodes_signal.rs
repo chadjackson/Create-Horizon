@@ -166,17 +166,7 @@ fn index(dir: Dir) -> usize {
 /// a redstone wire standing there (`DiodeBlock.getInputSignal` counts it even where the wire
 /// doesn't point at the diode).
 pub fn read_sides(host: &mut dyn Host, pos: Pos, open: &[Dir]) -> i32 {
-    let mut flags = [false; 6];
-    for &side in open {
-        flags[index(side)] = true;
-    }
-    if let Ok(mut probe) = PROBE.lock() {
-        *probe = Some(Probe { target: pos, open: flags });
-    }
-    let signal = host.neighbor_signal(host.dimension(), pos);
-    if let Ok(mut probe) = PROBE.lock() {
-        *probe = None;
-    }
+    let signal = side_by_side(host, pos, open).unwrap_or_else(|| masked(host, pos, open));
     let mut wire = 0;
     for &side in open {
         let at = util::add(pos, side.normal());
@@ -189,6 +179,35 @@ pub fn read_sides(host: &mut dyn Host, pos: Pos, open: &[Dir]) -> i32 {
         }
     }
     create_kinetics::rules::diodes::input_with_wire(signal, wire)
+}
+
+/// The strongest of what each side in `open` gives, asked one side at a time (`SignalGetter.getSignal`), where the
+/// host can: the game asks every block, vanilla ones too. `None` for a host that can't (the tests' worlds).
+fn side_by_side(host: &mut dyn Host, pos: Pos, open: &[Dir]) -> Option<i32> {
+    let dimension = host.dimension();
+    let mut best = 0;
+    for &side in open {
+        best = best.max(host.side_signal(dimension, pos, util::direction(side))?);
+    }
+    Some(best)
+}
+
+/// The sides in `open` through `neighbor_signal`, every module's `block_signal` zeroing the others ([`mask`]). Only
+/// the blocks with a `block_signal` part hear the mask: the game doesn't ask a vanilla block's (a redstone block, a
+/// lever, a torch), which is why [`side_by_side`] comes first.
+fn masked(host: &mut dyn Host, pos: Pos, open: &[Dir]) -> i32 {
+    let mut flags = [false; 6];
+    for &side in open {
+        flags[index(side)] = true;
+    }
+    if let Ok(mut probe) = PROBE.lock() {
+        *probe = Some(Probe { target: pos, open: flags });
+    }
+    let signal = host.neighbor_signal(host.dimension(), pos);
+    if let Ok(mut probe) = PROBE.lock() {
+        *probe = None;
+    }
+    signal
 }
 
 /// Called by each redstone module's `block_signal` after it has answered for its own blocks:
@@ -336,6 +355,61 @@ mod tests {
             *probe = None;
         }
         assert_eq!(seen, 12);
+    }
+
+    /// The game as it is: a vanilla source (a redstone block) has no `block_signal` part, so the game never asks the
+    /// mods' hooks about it and the mask can't zero it; but the host answers one side at a time.
+    struct Game {
+        /// Vanilla sources: (position, face, strength), as `gives` above.
+        gives: Vec<(Pos, Direction, i32)>,
+        /// Whether the host answers `side_signal` (the game does; the old path is the mask alone).
+        sides: bool,
+    }
+
+    impl Game {
+        fn from(&self, source: Pos, face: Direction) -> i32 {
+            self.gives.iter().find(|(at, f, _)| *at == source && *f == face).map_or(0, |g| g.2)
+        }
+    }
+
+    impl Host for Game {
+        fn dimension(&self) -> &'static str {
+            "minecraft:overworld"
+        }
+        fn block(&self, _: Pos) -> String {
+            "minecraft:redstone_block".to_owned()
+        }
+        fn block_property(&self, _: Pos, _: &str) -> Option<String> {
+            None
+        }
+        fn neighbor_signal(&mut self, _: &str, pos: Pos) -> i32 {
+            Direction::ALL
+                .into_iter()
+                .map(|d| {
+                    let n = d.normal();
+                    self.from([pos[0] + n[0], pos[1] + n[1], pos[2] + n[2]], d.opposite())
+                })
+                .max()
+                .unwrap_or(0)
+        }
+        fn side_signal(&mut self, _: &str, pos: Pos, side: Direction) -> Option<i32> {
+            let n = side.normal();
+            self.sides.then(|| self.from([pos[0] + n[0], pos[1] + n[1], pos[2] + n[2]], side.opposite()))
+        }
+    }
+
+    #[test]
+    fn a_vanilla_source_is_heard_only_on_its_own_side() {
+        let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        // A redstone block north of the block at [0, 0, 0]: its back for a diode facing north, nothing at its sides.
+        let gives = vec![([0, 0, -1], Direction::South, 15)];
+        let mut game = Game { gives: gives.clone(), sides: true };
+        assert_eq!(read_sides(&mut game, [0, 0, 0], &[Dir::North]), 15);
+        assert_eq!(read_sides(&mut game, [0, 0, 0], &[Dir::West, Dir::East]), 0);
+        // The mask alone took the redstone block for a signal at every side (a Redstone Accumulator held still, its
+        // back and sides cancelling; a Directional Gearshift saw both sides powered and relayed nothing).
+        let mut old = Game { gives, sides: false };
+        assert_eq!(read_sides(&mut old, [0, 0, 0], &[Dir::West, Dir::East]), 15);
     }
 }
 

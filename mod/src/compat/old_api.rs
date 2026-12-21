@@ -1367,6 +1367,13 @@ pub trait Host {
         gap("neighbor_signal");
         0
     }
+    /// `SignalGetter.getSignal(pos.relative(side), side)`: how strongly the neighbour on `side` of `pos` powers it,
+    /// conducted power included (one side of what `neighbor_signal` takes the strongest of). `None` where the host
+    /// can't answer (a test host): ask `neighbor_signal` then.
+    fn side_signal(&mut self, dimension: &str, pos: [i32; 3], side: Direction) -> Option<i32> {
+        let _ = (dimension, pos, side);
+        None
+    }
     fn net_send_to_player(
         &mut self,
         player: u128,
