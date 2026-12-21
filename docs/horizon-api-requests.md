@@ -41,7 +41,30 @@ of every auger can be emptied from any side.
 **NeoForge:** `IItemHandler.extractItem(slot, amount, simulate)` from a side-aware capability
 (`Capabilities.ItemHandler.BLOCK` with a `Direction` context).
 
-## 4. Moving structures (existing: issues #5313 and #25236)
+## 4. `mod API: consume a key press`
+
+**What:** a way for a client mod to take a key press so the game doesn't act on it: a cancellable `input_key`, or a
+call that consumes the key for this tick.
+
+**Why:** Simulated's Linked Typewriter turns keys into Redstone Link signals while a player types on it. The SDK's
+`InputKeyEvent` is documented as not cancellable, so a bound key's own action still happens: binding `E` opens the
+inventory, which ends the typing session.
+
+**NeoForge:** `InputEvent.Key` is not cancellable either, but `InputEvent.InteractionKeyMappingTriggered` is, and mods
+consume a `KeyMapping` with `consumeClick()`.
+
+## 5. `mod API: register a custom entity type`
+
+**What:** a mod-declared entity type (a projectile at least: position, motion, collision with blocks and entities,
+synced to clients and drawn by a renderer the mod registers; `register_entity_renderers` exists, but there is no
+type to draw).
+
+**Why:** Simulated's Plunger Launcher fires a plunger that flies and sticks. The port casts a ray and sticks it at once
+(`machines/airship/joints/plungers.rs`), so a plunger can't be seen in flight or miss a moving target.
+
+**NeoForge:** `DeferredRegister<EntityType<?>>`, `EntityRenderersEvent.RegisterRenderers`.
+
+## 6. Moving structures (existing: issues #5313 and #25236)
 
 The port builds its own moving structures (ships are physics bodies drawn through an anchor block, with their blocks
 kept in plots). A first-class moving-structure API would replace the plots and the anchor, and make every
@@ -50,7 +73,7 @@ per-tick pose updates for the client, collision for entities standing on the str
 clicks and for other mods' raycasts (a laser beam from the world doesn't hit a ship today), and block entities that
 keep ticking while it moves.
 
-## 5. Native mixin mods with `cargo horizon-mod build` (existing: issue #25626)
+## 7. Native mixin mods with `cargo horizon-mod build` (existing: issue #25626)
 
 `cargo horizon-mod build` packs the `.hmod` and then refuses `[[native.mixin]]`; the port is built by the launcher's
 `native-build` (0.2.110) instead. Already filed; nothing to add.
