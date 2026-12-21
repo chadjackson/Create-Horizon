@@ -72,6 +72,13 @@
     "simulated:brown_handle",
     "simulated:green_handle",
     "simulated:red_handle",
-    "simulated:black_handle"
+    "simulated:black_handle",
+    "simulated:torsion_spring",
+    "simulated:rope_connector",
+    "simulated:rope_winch",
+    "simulated:docking_connector",
+    "simulated:redstone_magnet",
+    "simulated:rope_coupling",
+    "simulated:creative_physics_staff"
   ]
 }

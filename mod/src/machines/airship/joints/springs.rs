@@ -57,11 +57,11 @@ static PICKS: LazyLock<Mutex<HashMap<u128, Pick>>> = LazyLock::new(Mutex::defaul
 /// The game time of each player's last spring click: a click both the ship's and the world's hook see counts once.
 static LAST: LazyLock<Mutex<HashMap<u128, i64>>> = LazyLock::new(Mutex::default);
 
-fn say(host: &mut dyn Host, who: u128, key: &str, english: &str, args: Vec<Text>) {
+pub(super) fn say(host: &mut dyn Host, who: u128, key: &str, english: &str, args: Vec<Text>) {
     host.action_bar(who, Text::translate_with_fallback(key, english, args));
 }
 
-fn double(nbt: &Compound, key: &str) -> f64 {
+pub(super) fn double(nbt: &Compound, key: &str) -> f64 {
     match util::get(nbt, key) {
         Some(Tag::Double(bits)) => f64::from_bits(*bits),
         _ => 0.0,
@@ -69,7 +69,7 @@ fn double(nbt: &Compound, key: &str) -> f64 {
 }
 
 /// Where a place is in the level now: a world cell, or a ship's cell in its plot. `None` for a ship without a live plot.
-fn level_cell(at: Parent) -> Option<Pos> {
+pub(super) fn level_cell(at: Parent) -> Option<Pos> {
     match at {
         Parent::World(p) => Some(p),
         Parent::Ship(id, local) => {
@@ -81,7 +81,7 @@ fn level_cell(at: Parent) -> Option<Pos> {
 }
 
 /// A point of a cell (its centre plus `offset`) in the world now, with its speed.
-fn world_point(at: Parent, offset: DVec3, ships: &HashMap<u64, Ship>, world: Option<&SableWorld>) -> Option<(DVec3, DVec3)> {
+pub(super) fn world_point(at: Parent, offset: DVec3, ships: &HashMap<u64, Ship>, world: Option<&SableWorld>) -> Option<(DVec3, DVec3)> {
     match at {
         Parent::World(p) => Some((dvec(p) + DVec3::splat(0.5) + offset, DVec3::ZERO)),
         Parent::Ship(id, local) => {
@@ -194,7 +194,7 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
 // --- clicks ------------------------------------------------------------------------------------------------------------
 
 /// Counts a player's spring click once a tick (the ship's hook and the world's may both see it).
-fn first_this_tick(who: u128, now: i64) -> bool {
+pub(super) fn first_this_tick(who: u128, now: i64) -> bool {
     let mut last = lock(&LAST);
     if last.get(&who) == Some(&now) {
         return false;

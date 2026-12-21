@@ -691,6 +691,12 @@ impl mod_api::Hooks for Mod {
                 r.item_part(item, parts::CreateItem { id: full });
             }
         }
+        // Simulated's items with no block (`machines/airship/joints.rs`: the Rope Coupling, the Creative Physics Staff).
+        for &full in machines::airship::joints::ITEMS {
+            let item = r.item_key(full);
+            compat::events::note_item(item, full);
+            r.item_part(item, parts::CreateItem { id: full });
+        }
         // Simulated's Honey Glue: an item only (`machines/super_glue.rs` handles it).
         {
             let full = machines::super_glue::HONEY_ITEM;

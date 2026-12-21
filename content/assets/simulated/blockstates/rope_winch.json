@@ -1,0 +1,40 @@
+{
+  "variants": {
+    "axis_along_first=false,facing=north": {
+      "model": "simulated:block/rope_winch"
+    },
+    "axis_along_first=false,facing=south": {
+      "model": "simulated:block/rope_winch"
+    },
+    "axis_along_first=false,facing=east": {
+      "model": "simulated:block/rope_winch"
+    },
+    "axis_along_first=false,facing=west": {
+      "model": "simulated:block/rope_winch"
+    },
+    "axis_along_first=false,facing=up": {
+      "model": "simulated:block/rope_winch"
+    },
+    "axis_along_first=false,facing=down": {
+      "model": "simulated:block/rope_winch"
+    },
+    "axis_along_first=true,facing=north": {
+      "model": "simulated:block/rope_winch"
+    },
+    "axis_along_first=true,facing=south": {
+      "model": "simulated:block/rope_winch"
+    },
+    "axis_along_first=true,facing=east": {
+      "model": "simulated:block/rope_winch"
+    },
+    "axis_along_first=true,facing=west": {
+      "model": "simulated:block/rope_winch"
+    },
+    "axis_along_first=true,facing=up": {
+      "model": "simulated:block/rope_winch"
+    },
+    "axis_along_first=true,facing=down": {
+      "model": "simulated:block/rope_winch"
+    }
+  }
+}

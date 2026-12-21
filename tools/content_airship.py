@@ -639,6 +639,69 @@ for name, title in (("small_tire", "Small Tire"), ("tire", "Tire"), ("large_tire
     names["offroad"][f"item.offroad.{name}"] = title
     tab["offroad"].append(f"offroad:{name}")
 
+# Torsion Spring: the mod's states (`facing`, `powered`); a kinetic relay from its back to its front within an angle.
+declare("simulated", "torsion_spring", {
+    "template": "minecraft:glass", "item": True,
+    "properties": props(2.0, "minecraft:iron_block", 6, requires_tool=True),
+    "state_properties": {"facing": {"type": "enum", "values": FACINGS}, "powered": {"type": "boolean"}},
+    "default_state": {"facing": "north", "powered": "false"},
+    "shapes": FULL,
+}, None, {"all": "minecraft:block/iron_block"},
+    {f"facing={d},powered={p}": {"model": "simulated:block/torsion_spring"} for d in FACINGS for p in ("false", "true")})
+names["simulated"]["block.simulated.torsion_spring"] = "Torsion Spring"
+tab["simulated"].append("simulated:torsion_spring")
+
+# Rope Connector and Rope Winch: the mods' states (`facing`, `axis_along_first` for the winch's shaft).
+for name, texture, title in (("rope_connector", "minecraft:block/stripped_oak_log", "Rope Connector"),
+                             ("rope_winch", "minecraft:block/spruce_log", "Rope Winch")):
+    declare("simulated", name, {
+        "template": "minecraft:glass", "item": True,
+        "properties": props(1.5, "minecraft:oak_planks", 13),
+        "state_properties": {"facing": {"type": "enum", "values": FACINGS}, "axis_along_first": {"type": "boolean"}},
+        "default_state": {"facing": "up", "axis_along_first": "false"},
+        "shapes": FULL,
+    }, None, {"all": texture},
+        {f"axis_along_first={a},facing={d}": {"model": f"simulated:block/{name}"} for a in ("false", "true") for d in FACINGS})
+    names["simulated"][f"block.simulated.{name}"] = title
+    tab["simulated"].append(f"simulated:{name}")
+
+# Docking Connector (`extended`, `facing`, `powered`) and Redstone Magnet (`facing`, `powered`).
+declare("simulated", "docking_connector", {
+    "template": "minecraft:glass", "item": True,
+    "properties": props(2.0, "minecraft:copper_block", 15, requires_tool=True),
+    "state_properties": {"extended": {"type": "boolean"}, "facing": {"type": "enum", "values": FACINGS},
+                         "powered": {"type": "boolean"}},
+    "default_state": {"extended": "false", "facing": "north", "powered": "false"},
+    "shapes": FULL,
+}, None, {"all": "minecraft:block/cut_copper"},
+    {f"extended={e},facing={d},powered={p}": {"model": "simulated:block/docking_connector"}
+     for e in ("false", "true") for d in FACINGS for p in ("false", "true")})
+names["simulated"]["block.simulated.docking_connector"] = "Docking Connector"
+tab["simulated"].append("simulated:docking_connector")
+
+declare("simulated", "redstone_magnet", {
+    "template": "minecraft:glass", "item": True,
+    "properties": props(2.0, "minecraft:iron_block", 6, requires_tool=True),
+    "state_properties": {"facing": {"type": "enum", "values": FACINGS}, "powered": {"type": "boolean"}},
+    "default_state": {"facing": "north", "powered": "false"},
+    "shapes": FULL,
+}, None, {"all": "minecraft:block/lodestone_side"},
+    {f"facing={d},powered={p}": {"model": "simulated:block/redstone_magnet"} for d in FACINGS for p in ("false", "true")})
+names["simulated"]["block.simulated.redstone_magnet"] = "Redstone Magnet"
+tab["simulated"].append("simulated:redstone_magnet")
+
+# Items with no block: the Rope Coupling and the Creative Physics Staff (one in a stack, `assumed`).
+for name, template, texture, title, stack in (("rope_coupling", "minecraft:lead", "minecraft:item/lead", "Rope Coupling", 64),
+                                             ("creative_physics_staff", "minecraft:stick", "minecraft:item/blaze_rod",
+                                              "Creative Physics Staff", 1)):
+    write(ROOT / "data" / "simulated" / "horizon" / "item" / f"{name}.json", {"template": template, "max_stack_size": stack})
+    write(ROOT / "assets" / "simulated" / "models" / "item" / f"{name}.json",
+          {"parent": "minecraft:item/handheld" if stack == 1 else "minecraft:item/generated", "textures": {"layer0": texture}})
+    write(ROOT / "assets" / "simulated" / "items" / f"{name}.json",
+          {"model": {"type": "minecraft:model", "model": f"simulated:item/{name}"}})
+    names["simulated"][f"item.simulated.{name}"] = title
+    tab["simulated"].append(f"simulated:{name}")
+
 # The port's own lines (the mods' language files are their art and stay in their jar).
 names["simulated"].update({
     "simulated.gui.assembly.exception.nothing_glued": "Glue the blocks to assemble with Super Glue first",
@@ -662,6 +725,12 @@ names["simulated"].update({
     "simulated.spring.new_length": "Length set to %sm",
     "simulated.spring.min_length": "Length at minimum (%sm)",
     "simulated.spring.max_length": "Length at maximum (%sm)",
+    "simulated.rope.two_winches": "A pair of Rope Winches cannot connect",
+    "simulated.rope.same_block": "Same block position!",
+    "simulated.rope.out_of_range": "Out of range!",
+    "simulated.physics_staff.dragging": "Dragging",
+    "simulated.physics_staff.locked": "Locked in place",
+    "simulated.physics_staff.released": "Released",
     "simulated.gui.assembly.exception.tooFast": "Moving too fast to disassemble!",
     "simulated.gui.assembly.exception.couldNotAlign": "Could not align Simulated Contraption to disassemble!",
     "simulated.gui.assembly.exception.tooFarFromGround": "Too far from the ground to disassemble!",
