@@ -5,7 +5,9 @@ Aeronautics jar, so the blocks of the airship stage look like theirs, and turn i
 
 The art is All Rights Reserved (the jar's LICENSE.md): it stays on the player's computer. Nothing here is committed or
 packaged, and the pack is written only into the instance given. The mod's package carries placeholders; this pack sits
-above them. The jar's code is never read: only `assets/aeronautics/` and `assets/simulated/` of its two bundled jars.
+above them. The jar's code is never read: only `assets/aeronautics/`, `assets/simulated/` and `assets/offroad/` of its bundled
+jars. The Ponder scenes' structures (`ponder/`) and texts in the pack are what the port's Ponder library plays its own
+storyboards for the three mods on (`mod/src/ponder/airship.rs`); without the pack those scenes aren't listed.
 """
 import hashlib
 import io
@@ -15,11 +17,13 @@ from pathlib import Path
 from zipfile import ZipFile
 
 PACK = "aeronautics-art"
-INNER = ("META-INF/jarjar/dev.eriksonn.aeronautics.aeronautics-neoforge-1.21.1-1.3.3.jar",
-         "META-INF/jarjar/dev.simulated_team.simulated.simulated-neoforge-1.21.1-1.3.3.jar")
-KEEP = ("assets/aeronautics/", "assets/simulated/")
-# The blocks this port has; the rest of the art waits for their blocks.
-PARTS = ("blockstates/", "models/", "textures/", "lang/")
+# Each bundled jar, its namespace and the parts of its assets the pack takes. `ponder/` is the Ponder scenes' structure
+# files, which the port's storyboards (`rules/ponder_airship`) are played on; Offroad gives only its text and those,
+# its blocks' art staying the port's own.
+FULL = ("blockstates/", "models/", "textures/", "lang/", "ponder/")
+INNER = (("META-INF/jarjar/dev.eriksonn.aeronautics.aeronautics-neoforge-1.21.1-1.3.3.jar", "aeronautics", FULL),
+         ("META-INF/jarjar/dev.simulated_team.simulated.simulated-neoforge-1.21.1-1.3.3.jar", "simulated", FULL),
+         ("META-INF/jarjar/dev.ryanhcode.offroad.offroad-neoforge-1.21.1-1.3.3.jar", "offroad", ("lang/", "ponder/")))
 
 
 def main():
@@ -33,13 +37,13 @@ def main():
     out = instance / "resourcepacks" / PACK
     files = 0
     with ZipFile(jar) as outer:
-        for inner_name in INNER:
+        for inner_name, namespace, parts in INNER:
             with ZipFile(io.BytesIO(outer.read(inner_name))) as inner:
                 for entry in inner.namelist():
-                    if entry.endswith("/") or not entry.startswith(KEEP):
+                    if entry.endswith("/") or not entry.startswith(f"assets/{namespace}/"):
                         continue
                     rest = entry.split("/", 2)[2]
-                    if not rest.startswith(PARTS):
+                    if not rest.startswith(parts):
                         continue
                     target = out / entry
                     target.parent.mkdir(parents=True, exist_ok=True)

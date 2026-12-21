@@ -50,7 +50,9 @@ burner in its floor. The ship rises until lift and weight balance.
 python tools/aeronautics_art.py <the jar> <instance folder>
 ```
 
-It writes a resource pack of the mods' own models, textures and text into that instance, and turns it on.
+It writes a resource pack of the mods' own models, textures and text into that instance, and turns it on. The pack
+also holds the mods' Ponder structures and texts (and Offroad's), which the port's Ponder scenes for the three mods
+play on (below): rerun it after updating, or the scenes aren't listed.
 
 **Offroad (wheels):** put Wheel Mounts on the sides of a ship, each facing out, and right-click the front of each
 with a tire (Small, standard, Large or Monstrous). On a ship each one is a wheel with its suspension: the ship rests
@@ -196,6 +198,24 @@ of its wheels (`offroad-core`, vendored; `rules/offroad.rs`, `machines/wheel_mou
 | Off a ship a Wheel Mount is only a kinetic block | assumed | coded |
 | Borehead Bearing and Rock Cutting Wheel | docs (their ponder) | not ported |
 
+### Ponder
+
+The mods' 54 Ponder scenes, in the port's Ponder library beside Create's (`rules/ponder_airship/` holds the
+storyboards and their tests, `mod/src/ponder/airship.rs` the glue). Each storyboard is the port's: what happens when
+was written from the scene's texts and what its structure file holds, never from the mods' code. The structures and
+the texts are read at run time from the player's resource pack (`tools/aeronautics_art.py`, above); none of either is
+in the repository or the package. `/createdebug ponder` tells how many were listed and whether the last one opened
+found its structure.
+
+| Behaviour | Evidence | Status |
+|---|---|---|
+| The library lists a scene for every header in the mods' language files (35 of Simulated's, 16 of Aeronautics', 3 of Offroad's) after Create's, under its own title, when the player's pack is on; without it none is listed | docs (the language keys `<ns>.ponder.<scene>.header`) | coded |
+| A scene plays its captions (`.text_1` onwards, each once, in order, worded from the pack) over the blocks of its structure (`assets/<ns>/ponder/<path>.nbt`, from the pack), revealing, moving and turning them as its storyboard says; a block the port doesn't have is drawn as a gray block | docs (the texts), data (the structures' blocks) | coded |
+| Holding W over an item with a scene opens it ("Hold [W] to Ponder"): levitite and its blend, the Hot Air Burner, envelopes, the Steam Vent, propeller bearings and propellers, the Mounted Potato Cannon, the Physics Assembler, Honey Glue, the Docking Connector, ropes, the Swivel Bearing, Symmetric Sails, the sensors, the redstone parts, the Analog Transmission, the Directional Gearshift, the Torsion Spring, the Auger Shaft, the Steering Wheel and Throttle Lever; and the Nozzle, the Portable Engine, Offroad's Borehead Bearing and Rock Cutting Wheel, which aren't ported | docs (which block each scene's texts are about) | coded |
+| The mods' five tags are in the index: Breaks When Crystallizing (clay, mud, packed mud, coarse dirt), Navigation Items (the Redstone Magnet, compass, recovery compass), Physics Behavior, Physics Sensor Blocks and Thrust Producing Blocks | docs (the tags' names and descriptions), data (`#aeronautics:levitite_breakable`, `#simulated:rotate_with_nav_arrow`), assumed (which blocks the last three hold, from their descriptions; their icons) | coded |
+| The timing, camera, outlines and motions of every scene, and the speeds and angles they show (a rotor at 18° a tick, tilts of 12 to 20°, the moves of ships across their plates, the drives' RPM where the structure saves none) | assumed | coded |
+| Scenes that show flight (levitite, propellers, gyroscopic bearings, air pressure, nozzle, sails, the assembler's contraptions, swivels, ropes, docking, magnets, sensors on the move, the Borehead Bearing) move their contraption a few blocks as a set motion over its plate; hot air and steam fill a balloon as outlines; ropes and lasers are lines; Nixie Tubes show no number. Each scene says why in its `adapted` note (`rules/ponder_airship/`) | assumed | adapted |
+
 ## Differences from the original
 
 - **Placing and breaking blocks on a flying ship** doesn't work yet: Horizon has no call to use a block, or open its
@@ -226,7 +246,7 @@ of its wheels (`offroad-core`, vendored; `rules/offroad.rs`, `machines/wheel_mou
   no collision of its own (the ship's blocks still collide); a wheel has no spin of its own: a driven tire pulls the
   ship toward its rim's speed instead; there is no way yet to take a tire off but breaking the mount.
 - **Only these blocks so far:** Physics Assembler, Hot Air Burner, the 16 envelopes, the Wooden and Andesite
-  Propellers, the Smart Propeller, the Propeller Bearing and its Gyroscopic sibling, Levitite, Pearlescent Levitite and Levitite Blend (with End Stone Powder), the Steam Vent, the 16 Symmetric Sails, the 16 Envelope Encased Shafts, the Steering Wheel, the Throttle Lever, the Mounted Potato Cannon; Simulated's redstone parts (the Redstone Accumulator and Inductor, the Directional Gearshift, the Analog Transmission, the Directional and Modulating Linked Receivers), its sensors (Altitude, Velocity, Gimbal, Optical and Laser Sensors, and the Laser Pointer), its joints (the Swivel Bearing, the Spring, the Torsion Spring, the Rope Connector, Rope Winch and Rope Coupling, the Docking Connector, the Redstone Magnet, the Creative Physics Staff, and Merging Glue as a slime ball), the Auger Shaft and Cogwheel, the Navigation Table, the 16 Nameplates and the 18 Handles; Offroad's Wheel Mount and four tires; with the mods' recipes for them (127 recipes and 7 tags imported; the rest wait for their blocks). The Linked Typewriter isn't ported yet: its key capture, key binding and screen are a port of their own (on the Lectern Controller's session code).
+  Propellers, the Smart Propeller, the Propeller Bearing and its Gyroscopic sibling, Levitite, Pearlescent Levitite and Levitite Blend (with End Stone Powder), the Steam Vent, the 16 Symmetric Sails, the 16 Envelope Encased Shafts, the Steering Wheel, the Throttle Lever, the Mounted Potato Cannon; Simulated's redstone parts (the Redstone Accumulator and Inductor, the Directional Gearshift, the Analog Transmission, the Directional and Modulating Linked Receivers), its sensors (Altitude, Velocity, Gimbal, Optical and Laser Sensors, and the Laser Pointer), its joints (the Swivel Bearing, the Spring, the Torsion Spring, the Rope Connector, Rope Winch and Rope Coupling, the Docking Connector, the Redstone Magnet, the Creative Physics Staff, and Merging Glue as a slime ball), the Auger Shaft and Cogwheel, the Navigation Table, the 16 Nameplates and the 18 Handles; Offroad's Wheel Mount and four tires; the mods' 54 Ponder scenes (on the player's pack); with the mods' recipes for them (127 recipes and 7 tags imported; the rest wait for their blocks). The Linked Typewriter isn't ported yet: its key capture, key binding and screen are a port of their own (on the Lectern Controller's session code).
 - **Storage plots** sit near the world border (x from 29 000 000), one 256-block square per ship. Near the top or bottom
   of the world, the anchor that draws a ship stays at the limit.
 - **The numbers marked `assumed`** in the table are this port's, not the original's.
@@ -250,5 +270,5 @@ of its wheels (`offroad-core`, vendored; `rules/offroad.rs`, `machines/wheel_mou
    - the Physics Staff (coded) and the Plunger Launcher.
 5. **Offroad:** wheels, suspension, tyres, brakes and steering (coded). Still to do: the Suspension Strength panel,
    the Borehead Bearing and the Rock Cutting Wheel.
-6. **Polish:** art and text from the player's jar, ponder scenes, goggle readouts, config, multiplayer, performance,
+6. **Polish:** art and text from the player's jar, ponder scenes (coded: all 54, as the port's storyboards), goggle readouts, config, multiplayer, performance,
    and the Horizon API requests the work turns up.

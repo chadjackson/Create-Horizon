@@ -166,6 +166,9 @@ pub struct Entry {
     pub file: String,
     pub items: Vec<String>,
     pub tags: Vec<String>,
+    /// One of the airship mods' scenes: its index in `rules::ponder_airship::stories()` (`super::airship`), whose
+    /// storyboard is the port's and whose structure is the player's copy of the mod's.
+    pub airship: Option<usize>,
 }
 
 impl FromJson for Catalog {
@@ -199,6 +202,7 @@ impl FromJson for Entry {
             file: field(value, "file")?,
             items: field(value, "items")?,
             tags: field(value, "tags")?,
+            airship: None,
         })
     }
 }
@@ -223,6 +227,7 @@ impl Catalog {
         for scene in &mut catalog.scenes {
             scene.title = worded(&lang, &scene.title);
         }
+        super::airship::extend(&mut catalog, &lang);
         Some(catalog)
     }
 
@@ -231,6 +236,25 @@ impl Catalog {
             .iter()
             .position(|scene| scene.items.iter().any(|id| id == item))
     }
+}
+
+#[cfg(test)]
+impl Catalog {
+    pub fn empty() -> Self {
+        Self { tags: Vec::new(), scenes: Vec::new(), ui: BTreeMap::new() }
+    }
+}
+
+/// Whether a scene file's JSON is one the player reads (for the airship scenes' tests).
+#[cfg(test)]
+pub fn scene_file_reads(value: &Value) -> bool {
+    SceneFile::from_json(value).is_some()
+}
+
+/// Whether a storyboard row is one the player decodes (for the airship scenes' tests).
+#[cfg(test)]
+pub fn row_decodes(row: &[Value]) -> bool {
+    decode(row, &mut Vec::new()).is_some()
 }
 
 /// A language key's text, or the key itself when the language lacks it (as Minecraft shows one).
@@ -674,12 +698,18 @@ impl Frame<'_> {
 
 impl Scene {
     pub fn load(host: &dyn Host, entry: &Entry) -> Option<Self> {
-        let bytes = host
-            .client_resources()
-            .read(&format!("{ASSETS}{}", entry.file))?;
+        let bytes = match entry.airship {
+            Some(index) => super::airship::scene_file(index)?.into_bytes(),
+            None => host.client_resources().read(&format!("{ASSETS}{}", entry.file))?,
+        };
         let mut file = SceneFile::from_json(&serde_json::from_slice::<Value>(&bytes).ok()?)?;
-        file.read_structure(host)?;
-        // A caption names Create's language key (`create.ponder.<scene>.text_<n>`): worded here, from the jar's text.
+        let read = file.read_structure(host);
+        if let Some(index) = entry.airship {
+            super::airship::loaded(index, read.is_some(), file.blocks.len(), file.events.len());
+        }
+        read?;
+        // A caption names Create's language key (`create.ponder.<scene>.text_<n>`): worded here, from the jar's text
+        // (an airship scene's, `<ns>.ponder.<scene>.text_<n>`, from the player's resource pack of the mod's jar).
         let lang = crate::machines::goggles::lang(host);
         for row in &mut file.events {
             if row.get(1).and_then(Value::as_str) == Some("caption") {

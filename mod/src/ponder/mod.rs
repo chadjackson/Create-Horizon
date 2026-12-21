@@ -1,5 +1,6 @@
 //! Client-side Ponder hooks. Inventory Ponder keeps the underlying menu open.
 
+pub(crate) mod airship;
 mod archive;
 mod crafters;
 mod archive_models;
