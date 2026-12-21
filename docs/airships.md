@@ -101,6 +101,7 @@ dimension and puts nothing back.
 | A Steering Wheel turns its shaft a step at a time (45° a click, the other way when sneaking) within 90° either way; a comparator reads its share of that, 0 to 15 | docs (its ponder), assumed (the 90°: its value panel isn't ported) | done: a comparator reads 8 at 45° and 15 at 90°, a click past 90° is refused, a sneak-click turns it back; `adapted`: clicked a step at a time where the original is grabbed and turned with the mouse |
 | An Envelope Encased Shaft is a shaft through an envelope: it turns as a shaft and is airtight, a balloon's wall | docs (its name), data (`#aeronautics:envelope` in the mod's tags) | coded |
 | Honey Glue glues a box as Super Glue does, but only a Physics Assembler takes it: Create's moving structures ignore it, while a ship takes both glues; it leaves the level with the ship and comes back at set-down | docs (its ponder) | done: a raft glued with Honey Glue alone becomes a ship and falls; `assumed`: one in a stack with 99 uses, as Super Glue; its recipe (honey poured on Super Glue) waits for fluids |
+| A Mounted Potato Cannon takes the Potato Cannon's ammunition into one slot (hoppers and funnels fill it, as does a click with ammunition); rotation charges it; a redstone signal fires it out of its barrel once charged, again and again while it stays; a block in front stops it | docs (its ponder), assumed (full charge after one turn of its shaft; stress impact 4; the blocked front) | done: a click loads 16 potatoes, a redstone block fires four in three seconds at 64 RPM, and without it the cannon stops |
 | A Throttle Lever gives an analog signal of 0 to 15 like Create's Analog Lever; a wrench inverts it (15 less the level) | docs | done: five clicks give 5, a wrench makes it 10, a sneak-click then 11; `adapted`: set by clicks (click raises, sneak-click lowers) where the original is dragged |
 | A Smart Propeller pushes across its pivot axis, as near straight up as it can, driven through a shaft along that axis; a wrench reverses it | docs (its tooltip), assumed (the shaft, and the wooden propeller's thrust) | coded |
 | Each block collides with its own shape (slabs, carpets, levers), and weighs its mass whatever the shape; shapes thinner than 1/16 block are thickened, and a block with no shape holds its mass in a tiny core | assumed | coded |
@@ -121,7 +122,7 @@ dimension and puts nothing back.
 - **Placement:** blocks are placed in their default state. The assembler always stands on the floor facing north, and
   a propeller points up until set by a command or wrench.
 - **Only these blocks so far:** Physics Assembler, Hot Air Burner, the 16 envelopes, the Wooden and Andesite
-  Propellers, the Smart Propeller, the Propeller Bearing and its Gyroscopic sibling, Levitite and Pearlescent Levitite, the Steam Vent, the 16 Symmetric Sails, the 16 Envelope Encased Shafts, the Steering Wheel and the Throttle Lever, with the mods' recipes for them (57 recipes and 4 tags imported; the rest wait for their blocks).
+  Propellers, the Smart Propeller, the Propeller Bearing and its Gyroscopic sibling, Levitite and Pearlescent Levitite, the Steam Vent, the 16 Symmetric Sails, the 16 Envelope Encased Shafts, the Steering Wheel, the Throttle Lever and the Mounted Potato Cannon, with the mods' recipes for them (57 recipes and 4 tags imported; the rest wait for their blocks).
 - **Storage plots** sit near the world border (x from 29 000 000), one 256-block square per ship. Near the top or bottom
   of the world, the anchor that draws a ship stays at the limit.
 - **The numbers marked `assumed`** in the table are this port's, not the original's.
@@ -134,7 +135,7 @@ dimension and puts nothing back.
 3. **Flight content:**
    - the Propeller Bearing with Simulated's symmetric sails, the Smart and Gyroscopic propellers;
    - the Steering Wheel and Throttle Lever;
-   - Levitite Blend (the fluid that crystallises) and the Mounted Potato Cannon;
+   - Levitite Blend (the fluid that crystallises);
    - Merging Glue, and joining ships.
 4. **Simulated's mechanisms:**
    - joints, springs, ropes, docking and magnets;

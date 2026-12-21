@@ -274,6 +274,20 @@ write(ROOT / "assets" / "simulated" / "items" / "honey_glue.json",
 names["simulated"]["item.simulated.honey_glue"] = "Honey Glue"
 tab["simulated"].append("simulated:honey_glue")
 
+# Mounted Potato Cannon: the mod's states (`facing`, `axis_along_first` for its shaft, `powered`, `blocked`).
+declare("aeronautics", "mounted_potato_cannon", {
+    "template": "minecraft:glass", "item": True,
+    "properties": props(2.0, "minecraft:copper_block", 15, requires_tool=True),
+    "state_properties": {"facing": {"type": "enum", "values": FACINGS}, "axis_along_first": {"type": "boolean"},
+                         "powered": {"type": "boolean"}, "blocked": {"type": "boolean"}},
+    "default_state": {"facing": "north", "axis_along_first": "false", "powered": "false", "blocked": "false"},
+    "shapes": FULL,
+}, None, {"all": "minecraft:block/copper_block"},
+    {f"axis_along_first={a},blocked={b},facing={d},powered={p}": {"model": "aeronautics:block/mounted_potato_cannon"}
+     for a in ("false", "true") for b in ("false", "true") for d in FACINGS for p in ("false", "true")})
+names["aeronautics"]["block.aeronautics.mounted_potato_cannon"] = "Mounted Potato Cannon"
+tab["aeronautics"].append("aeronautics:mounted_potato_cannon")
+
 # The port's own lines (the mods' language files are their art and stay in their jar).
 names["simulated"].update({
     "simulated.gui.assembly.exception.nothing_glued": "Glue the blocks to assemble with Super Glue first",

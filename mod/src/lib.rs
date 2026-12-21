@@ -701,6 +701,8 @@ impl mod_api::Hooks for Mod {
         for &full in machines::airship::BLOCK_ENTITIES {
             let kind = r.block_entity_type(full).blocks(&[full]).build();
             r.block_entity_part(&kind, parts::CreateEntity { id: full }).expect("a native block entity type");
+            // Slots and tanks, for those that have them (the Mounted Potato Cannon's ammunition).
+            compat::containers::register_entity(r, full, &kind);
         }
         for &id in parts_gen::BLOCK_ENTITIES {
             let full: &'static str = Box::leak(format!("create:{id}").into_boxed_str());

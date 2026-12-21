@@ -107,6 +107,7 @@ pub const BLOCKS: &[&str] = &[
     "aeronautics:pearlescent_levitite",
     "simulated:throttle_lever",
     "simulated:steering_wheel",
+    "aeronautics:mounted_potato_cannon",
     "aeronautics:white_envelope_encased_shaft",
     "aeronautics:orange_envelope_encased_shaft",
     "aeronautics:magenta_envelope_encased_shaft",
@@ -160,7 +161,7 @@ pub const BLOCKS: &[&str] = &[
 /// impact is 4).
 pub const BLOCK_ENTITIES: &[&str] =
     &[ANCHOR, "aeronautics:wooden_propeller", "aeronautics:andesite_propeller", rules::SMART_PROPELLER, rules::PROPELLER_BEARING, rules::GYRO_BEARING,
-      crate::machines::analog_lever::THROTTLE, crate::machines::fluid_valve_handle::WHEEL,
+      crate::machines::analog_lever::THROTTLE, crate::machines::fluid_valve_handle::WHEEL, crate::machines::mounted_cannon::ID,
       "aeronautics:white_envelope_encased_shaft",
       "aeronautics:orange_envelope_encased_shaft",
       "aeronautics:magenta_envelope_encased_shaft",

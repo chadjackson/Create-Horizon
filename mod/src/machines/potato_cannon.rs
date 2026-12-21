@@ -77,6 +77,38 @@ fn index_of(t: &Type) -> usize {
 }
 
 /// A vector of length 1 at `angle` degrees round `axis`, perpendicular to it: the spray's direction.
+/// Fires one round of `kind` (its item `item`) from `barrel` along `look`: the snowball stand-ins, their spray, and the
+/// sound. `owner` is the entity the hits are counted to. Shared by the hand-held cannon and the Mounted Potato Cannon.
+pub(crate) fn fire(host: &mut dyn Host, kind: &Type, item: &str, barrel: [f64; 3], look: [f64; 3], owner: u32, now: i64) {
+    let dimension = host.dimension();
+    let speed = rules::muzzle_speed(kind);
+    let motion = look.map(|c| c * speed);
+    let (base_roll, jitter, pitch_roll) = match host.level_random(dimension) {
+        Some(random) => (random.next_float(), (0..kind.split.max(1)).map(|_| random.next_float()).collect::<Vec<_>>(), random.next_float()),
+        None => (0.0, vec![0.5; kind.split.max(1) as usize], 0.5),
+    };
+    let angles = rules::spray_angles(kind.split, base_roll, &jitter);
+    for i in 0..kind.split.max(1) as usize {
+        let mut m = motion;
+        if let Some(angle) = angles.get(i) {
+            let offset = perpendicular(look, *angle);
+            for k in 0..3 {
+                m[k] += offset[k] * rules::SPRAY_RADIUS * speed;
+            }
+        }
+        let mut nbt = Compound::new();
+        nbt.insert("Motion".into(), Tag::List(m.iter().map(|c| Tag::Double(c.to_bits())).collect()));
+        let mut stack = Compound::new();
+        stack.insert("id".into(), Tag::String(item.into()));
+        stack.insert("count".into(), Tag::Int(1));
+        nbt.insert("Item".into(), Tag::Compound(stack));
+        if let Some(id) = host.summon(dimension, "minecraft:snowball", barrel, nbt) {
+            lock(&SHOTS).insert(id, Shot { kind: index_of(kind), owner, born: now, dimension });
+        }
+    }
+    util::create_sound(host, "fwoomp", barrel, 1.0, kind.sound_pitch + (pitch_roll - 0.5) / 4.0);
+}
+
 fn perpendicular(axis: [f64; 3], angle: f32) -> [f64; 3] {
     let up = if axis[1].abs() > 0.99 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
     let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -121,11 +153,10 @@ impl Hooks for Cannon {
             return Flow::Continue;
         }
 
-        // The projectile(s).
-        let dimension = host.dimension();
+        // The projectile(s), from a point ahead of the eye, a little to the right and low
+        // (`getGunBarrelVec(.75, -.15, 1.5)`).
         let look = view_vector(player.yaw, player.pitch);
         let eye = [player.position[0], player.position[1] + f64::from(player.eye_height), player.position[2]];
-        // A point ahead of the eye, a little to the right and low (`getGunBarrelVec(.75, -.15, 1.5)`).
         let right = [-look[2], 0.0, look[0]];
         let rl = (right[0] * right[0] + right[2] * right[2]).sqrt().max(1e-6);
         let barrel = [
@@ -133,32 +164,7 @@ impl Hooks for Cannon {
             eye[1] + look[1] * 1.5 - 0.15,
             eye[2] + look[2] * 1.5 + right[2] / rl * 0.4,
         ];
-        let speed = rules::muzzle_speed(kind);
-        let motion = look.map(|c| c * speed);
-        let (base_roll, jitter, pitch_roll) = match host.level_random(dimension) {
-            Some(random) => (random.next_float(), (0..kind.split.max(1)).map(|_| random.next_float()).collect::<Vec<_>>(), random.next_float()),
-            None => (0.0, vec![0.5; kind.split.max(1) as usize], 0.5),
-        };
-        let angles = rules::spray_angles(kind.split, base_roll, &jitter);
-        for i in 0..kind.split.max(1) as usize {
-            let mut m = motion;
-            if let Some(angle) = angles.get(i) {
-                let offset = perpendicular(look, *angle);
-                for k in 0..3 {
-                    m[k] += offset[k] * rules::SPRAY_RADIUS * speed;
-                }
-            }
-            let mut nbt = Compound::new();
-            nbt.insert("Motion".into(), Tag::List(m.iter().map(|c| Tag::Double(c.to_bits())).collect()));
-            let mut stack = Compound::new();
-            stack.insert("id".into(), Tag::String(item.into()));
-            stack.insert("count".into(), Tag::Int(1));
-            nbt.insert("Item".into(), Tag::Compound(stack));
-            if let Some(id) = host.summon(dimension, "minecraft:snowball", barrel, nbt) {
-                lock(&SHOTS).insert(id, Shot { kind: index_of(kind), owner: player.entity_id as u32, born: now, dimension });
-            }
-        }
-        util::create_sound(host, "fwoomp", barrel, 1.0, kind.sound_pitch + (pitch_roll - 0.5) / 4.0);
+        fire(host, kind, item, barrel, look, player.entity_id as u32, now);
 
         lock(&READY).insert(uuid, now + i64::from(kind.reload_ticks));
         // Wear, or a worn backtank's air.
