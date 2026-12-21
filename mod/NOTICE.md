@@ -68,13 +68,14 @@ numbers and ids observed from Create; they contain no Create assets.
 
 ## Airships (the airship stage: Simulated and Aeronautics)
 
-The blocks `simulated:*` and `aeronautics:*` port the behaviour of **Create Simulated** and **Create Aeronautics**
+The blocks `simulated:*`, `aeronautics:*` and `offroad:*` port the behaviour of **Create Simulated**, **Create Aeronautics**
+and **Offroad** (the three parts of the Create Aeronautics bundle)
 (the Simulated Team / The Creators of Aeronautics, https://github.com/Creators-of-Aeronautics/Simulated-Project),
 whose code is MIT and whose art is All Rights Reserved. No code of theirs was read or copied: the port works from their
 public pages, their in-game texts and data, and measurements of the running game. Their art is not in this package; a
 player can layer it from their own copy of the jar (`tools/aeronautics_art.py`).
 
-The recipes and tags under `data/simulated/` and `data/aeronautics/` are theirs, from the mods' `data/` (MIT License,
+The recipes and tags under `data/simulated/`, `data/aeronautics/` and `data/offroad/` are theirs, from the mods' `data/` (MIT License,
 Copyright (c) The Simulated Team / The Creators of Aeronautics), converted to 26.3's recipe format by `tools/content_aeronautics_data.py`.
 
 The block property table `src/kinetics/src/rules/airship_physics_data.rs` (`tools/airship_physics_data.py`) is data:
@@ -91,6 +92,9 @@ Physics is not Sable's: Sable is PolyForm Shield and none of its code is used. I
 - **simulated-core** (`src/vendor/simulated-core`), from the same repository and commit, under the same licence and
   copyright line: the soft constraint solver that joins ships (the Swivel Bearing's hinge). Changed: explicit dependency
   versions, and its JSON round-trip tests and `tests/` folder are left out (they need crates the package doesn't pin).
+- **offroad-core** (`src/vendor/offroad-core`), from the same repository and commit, same licence and copyright: the
+  wheels of Offroad (suspension, tyres, brakes and steering, with the Java lab's measured laws). Changed: explicit
+  dependency versions, and its tests and their test world are left out.
 - **Rapier** 0.36.1 (`src/vendor/rapier3d`, https://rapier.rs), Copyright (c) Dimforge, Apache License 2.0. Changed:
   the `profiling` dependency and its `#[profiling::function]` timing attributes are removed, and its example and tests
   are left out. The licence's text follows.

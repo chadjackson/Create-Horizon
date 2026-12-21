@@ -1,0 +1,9 @@
+{
+  "block.offroad.wheel_mount": "Wheel Mount",
+  "item.offroad.large_tire": "Large Tire",
+  "item.offroad.monstrous_tire": "Monstrous Tire",
+  "item.offroad.small_tire": "Small Tire",
+  "item.offroad.tire": "Tire",
+  "item.offroad.tire.placement_error": "Must be placed on the front of a Wheel Mount!",
+  "itemGroup.offroad.base": "Offroad"
+}

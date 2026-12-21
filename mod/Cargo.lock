@@ -250,6 +250,7 @@ dependencies = [
  "create-kinetics",
  "flate2",
  "glam 0.34.3",
+ "offroad-core",
  "sable-core",
  "simulated-core",
 ]
@@ -343,6 +344,15 @@ checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
  "libm",
+]
+
+[[package]]
+name = "offroad-core"
+version = "0.1.0"
+dependencies = [
+ "cogtopia-physics-api",
+ "glam 0.34.3",
+ "serde",
 ]
 
 [[package]]

@@ -52,6 +52,13 @@ python tools/aeronautics_art.py <the jar> <instance folder>
 
 It writes a resource pack of the mods' own models, textures and text into that instance, and turns it on.
 
+**Offroad (wheels):** put Wheel Mounts on the sides of a ship, each facing out, and right-click the front of each
+with a tire (Small, standard, Large or Monstrous). On a ship each one is a wheel with its suspension: the ship rests
+and rolls on them. Turn a mount through a shaft into its back and its tire drives the ship; redstone on its top brakes
+it; redstone from one of its sides swings its tire toward that side. Mirrored mounts swing their tires opposite ways
+round, so to turn a ship power its front pair from opposite sides (the left one's from the front, the right one's from
+the back). Put the tires on before assembling: an item can't be put on a flying ship's block yet.
+
 **For test worlds:** `/airship list` and `/airship clear` (operators only). `clear` removes every ship in the
 dimension and puts nothing back.
 
@@ -160,6 +167,26 @@ dimension and puts nothing back.
 | Its length is the ends' distance when made (1 to 16 blocks, else "Too compressed!"/"Too stretched!", more than 24 apart "Out of range!"); a click with a spring lengthens it by 0.5, sneaking shortens it; a wrench steps both ends through small, medium and large: 40, 160 and 640 N per block of stretch, damped by a tenth of that per block/s, kept within what a 20 Hz step can carry for the masses joined | docs (the clicks and their lines), assumed (every number) | coded |
 | A spring end whose partner is gone for 5 s breaks off and drops | assumed | coded |
 
+### Offroad
+
+The third part of the bundle (`offroad:`), from its texts, block states and data, and the Cogtopia lab's measurements
+of its wheels (`offroad-core`, vendored; `rules/offroad.rs`, `machines/wheel_mount.rs`, `machines/airship/wheels.rs`).
+
+| Behaviour | Evidence | Status |
+|---|---|---|
+| A Wheel Mount faces one of the four horizontal ways; it is a kinetic block turned through a shaft into its back, with a stress impact of 16 | data (its states), config (the 16), assumed (the back: the tire takes the front) | coded |
+| A tire (Small, standard, Large, Monstrous) goes on the front of an empty mount with a right-click; on another face the mount says "Must be placed on the front of a Wheel Mount!"; the mount keeps it in its `CurrentStack`; a broken mount drops it | docs (the tooltips and the line), measured (`CurrentStack`), assumed (the drop) | coded |
+| A Wheel Mount weighs 2 mass units (stone's); a tire weighs nothing | measured | coded |
+| On a ship, a mount with a tire is a wheel: a spring of 400 × Suspension Strength N per block (4 000 at the default 10) with a damper of 0.0265 × that, cast along the ship's down axis against the world; the axle rides 1.2475, 1.4662, 1.7475 or 2.4975 blocks over the ground (tire radius 0.75, 1, 1.25, 2) | measured (`offroad-core`), assumed (the ray starts at the tire's centre, one block in front of the mount at the mount's height) | coded |
+| The springs of all the wheels on the ground are stepped implicitly together with the ship's body (one physics step a tick is too long for the measured spring pushed explicitly: a light raft rings up and flies apart); at rest they are the measured spring, so the ship sits at the measured height | assumed | adapted |
+| The tyre drags the ship 0.880 per second along it and 7.624 per second across it, each wheel on the ground for an even share of the ship's mass; no Coulomb friction | measured | coded |
+| A turning mount drives its tire: the ground contact is pulled to the rim's speed (RPM × 2π/60 × radius) with a grip of 7.624 per second, pushing no harder than 0.4 of the tire's share of the ship's weight; a positive speed turns it right-handed about the positive end of its axle; a still mount's tire rolls free | assumed (the grip, the 0.4, the sign) | coded |
+| Redstone on a mount's top brakes its wheel: a pull of 0.4 g on its share of the ship against its motion, no more than stops it in a tick | docs ("Brakes the attached wheel, increasing friction"), assumed (the lab published no brake law; `offroad-core`'s 1 g tips a tall car onto its nose, 0.4 is the measured tyre's equivalent friction at 5 blocks/s) | coded |
+| A tire's drags are no more than stop its contact in one physics step (a light or wide ship's driven tires would overshoot and shake it about the vertical); the measured car keeps the measured drags | assumed | adapted |
+| Redstone from a side of a mount swings its tire toward that side, up to 0.6 rad at strength 15 (in proportion below), less at speed (60 % less at 30 blocks/s) | docs ("Steers the wheel toward the side the signal is from"), assumed (`offroad-core`'s angle and fade, the proportion) | coded |
+| Off a ship a Wheel Mount is only a kinetic block | assumed | coded |
+| Borehead Bearing and Rock Cutting Wheel | docs (their ponder) | not ported |
+
 ## Differences from the original
 
 - **Placing and breaking blocks on a flying ship** doesn't work yet: Horizon has no call to use a block, or open its
@@ -181,8 +208,11 @@ dimension and puts nothing back.
   mods' block tooltip of physical properties ("Properties:", the weight class, "Slippery", "Fragile") isn't shown.
 - **Placement:** blocks are placed in their default state. The assembler always stands on the floor facing north, and
   a propeller points up until set by a command or wrench.
+- **Offroad:** the Suspension Strength panel isn't ported (it stays at 10); a tire is drawn as a dark disc and has
+  no collision of its own (the ship's blocks still collide); a wheel has no spin of its own: a driven tire pulls the
+  ship toward its rim's speed instead; there is no way yet to take a tire off but breaking the mount.
 - **Only these blocks so far:** Physics Assembler, Hot Air Burner, the 16 envelopes, the Wooden and Andesite
-  Propellers, the Smart Propeller, the Propeller Bearing and its Gyroscopic sibling, Levitite, Pearlescent Levitite and Levitite Blend (with End Stone Powder), the Steam Vent, the 16 Symmetric Sails, the 16 Envelope Encased Shafts, the Steering Wheel, the Throttle Lever, the Mounted Potato Cannon; Simulated's redstone parts (the Redstone Accumulator and Inductor, the Directional Gearshift, the Analog Transmission, the Directional and Modulating Linked Receivers), its sensors (Altitude, Velocity, Gimbal, Optical and Laser Sensors, and the Laser Pointer), its joints (the Swivel Bearing, the Spring, and Merging Glue as a slime ball), the Auger Shaft and Cogwheel, the Navigation Table, the 16 Nameplates and the 18 Handles; with the mods' recipes for them (116 recipes and 7 tags imported; the rest wait for their blocks). The Linked Typewriter isn't ported yet: its key capture, key binding and screen are a port of their own (on the Lectern Controller's session code).
+  Propellers, the Smart Propeller, the Propeller Bearing and its Gyroscopic sibling, Levitite, Pearlescent Levitite and Levitite Blend (with End Stone Powder), the Steam Vent, the 16 Symmetric Sails, the 16 Envelope Encased Shafts, the Steering Wheel, the Throttle Lever, the Mounted Potato Cannon; Simulated's redstone parts (the Redstone Accumulator and Inductor, the Directional Gearshift, the Analog Transmission, the Directional and Modulating Linked Receivers), its sensors (Altitude, Velocity, Gimbal, Optical and Laser Sensors, and the Laser Pointer), its joints (the Swivel Bearing, the Spring, and Merging Glue as a slime ball), the Auger Shaft and Cogwheel, the Navigation Table, the 16 Nameplates and the 18 Handles; Offroad's Wheel Mount and four tires; with the mods' recipes for them (121 recipes and 7 tags imported; the rest wait for their blocks). The Linked Typewriter isn't ported yet: its key capture, key binding and screen are a port of their own (on the Lectern Controller's session code).
 - **Storage plots** sit near the world border (x from 29 000 000), one 256-block square per ship. Near the top or bottom
   of the world, the anchor that draws a ship stays at the limit.
 - **The numbers marked `assumed`** in the table are this port's, not the original's.
@@ -204,6 +234,7 @@ dimension and puts nothing back.
    - joints (the Swivel Bearing and the Spring are coded), the Torsion Spring, ropes, docking and magnets;
    - the Portable Engines (the redstone parts are in, but for the Linked Typewriter; the sensors are in, without their value panels, UIs and filters);
    - the Physics Staff and Plunger Launcher.
-5. **Offroad:** wheels, suspension, tyres and steering.
+5. **Offroad:** wheels, suspension, tyres, brakes and steering (coded). Still to do: the Suspension Strength panel,
+   the Borehead Bearing and the Rock Cutting Wheel.
 6. **Polish:** art and text from the player's jar, ponder scenes, goggle readouts, config, multiplayer, performance,
    and the Horizon API requests the work turns up.

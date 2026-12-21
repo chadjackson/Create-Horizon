@@ -1,0 +1,15 @@
+# Vendored from github.com/a11q1/cogtopia-horizon (crates/offroad-core) at 505102e00113df0269c6fabc069cbeb601a87316, MIT, (c) 2026 Cogtopia
+# Horizon contributors. Changed: explicit dependency versions in place of the workspace's; its tests and their flat test
+# world are left out (they need `approx`, a crate the package doesn't lock). See NOTICE.md.
+[package]
+name = "offroad-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Offroad wheel and suspension core for Horizon (engine layer, not a playable mod)"
+
+[dependencies]
+cogtopia-physics-api = { path = "../cogtopia-physics-api" }
+glam = { version = "0.34.3", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }

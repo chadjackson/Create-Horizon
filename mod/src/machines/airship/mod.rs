@@ -25,6 +25,7 @@ pub mod joints;
 mod fragile;
 pub mod plot;
 mod water;
+mod wheels;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
@@ -165,6 +166,7 @@ pub const BLOCKS: &[&str] = &[
     "simulated:green_handle",
     "simulated:red_handle",
     "simulated:black_handle",
+    crate::machines::wheel_mount::ID,
     "aeronautics:white_envelope_encased_shaft",
     "aeronautics:orange_envelope_encased_shaft",
     "aeronautics:magenta_envelope_encased_shaft",
@@ -228,6 +230,7 @@ pub const BLOCK_ENTITIES: &[&str] =
       // The burner and the vent keep their value panel's setting (`ScrollValue`).
       rules::BURNER, rules::STEAM_VENT,
       "simulated:auger_shaft", "simulated:auger_cog", "simulated:navigation_table", "simulated:white_nameplate", "simulated:orange_nameplate", "simulated:magenta_nameplate", "simulated:light_blue_nameplate", "simulated:yellow_nameplate", "simulated:lime_nameplate", "simulated:pink_nameplate", "simulated:gray_nameplate", "simulated:light_gray_nameplate", "simulated:cyan_nameplate", "simulated:purple_nameplate", "simulated:blue_nameplate", "simulated:brown_nameplate", "simulated:green_nameplate", "simulated:red_nameplate", "simulated:black_nameplate",
+      crate::machines::wheel_mount::ID,
       "aeronautics:white_envelope_encased_shaft",
       "aeronautics:orange_envelope_encased_shaft",
       "aeronautics:magenta_envelope_encased_shaft",
@@ -1074,6 +1077,9 @@ fn apply_forces(world: &mut SableWorld, ship: &mut Ship, position: DVec3, rotati
             pushed = true;
         }
     }
+    // Offroad's wheels: suspension, tyres, drive, brakes and steering (`wheels.rs`).
+    let plot = ship.plot.as_ref().filter(|p| p.live).map(|p| p.origin);
+    pushed |= wheels::apply(world, body, &ship.dimension, plot, position, rotation);
     if pushed {
         world.wake_body(body, false);
     }
@@ -1336,6 +1342,8 @@ fn plot_step(host: &mut dyn Host, ship: &mut Ship, now: i64) {
         pr.on = pr.rpm != 0.0;
         pr.powered = host.neighbor_signal(dimension, w) > 0;
     }
+    // Offroad's wheel mounts: their tires, speed and redstone (`wheels.rs`).
+    wheels::read(&*host, dimension, origin, &ship.moving);
 }
 
 /// Reads a live ship's blocks again from its plot. A changed set of blocks rebuilds its body, and a ship that fell
