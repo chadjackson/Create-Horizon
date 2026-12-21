@@ -48,6 +48,7 @@
   "block.aeronautics.yellow_envelope": "Yellow Hot Air Envelope",
   "block.aeronautics.yellow_envelope_encased_shaft": "Yellow Envelope Encased Shaft",
   "fluid.aeronautics.levitite_blend": "Levitite Blend",
+  "item.aeronautics.aviators_goggles": "Aviator's Goggles",
   "item.aeronautics.end_stone_powder": "End Stone Powder",
   "item.aeronautics.levitite_blend_bucket": "Levitite Blend Bucket",
   "itemGroup.aeronautics.base": "Create Aeronautics"

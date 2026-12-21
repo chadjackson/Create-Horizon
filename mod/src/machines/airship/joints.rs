@@ -577,6 +577,10 @@ fn say(host: &mut dyn Host, who: u128, key: &str, english: &str) {
 /// `structure_click.rs`. True when it was a Merging Glue click (a slime ball in hand).
 pub fn clicked(host: &mut dyn Host, anchor: Pos, local: Pos, face: Dir, held: Option<&ItemStack>, who: u128) -> bool {
     let Some(item) = held.map(|s| s.item.to_string()) else { return false };
+    if item == super::diagram::ITEM {
+        let Some(id) = super::ship_of_anchor(&*host, anchor) else { return false };
+        return super::diagram::clicked(host, id, who);
+    }
     if item == rules::STAFF {
         let Some(id) = super::ship_of_anchor(&*host, anchor) else { return false };
         return staff::clicked(host, id, local, who);

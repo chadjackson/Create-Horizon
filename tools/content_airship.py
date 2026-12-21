@@ -690,6 +690,21 @@ declare("simulated", "redstone_magnet", {
 names["simulated"]["block.simulated.redstone_magnet"] = "Redstone Magnet"
 tab["simulated"].append("simulated:redstone_magnet")
 
+# Linked Typewriter (`machines/linked_typewriter.rs`): the mod's states (`facing`, `powered` while a player types on
+# it); a low desk of keys, placed facing the player. Shape and model are `assumed` placeholders.
+TYPEWRITER_TURN = {"north": 0, "east": 90, "south": 180, "west": 270}
+declare("simulated", "linked_typewriter", {
+    "template": "minecraft:glass", "item": True,
+    "properties": {**props(1.5, "minecraft:iron_block", 15, requires_tool=True), "occludes": False},
+    "state_properties": {"facing": {"type": "enum", "values": list(TYPEWRITER_TURN)}, "powered": {"type": "boolean"}},
+    "default_state": {"facing": "north", "powered": "false"},
+    "shapes": {"default": [[0, 0, 0, 1, 0.5, 1]]}, "collision_shapes": {"default": [[0, 0, 0, 1, 0.5, 1]]},
+}, boxes_model("minecraft:block/smooth_stone", [([0, 0, 0], [16, 4, 16]), ([1, 4, 6], [15, 8, 15])]),
+    None, {f"facing={d},powered={p}": {"model": "simulated:block/linked_typewriter", "y": TYPEWRITER_TURN[d]}
+           for d in TYPEWRITER_TURN for p in ("false", "true")})
+names["simulated"]["block.simulated.linked_typewriter"] = "Linked Typewriter"
+tab["simulated"].append("simulated:linked_typewriter")
+
 # Items with no block: the Rope Coupling and the Creative Physics Staff (one in a stack, `assumed`).
 for name, template, texture, title, stack in (("rope_coupling", "minecraft:lead", "minecraft:item/lead", "Rope Coupling", 64),
                                              ("creative_physics_staff", "minecraft:stick", "minecraft:item/blaze_rod",
@@ -701,6 +716,51 @@ for name, template, texture, title, stack in (("rope_coupling", "minecraft:lead"
           {"model": {"type": "minecraft:model", "model": f"simulated:item/{name}"}})
     names["simulated"][f"item.simulated.{name}"] = title
     tab["simulated"].append(f"simulated:{name}")
+
+# Portable Engines (`machines/portable_engine.rs`): the mod's states (`facing`, the front to the player, and `lit`
+# while it burns), one per dye colour; a kinetic source with its shaft out of its back. Placeholders: a furnace-like
+# cube of the colour's terracotta (`assumed`).
+ENGINE_TURN = {"north": 0, "east": 90, "south": 180, "west": 270}
+for colour in COLOURS:
+    name = f"{colour}_portable_engine"
+    declare("simulated", name, {
+        "template": "minecraft:glass", "item": True,
+        "properties": props(2.0, "minecraft:iron_block", 15),
+        "state_properties": {"facing": {"type": "enum", "values": list(ENGINE_TURN)}, "lit": {"type": "boolean"}},
+        "default_state": {"facing": "north", "lit": "false"},
+        "shapes": FULL,
+    }, {"parent": "minecraft:block/orientable", "textures": {"top": f"minecraft:block/{colour}_terracotta",
+                                                         "side": f"minecraft:block/{colour}_terracotta",
+                                                         "front": "minecraft:block/blast_furnace_front"}},
+        None, {f"facing={d},lit={l}": {"model": f"simulated:block/{name}", "y": ENGINE_TURN[d]}
+               for d in ENGINE_TURN for l in ("false", "true")})
+    names["simulated"][f"block.simulated.{name}"] = f"{colour.replace('_', ' ').title()} Portable Engine"
+    tab["simulated"].append(f"simulated:{name}")
+# The sixteen engines, for the dyeing recipes `content_aeronautics_data.py` writes for `simulated:portable_engine_dyeing`.
+write(ROOT / "data" / "simulated" / "tags" / "item" / "portable_engines.json",
+      {"values": [f"simulated:{c}_portable_engine" for c in COLOURS]})
+
+# Plain items (`machines/aero_items.rs`): the sequenced-assembly parts and their incomplete forms (one in a stack, as
+# Create's incomplete items), Aviator's Goggles (worn on the head, as Engineer's Goggles) and the Contraption Diagram.
+# Placeholder textures (`assumed`).
+for ns, name, template, texture, title, extra in (
+        ("simulated", "gyroscopic_mechanism", "minecraft:iron_ingot", "minecraft:item/compass_00", "Gyroscopic Mechanism", {}),
+        ("simulated", "incomplete_gyroscopic_mechanism", "minecraft:iron_nugget", "minecraft:item/compass_16",
+         "Incomplete Gyroscopic Mechanism", {"max_stack_size": 1}),
+        ("simulated", "engine_assembly", "minecraft:iron_ingot", "minecraft:item/minecart", "Engine Assembly", {}),
+        ("simulated", "incomplete_engine_assembly", "minecraft:iron_nugget", "minecraft:item/iron_nugget",
+         "Incomplete Engine Assembly", {"max_stack_size": 1}),
+        ("aeronautics", "aviators_goggles", "minecraft:iron_ingot", "minecraft:item/leather_helmet", "Aviator's Goggles",
+         {"max_stack_size": 1, "components": {"minecraft:equippable": {"slot": "head"}}}),
+        ("simulated", "contraption_diagram", "minecraft:paper", "minecraft:item/map", "Contraption Diagram", {})):
+    write(ROOT / "data" / ns / "horizon" / "item" / f"{name}.json", {"template": template, **extra})
+    write(ROOT / "assets" / ns / "models" / "item" / f"{name}.json",
+          {"parent": "minecraft:item/generated", "textures": {"layer0": texture}})
+    write(ROOT / "assets" / ns / "items" / f"{name}.json",
+          {"model": {"type": "minecraft:model", "model": f"{ns}:item/{name}"}})
+    names[ns][f"item.{ns}.{name}"] = title
+    if not name.startswith("incomplete_"):
+        tab[ns].append(f"{ns}:{name}")
 
 # The port's own lines (the mods' language files are their art and stay in their jar).
 names["simulated"].update({
@@ -737,6 +797,26 @@ names["simulated"].update({
     "simulated.gui.assembly.exception.outOfWorld": "Cannot disassemble out of the world!",
     "itemGroup.simulated.base": "Create Simulated",
     "simulated.nameplate.waxed": "The Nameplate is locked",
+    "simulated.portable_engine.fuel": "Fuel: %s",
+    "simulated.portable_engine.time": "Burn time: %s",
+    "simulated.portable_engine.byproduct": "Byproduct: %s",
+    "simulated.portable_engine.infinite": "Infinite",
+    "simulated.portable_engine.none": "None",
+    "simulated.portable_engine.superheated": "Superheated",
+    "simulated.portable_engine.superheated_time": "Superheated (%s)",
+    "simulated.contraption_diagram.cannot_use": "This Diagram must be on a Simulated Contraption to be inspected...",
+    "simulated.contraption_diagram.total_mass": "Total mass: ",
+    "simulated.contraption_diagram.center_of_mass": "Center of Mass: ",
+    "simulated.contraption_diagram.mass": "%s kpg",
+    "simulated.contraption_diagram.inspected": "%s%s",
+    "simulated.linked_typewriter.start_controlling": "Now controlling %s",
+    "simulated.linked_typewriter.stop_controlling": "Stopped controlling %s",
+    "simulated.linked_typewriter.controller_bound": "Controller frequencies bound",
+    "simulated.linked_typewriter.bind_item": "Press any key to bind this frequency to the respective key",
+    "simulated.linked_typewriter.key_bound": "Frequency bound to %1$s",
+    "simulated.linked_typewriter.key_count": "%1$s configured keys",
+    "simulated.linked_typewriter.confirm_delete_all": "This will delete all current keybinds. Click again to confirm.",
+    "simulated.linked_typewriter.full": "No more keys can be bound",
 })
 names["aeronautics"].update({
     "aeronautics.burner.on": "Hot Air Burner lit",

@@ -22,6 +22,7 @@
 //! - **Set down** by a click on any Physics Assembler on it, when slow, level and near the ground (`rules::may_set_down`).
 
 pub mod joints;
+pub mod diagram;
 mod fragile;
 pub mod plot;
 mod water;
@@ -172,6 +173,23 @@ pub const BLOCKS: &[&str] = &[
     joints::DOCKING,
     joints::MAGNET,
     crate::machines::torsion_spring::ID,
+    crate::machines::linked_typewriter::ID,
+    "simulated:white_portable_engine",
+    "simulated:orange_portable_engine",
+    "simulated:magenta_portable_engine",
+    "simulated:light_blue_portable_engine",
+    "simulated:yellow_portable_engine",
+    "simulated:lime_portable_engine",
+    "simulated:pink_portable_engine",
+    "simulated:gray_portable_engine",
+    "simulated:light_gray_portable_engine",
+    "simulated:cyan_portable_engine",
+    "simulated:purple_portable_engine",
+    "simulated:blue_portable_engine",
+    "simulated:brown_portable_engine",
+    "simulated:green_portable_engine",
+    "simulated:red_portable_engine",
+    "simulated:black_portable_engine",
     "aeronautics:white_envelope_encased_shaft",
     "aeronautics:orange_envelope_encased_shaft",
     "aeronautics:magenta_envelope_encased_shaft",
@@ -237,6 +255,8 @@ pub const BLOCK_ENTITIES: &[&str] =
       "simulated:auger_shaft", "simulated:auger_cog", "simulated:navigation_table", "simulated:white_nameplate", "simulated:orange_nameplate", "simulated:magenta_nameplate", "simulated:light_blue_nameplate", "simulated:yellow_nameplate", "simulated:lime_nameplate", "simulated:pink_nameplate", "simulated:gray_nameplate", "simulated:light_gray_nameplate", "simulated:cyan_nameplate", "simulated:purple_nameplate", "simulated:blue_nameplate", "simulated:brown_nameplate", "simulated:green_nameplate", "simulated:red_nameplate", "simulated:black_nameplate",
       crate::machines::wheel_mount::ID,
       joints::ROPE_CONNECTOR, joints::ROPE_WINCH, joints::DOCKING, joints::MAGNET, crate::machines::torsion_spring::ID,
+      crate::machines::linked_typewriter::ID,
+      "simulated:white_portable_engine", "simulated:orange_portable_engine", "simulated:magenta_portable_engine", "simulated:light_blue_portable_engine", "simulated:yellow_portable_engine", "simulated:lime_portable_engine", "simulated:pink_portable_engine", "simulated:gray_portable_engine", "simulated:light_gray_portable_engine", "simulated:cyan_portable_engine", "simulated:purple_portable_engine", "simulated:blue_portable_engine", "simulated:brown_portable_engine", "simulated:green_portable_engine", "simulated:red_portable_engine", "simulated:black_portable_engine",
       "aeronautics:white_envelope_encased_shaft",
       "aeronautics:orange_envelope_encased_shaft",
       "aeronautics:magenta_envelope_encased_shaft",
