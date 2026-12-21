@@ -1132,7 +1132,8 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
         let Some(ship) = ships.get_mut(id) else { continue };
         // Colliders read again: a ship asleep on ground that went must fall.
         if refreshed {
-            world.wake_body(ship.body, false);
+            // Strongly: a body asleep a while is put back to sleep before gravity moves it when only woken weakly.
+            world.wake_body(ship.body, true);
         }
         let Some((position, rotation)) = world.body_world_transform(ship.body) else { continue };
         // The chunks under it stay loaded wherever it flies.
