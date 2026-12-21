@@ -288,6 +288,109 @@ declare("aeronautics", "mounted_potato_cannon", {
 names["aeronautics"]["block.aeronautics.mounted_potato_cannon"] = "Mounted Potato Cannon"
 tab["aeronautics"].append("aeronautics:mounted_potato_cannon")
 
+# Simulated's smaller blocks (`machines/simulated_parts.rs`): the Auger Shaft and Cogwheel, the Navigation Table, the
+# Nameplates and the Handles, with the mods' states. Shapes and models are `assumed` placeholders.
+def based(h, m=0.0):
+    """A box of height `h` standing on the face opposite `facing` (its base), `m` in from the other sides."""
+    lo, hi = m, 1 - m
+    return {"up": [lo, 0, lo, hi, h, hi], "down": [lo, 1 - h, lo, hi, 1, hi],
+            "north": [lo, lo, 1 - h, hi, hi, 1], "south": [lo, lo, 0, hi, hi, h],
+            "west": [1 - h, lo, lo, 1, hi, hi], "east": [0, lo, lo, h, hi, hi]}
+
+
+FACING_TURNS = {"up": {}, "down": {"x": 180}, "north": {"x": 90}, "south": {"x": 90, "y": 180},
+                "east": {"x": 90, "y": 90}, "west": {"x": 90, "y": 270}}
+ALL_FACES = ("north", "south", "east", "west", "up", "down")
+
+
+def element(frm, to, texture="#all"):
+    return {"from": frm, "to": to, "faces": {f: {"texture": texture} for f in ALL_FACES}}
+
+
+AXIS_TURNS = {"x": {"x": 90, "y": 90}, "y": {}, "z": {"x": 90}}
+AXIS_CORE = {"x": [0, 0.25, 0.25, 1, 0.75, 0.75], "y": [0.25, 0, 0.25, 0.75, 1, 0.75], "z": [0.25, 0.25, 0, 0.75, 0.75, 1]}
+AXIS_COG = {"x": [0.375, 0.0625, 0.0625, 0.625, 0.9375, 0.9375], "y": [0.0625, 0.375, 0.0625, 0.9375, 0.625, 0.9375],
+            "z": [0.0625, 0.0625, 0.375, 0.9375, 0.9375, 0.625]}
+RAILS = [element([x, 0, z], [x + 2, 16, z + 2]) for x in (2, 12) for z in (2, 12)]
+AUGER_SIDES = ("down", "up", "north", "south", "west", "east")
+for name, title, cog in (("auger_shaft", "Auger Shaft", False), ("auger_cog", "Auger Cogwheel", True)):
+    shapes = {"property": "axis", "values": {a: [AXIS_CORE[a]] + ([AXIS_COG[a]] if cog else []) for a in "xyz"}}
+    declare("simulated", name, {
+        "template": "minecraft:glass", "item": True,
+        "properties": {**props(1.5, "minecraft:iron_block", 6, requires_tool=True), "occludes": False},
+        "state_properties": {"axis": {"type": "enum", "values": ["x", "y", "z"]}, "encased": {"type": "boolean"},
+                             "section": {"type": "enum", "values": ["single", "front", "middle", "end"]},
+                             **{s: {"type": "boolean"} for s in AUGER_SIDES}},
+        "default_state": {"axis": "y", "encased": "false", "section": "single", **{s: "false" for s in AUGER_SIDES}},
+        "shapes": shapes, "collision_shapes": shapes,
+    }, {"parent": "minecraft:block/block", "textures": {"all": "minecraft:block/iron_block", "particle": "minecraft:block/iron_block"},
+        "elements": RAILS + ([element([1, 6, 1], [15, 10, 15])] if cog else [])},
+        None, {"": {"model": f"simulated:block/{name}"}})
+    write(ROOT / "assets" / "simulated" / "models" / "block" / f"{name}_encased.json",
+          {"parent": "minecraft:block/cube_all", "textures": {"all": "minecraft:block/smooth_stone"}})
+    write(ROOT / "assets" / "simulated" / "blockstates" / f"{name}.json", {"multipart": [
+        {"when": {"axis": a, "encased": e}, "apply": {"model": f"simulated:block/{name}{'_encased' if e == 'true' else ''}",
+                                                      **AXIS_TURNS[a]}}
+        for a in "xyz" for e in ("false", "true")]})
+    names["simulated"][f"block.simulated.{name}"] = title
+    tab["simulated"].append(f"simulated:{name}")
+
+# Navigation Table: the mod's states (`facing`, its top).
+TABLE = based(0.75)
+declare("simulated", "navigation_table", {
+    "template": "minecraft:glass", "item": True,
+    "properties": {**props(1.5, "minecraft:copper_block", 15, requires_tool=True), "occludes": False},
+    "state_properties": {"facing": {"type": "enum", "values": list(FACINGS)}},
+    "default_state": {"facing": "up"},
+    "shapes": {"property": "facing", "values": {d: [b] for d, b in TABLE.items()}},
+}, {"parent": "minecraft:block/block", "textures": {"all": "minecraft:block/cartography_table_top",
+                                                    "particle": "minecraft:block/cartography_table_top"},
+    "elements": [element([0, 0, 0], [16, 12, 16])]},
+    None, {f"facing={d}": {"model": "simulated:block/navigation_table", **FACING_TURNS[d]} for d in FACINGS})
+names["simulated"]["block.simulated.navigation_table"] = "Navigation Table"
+tab["simulated"].append("simulated:navigation_table")
+
+# Nameplates: the mod's states (`facing`, `position` in a row); a plate on the wall behind it.
+PLATE = {"south": [0, 0.25, 0, 1, 0.75, 0.125], "north": [0, 0.25, 0.875, 1, 0.75, 1],
+         "east": [0, 0.25, 0, 0.125, 0.75, 1], "west": [0.875, 0.25, 0, 1, 0.75, 1]}
+PLATE_TURN = {"south": 0, "west": 90, "north": 180, "east": 270}
+for colour in COLOURS:
+    name = f"{colour}_nameplate"
+    shapes = {"property": "facing", "values": {d: [b] for d, b in PLATE.items()}}
+    declare("simulated", name, {
+        "template": "minecraft:glass", "item": True,
+        "properties": {**props(1.0, "minecraft:oak_planks", 8), "occludes": False},
+        "state_properties": {"facing": {"type": "enum", "values": ["north", "south", "east", "west"]},
+                             "position": {"type": "enum", "values": ["single", "left", "middle", "right"]}},
+        "default_state": {"facing": "north", "position": "single"},
+        "shapes": shapes, "collision_shapes": shapes,
+    }, {"parent": "minecraft:block/block", "textures": {"all": f"minecraft:block/{colour}_wool",
+                                                        "particle": f"minecraft:block/{colour}_wool"},
+        "elements": [element([0, 4, 0], [16, 12, 2])]},
+        None, {f"facing={d},position={p}": {"model": f"simulated:block/{name}", "y": PLATE_TURN[d]}
+               for d in PLATE_TURN for p in ("single", "left", "middle", "right")})
+    names["simulated"][f"block.simulated.{name}"] = f"{colour.replace('_', ' ').title()} Nameplate"
+    tab["simulated"].append(f"simulated:{name}")
+
+# Handles: the mod's states (`facing`, out of the block it is on, and `axis_along_first`), a bar on its block.
+HANDLE = based(0.25, 0.125)
+for kind, texture in [("iron", "minecraft:block/iron_block"), ("copper", "minecraft:block/copper_block")] + \
+        [(c, f"minecraft:block/{c}_wool") for c in COLOURS]:
+    name = f"{kind}_handle"
+    shapes = {"property": "facing", "values": {d: [b] for d, b in HANDLE.items()}}
+    declare("simulated", name, {
+        "template": "minecraft:glass", "item": True,
+        "properties": {**props(1.0, "minecraft:iron_block", 6), "occludes": False},
+        "state_properties": {"facing": {"type": "enum", "values": list(FACINGS)}, "axis_along_first": {"type": "boolean"}},
+        "default_state": {"facing": "up", "axis_along_first": "false"},
+        "shapes": shapes, "collision_shapes": shapes,
+    }, {"parent": "minecraft:block/block", "textures": {"all": texture, "particle": texture},
+        "elements": [element([2, 0, 7], [4, 3, 9]), element([12, 0, 7], [14, 3, 9]), element([2, 3, 7], [14, 4, 9])]},
+        None, {f"axis_along_first={a},facing={d}": {"model": f"simulated:block/{name}", **FACING_TURNS[d]}
+               for a in ("false", "true") for d in FACINGS})
+    names["simulated"][f"block.simulated.{name}"] = f"{kind.replace('_', ' ').title()} Handle"
+    tab["simulated"].append(f"simulated:{name}")
+
 # The port's own lines (the mods' language files are their art and stay in their jar).
 names["simulated"].update({
     "simulated.gui.assembly.exception.nothing_glued": "Glue the blocks to assemble with Super Glue first",
@@ -297,12 +400,14 @@ names["simulated"].update({
     "simulated.gui.assembly.exception.tooFarFromGround": "Too far from the ground to disassemble!",
     "simulated.gui.assembly.exception.outOfWorld": "Cannot disassemble out of the world!",
     "itemGroup.simulated.base": "Create Simulated",
+    "simulated.nameplate.waxed": "The Nameplate is locked",
 })
 names["aeronautics"].update({
     "aeronautics.burner.on": "Hot Air Burner lit",
     "aeronautics.burner.off": "Hot Air Burner out",
     "aeronautics.propeller.on": "Propeller running",
     "aeronautics.propeller.off": "Propeller stopped",
+    "aeronautics.scroll_option.hot_air_amount": "Max Hot Air Output",
     "itemGroup.aeronautics.base": "Create Aeronautics",
 })
 for ns in ("simulated", "aeronautics"):

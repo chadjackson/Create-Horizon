@@ -10,7 +10,7 @@
 //! screens (`SequencedGearshiftScreen`, `DisplayLinkScreen`, `ThresholdSwitchScreen`), not value boxes: only the
 //! Stockpile Switch's filter slot is one. Those screens keep their stand-ins (see the README).
 
-use super::value_box::{Props, Slot, Vec3};
+use super::value_box::{Props, Sides, Slot, Vec3};
 use super::value_box_board::Behaviour;
 use crate::Dir;
 
@@ -218,6 +218,29 @@ static ROLLER: [BoxDef; 2] = [
 // `TrackObserverBlockEntity.addBehaviours`: the cargo filter (`logistics.train_observer.cargo_filter`), on top.
 static TRACK_OBSERVER: [BoxDef; 1] = [filter(Slot::TrackObserver, FilterKind::Cargo, never, always)];
 
+// Aeronautics' Hot Air Burner and Steam Vent: "The input panel can be used to select the maximum Hot Air output" and
+// "...the maximum Steam output" (`docs`, their ponders), labelled `aeronautics.scroll_option.hot_air_amount`; from 0 to
+// the config's `hot_air_burner_max` (500) and `steam_vent_hot_air_amount` (5000) (`config`), set to the top when
+// placed and on the four sides (`assumed`). The ship reads it (`rules::airship::panel_output`).
+static HOT_AIR_BURNER: [BoxDef; 1] = [BoxDef {
+    net_id: 0,
+    slot: Slot::Centered(Sides::Horizontal),
+    kind: Kind::Value {
+        label: super::airship::PANEL_LABEL,
+        behaviour: Behaviour::Scroll { min: 0, max: super::airship::BURNER_MAX as i32, default: super::airship::BURNER_DEFAULT as i32 },
+    },
+    active: always,
+}];
+static STEAM_VENT: [BoxDef; 1] = [BoxDef {
+    net_id: 0,
+    slot: Slot::Centered(Sides::Horizontal),
+    kind: Kind::Value {
+        label: super::airship::PANEL_LABEL,
+        behaviour: Behaviour::Scroll { min: 0, max: super::airship::VENT_MAX as i32, default: super::airship::VENT_DEFAULT as i32 },
+    },
+    active: always,
+}];
+
 /// The value boxes of block `block`, none for a block without any.
 pub fn boxes(block: &str) -> &'static [BoxDef] {
     match block {
@@ -235,6 +258,8 @@ pub fn boxes(block: &str) -> &'static [BoxDef] {
         "create:smart_fluid_pipe" => &SMART_FLUID_PIPE,
         "create:mechanical_roller" => &ROLLER,
         "create:track_observer" => &TRACK_OBSERVER,
+        super::airship::BURNER => &HOT_AIR_BURNER,
+        super::airship::STEAM_VENT => &STEAM_VENT,
         _ => &[],
     }
 }

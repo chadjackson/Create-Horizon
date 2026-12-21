@@ -28,8 +28,11 @@ pub const DISASSEMBLY_MAX_TURN_RATE: f64 = std::f64::consts::FRAC_PI_2;
 /// `config`: `assembly.disassemblyDegreeTolerance`.
 pub const DISASSEMBLY_TOLERANCE_DEGREES: f64 = 4.0;
 
-/// `measured`: the mass Sable gives a block, in its mass units (1 unit = 1 kg in this port's forces). `None` for a
-/// block the lab didn't weigh.
+/// `measured`: the mass Sable gives a block, in its mass units (1 unit = 1 kg in this port's forces), where the
+/// Cogtopia lab weighed it. `None` for a block the lab didn't weigh. Most agree with the data
+/// (`airship_physics_data.rs`); three don't, and the measurement is kept: the Redstone Block (the data says 4, as
+/// `#c:storage_blocks` is `#sable:super_heavy`), the Hot Air Burner (no rule: 1) and the Symmetric Sails (0.25,
+/// `#sable:super_light`).
 pub fn measured_mass(block: &str) -> Option<f64> {
     Some(match block {
         "minecraft:stone" => 2.0,
@@ -37,6 +40,9 @@ pub fn measured_mass(block: &str) -> Option<f64> {
         "minecraft:iron_block" => 4.0,
         "minecraft:stone_slab" => 1.0,
         "minecraft:redstone_block" => 0.5,
+        "minecraft:slime_block" | "minecraft:dirt" | "minecraft:glass" => 1.0,
+        "minecraft:oak_fence" => 0.25,
+        "minecraft:bedrock" => 1000.0,
         "aeronautics:adjustable_burner" => 4.0,
         _ if is_envelope(block) || block.ends_with("_wool") => 0.25,
         _ if block.starts_with("simulated:") && block.ends_with("_symmetric_sail") => 1.0,
@@ -44,22 +50,10 @@ pub fn measured_mass(block: &str) -> Option<f64> {
     })
 }
 
-/// A block's mass: [`measured_mass`], else `assumed` from its name: planks, wool-like and glass blocks are light,
-/// metal blocks heavy, anything else weighs a stone block's half (1.0), the middle of the measured range.
+/// A block's mass in its default state: [`measured_mass`], else the data (`airship_physics::physics_of`), else
+/// Sable's default of 1.
 pub fn mass_of(block: &str) -> f64 {
-    if let Some(mass) = measured_mass(block) {
-        return mass;
-    }
-    let name = block.rsplit(':').next().unwrap_or(block);
-    if name.ends_with("_planks") || name.ends_with("_log") || name.ends_with("_wood") || name.contains("glass") {
-        0.5
-    } else if name.ends_with("_carpet") || name.ends_with("_sail") || name.ends_with("_banner") {
-        0.25
-    } else if ["iron_", "gold_", "copper_block", "netherite_", "anvil", "brass_block"].iter().any(|m| name.contains(m)) {
-        4.0
-    } else {
-        1.0
-    }
+    super::airship_physics::physics_of_name(block).mass
 }
 
 /// `data`: the Hot Air Envelopes (`aeronautics:*_envelope`, and the ones round a shaft).
@@ -76,9 +70,21 @@ pub const BURNER: &str = "aeronautics:adjustable_burner";
 /// `docs` (its ponder): "Steam Vents generate Lift by filling Balloons with Steam"; redstone opens it and scales it;
 /// "Like Steam Engines, sufficient Heat, Water, and Boiler Space are required".
 pub const STEAM_VENT: &str = "aeronautics:steam_vent";
-/// A Steam Vent's full output, at its boiler's full efficiency: `assumed` the Hot Air Burner's (its value panel,
-/// which sets the most it gives, isn't ported).
-pub const VENT_MAX: f64 = BURNER_MAX;
+/// `config`: `blocks.steam_vent_hot_air_amount`, the most steam a Steam Vent gives (the top of its value panel), at
+/// its boiler's full efficiency.
+pub const VENT_MAX: f64 = 5000.0;
+/// `assumed`: a vent placed fresh is set to the top of its panel, as a burner is.
+pub const VENT_DEFAULT: f64 = VENT_MAX;
+/// `docs`: the language key of the burner's and the vent's value panel ("Max Hot Air Output").
+pub const PANEL_LABEL: &str = "aeronautics.scroll_option.hot_air_amount";
+
+/// What a burner or vent is set to give at most: its value panel's number (`ScrollValue`, `None` before the panel was
+/// touched: the default), within the panel's range (`docs`: "The input panel can be used to select the maximum Hot Air
+/// output").
+pub fn panel_output(block: &str, scroll: Option<i32>) -> f64 {
+    let (default, max) = if block == STEAM_VENT { (VENT_DEFAULT, VENT_MAX) } else { (BURNER_DEFAULT, BURNER_MAX) };
+    scroll.map_or(default, f64::from).clamp(0.0, max)
+}
 
 /// A block that fills the balloon above it: the Hot Air Burner and the Steam Vent.
 pub fn is_lifter(block: &str) -> bool {
@@ -149,7 +155,7 @@ pub fn balloon(burner: [i32; 3], min: [i32; 3], max: [i32; 3], cell: &dyn Fn([i3
 pub const HOT_AIR_STRENGTH: f64 = 1.5;
 /// `config`: `blocks.hot_air_burner_max`, the most hot air a burner gives (the top of its value panel).
 pub const BURNER_MAX: f64 = 500.0;
-/// `assumed`: a burner placed fresh is set to the top of its panel; the panel isn't ported yet.
+/// `assumed`: a burner placed fresh is set to the top of its panel.
 pub const BURNER_DEFAULT: f64 = BURNER_MAX;
 /// `assumed`: how fast a balloon fills or empties, the share of the gap closed each tick (about 8 s to 90 %): a
 /// balloon that filled at once would throw a ship up faster than anyone standing in it is carried.
@@ -185,7 +191,7 @@ pub fn settling_height(hot_air: f64, mass: f64) -> Option<f64> {
 /// "Adjusting the Redstone Input will scale the selected output proportionally"), capped by the balloon's room
 /// (`docs`, "The Lift Force is limited by the size of the Balloon").
 pub fn hot_air_target(outputs: &[(f64, u8)], room: usize) -> f64 {
-    let wanted: f64 = outputs.iter().map(|(output, power)| output.clamp(0.0, BURNER_MAX) * f64::from((*power).min(15)) / 15.0).sum();
+    let wanted: f64 = outputs.iter().map(|(output, power)| output.clamp(0.0, VENT_MAX.max(BURNER_MAX)) * f64::from((*power).min(15)) / 15.0).sum();
     wanted.min(room as f64)
 }
 
@@ -394,39 +400,20 @@ pub fn is_levitite(block: &str) -> bool {
     block == "aeronautics:levitite" || block == "aeronautics:pearlescent_levitite"
 }
 
-/// `data` (`aeronautics:floating_materials/levitite`): `lift_strength`, read here as the ship mass one block holds up
-/// (`assumed`: the unit isn't given), with `prevent_self_lift` (`docs`: "Simulated Contraptions cannot gain altitude
-/// using Levitite alone").
-pub const LEVITITE_LIFT: f64 = 10.0;
-/// `data`: the speed, in blocks a second, at which its resistance goes from the slow to the fast values (`docs`: "At low
-/// movement speeds, Levitite significantly resists motion. This resistance drops at higher movement speeds").
-pub const LEVITITE_TRANSITION: f64 = 3.0;
-/// `data`: its slow and fast resistance, up and down and sideways, per second (`assumed`: a deceleration of that many
-/// times the speed, scaled with gravity as `scale_friction_with_gravity` says, against standard gravity 9.81).
-pub const LEVITITE_VERTICAL: (f64, f64) = (2.0, 0.1);
-pub const LEVITITE_HORIZONTAL: (f64, f64) = (1.5, 0.05);
+/// `data` (`aeronautics:floating_materials/levitite`, through `#aeronautics:levitite` in
+/// `physics_block_properties/levitite`): what a levitite block holds and how it resists motion. The rules are
+/// `airship_physics::floating_force`, for every floating material that lifts.
+pub fn levitite() -> &'static super::airship_physics::Floating {
+    super::airship_physics::floating("aeronautics:levitite").expect("the data has levitite")
+}
 
-/// The force levitite puts on a ship of mass `mass` moving at `velocity`, with `blocks` levitite blocks: up, as much as
-/// they hold and never more than its weight; and against the motion, strongly when slow. The resistance is in the
-/// share of the ship's weight the levitite holds.
+/// The force `blocks` levitite blocks put on a ship of mass `mass` moving at `velocity`
+/// (`airship_physics::floating_force` with levitite alone).
 pub fn levitite_force(blocks: usize, mass: f64, velocity: [f64; 3]) -> [f64; 3] {
-    if blocks == 0 || !mass.is_finite() || mass <= 0.0 || !velocity.iter().all(|v| v.is_finite()) {
+    if blocks == 0 {
         return [0.0; 3];
     }
-    let held = (blocks as f64 * LEVITITE_LIFT).min(mass);
-    let share = held / mass;
-    let resistance = |(slow, fast): (f64, f64), speed: f64| {
-        let k = (speed.abs() / LEVITITE_TRANSITION).clamp(0.0, 1.0);
-        (slow + (fast - slow) * k) * GRAVITY / 9.81
-    };
-    let horizontal = (velocity[0] * velocity[0] + velocity[2] * velocity[2]).sqrt();
-    let kv = resistance(LEVITITE_VERTICAL, velocity[1]);
-    let kh = resistance(LEVITITE_HORIZONTAL, horizontal);
-    [
-        -mass * share * kh * velocity[0],
-        held * GRAVITY - mass * share * kv * velocity[1],
-        -mass * share * kh * velocity[2],
-    ]
+    super::airship_physics::floating_force(&[(levitite(), blocks as f64)], mass, velocity)
 }
 
 // --- disassembly -------------------------------------------------------------------------------------------------
@@ -566,6 +553,10 @@ mod tests {
         assert_eq!(mass_of("minecraft:spruce_planks"), 0.5);
         assert_eq!(mass_of("create:brass_block"), 4.0);
         assert_eq!(mass_of("create:andesite_casing"), 1.0);
+        // The data, not a guess by name: glass weighs Sable's default (as the lab weighed it), a carpet a quarter.
+        assert_eq!(mass_of("minecraft:glass"), 1.0);
+        assert_eq!(mass_of("minecraft:white_carpet"), 0.25);
+        assert_eq!(levitite().lift_strength, Some(10.0));
     }
 
     /// A hollow cube of envelope `size` wide (outer), with a burner in the middle of its floor.
@@ -757,6 +748,28 @@ mod tests {
         assert!(bearing_thrust(64.0, 8, false, 3.2, 63.0) < want / 2.0 + 1e-9);
         assert_eq!(bearing_thrust(64.0, 8, false, 6.4, 63.0), 0.0);
         assert!(is_sail("create:sail_frame") && !is_sail("create:sail_frame_x") && !is_sail("minecraft:white_wool"));
+    }
+
+    #[test]
+    fn the_value_panel_sets_the_most_a_burner_or_vent_gives_and_a_lower_setting_settles_lower() {
+        assert_eq!(panel_output(BURNER, None), BURNER_MAX);
+        assert_eq!(panel_output(BURNER, Some(120)), 120.0);
+        assert_eq!(panel_output(BURNER, Some(9000)), BURNER_MAX);
+        assert_eq!(panel_output(BURNER, Some(-3)), 0.0);
+        assert_eq!(panel_output(STEAM_VENT, None), 5000.0);
+        assert_eq!(panel_output(STEAM_VENT, Some(800)), 800.0);
+        // A balloon of 64 cells: at the top of the panel the air is capped by the room; turned down, less air, and a
+        // ship settles lower (or not at all).
+        let full = hot_air_target(&[(panel_output(BURNER, None), 15)], 64);
+        let low = hot_air_target(&[(panel_output(BURNER, Some(40)), 15)], 64);
+        assert_eq!((full, low), (64.0, 40.0));
+        let mass = 30.0;
+        let high = settling_height(full, mass).unwrap();
+        let lower = settling_height(low, mass).unwrap();
+        assert!(high > lower + 40.0, "{high} {lower}");
+        // A vent's steam counts the same as hot air, scaled by its redstone.
+        assert_eq!(hot_air_target(&[(panel_output(STEAM_VENT, Some(800)), 15)], 10_000), 800.0);
+        assert_eq!(hot_air_target(&[(panel_output(STEAM_VENT, Some(800)), 3)], 10_000), 160.0);
     }
 
     #[test]

@@ -77,7 +77,13 @@ player can layer it from their own copy of the jar (`tools/aeronautics_art.py`).
 The recipes and tags under `data/simulated/` and `data/aeronautics/` are theirs, from the mods' `data/` (MIT License,
 Copyright (c) The Simulated Team / The Creators of Aeronautics), converted to 26.3's recipe format by `tools/content_aeronautics_data.py`.
 
-Physics is not Sable's: Sable is PolyForm Shield and none of it is used. It runs on:
+The block property table `src/kinetics/src/rules/airship_physics_data.rs` (`tools/airship_physics_data.py`) is data:
+the mods' own `physics_block_properties` and `floating_materials` (MIT, as above), and the values of Sable's data-pack
+rules and block tags (mass classes, volumes, friction, restitution, fragile, end stone floating) as the Cogtopia port's
+Java oracle captured them, `tests/java-oracles/sable_block_properties.json` at https://github.com/a11q1/cogtopia-horizon
+(MIT License, Copyright (c) 2026 Cogtopia Horizon contributors). Numbers only; no Sable file is copied.
+
+Physics is not Sable's: Sable is PolyForm Shield and none of its code is used. It runs on:
 
 - **sable-core** and **cogtopia-physics-api** (`src/vendor/`), from https://github.com/a11q1/cogtopia-horizon at
   505102e, MIT License, Copyright (c) 2026 Cogtopia Horizon contributors. Changed: explicit dependency versions, and
