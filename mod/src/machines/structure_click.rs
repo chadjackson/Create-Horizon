@@ -296,10 +296,10 @@ fn hit_ship(host: &mut dyn mod_api::ServerHost, who: u128) {
     }
 }
 
-/// `left_click_empty` (client): a left click in the air may meet a ship's block, which the server rays for.
+/// `left_click_empty` (client): a left click in the air may meet a ship's block. The server rays for it (the client's
+/// own ray doesn't see a ship's blocks), so the client tells it whenever a structure is about.
 pub fn left_click_empty(host: &mut dyn mod_api::ClientHost) {
-    let Some(view) = client_view(&*host) else { return };
-    if client_hit(&view, None).is_none() {
+    if !registry::client_any() {
         return;
     }
     let mut adapter = Adapter::ClientMut(host);
