@@ -2,6 +2,11 @@
 `mod/src/kinetics/src/rules/airship_physics_data.rs`.
 
     python -I tools/airship_physics_data.py <create-aeronautics-bundled jar> <Cogtopia sable_block_properties.json>
+    python -I tools/airship_physics_data.py <create-aeronautics-bundled jar> --mods-only
+
+With `--mods-only` (or no oracle file) only the mods' own rules and floating materials are written: no number of
+Sable's (its weight classes, volumes, slippery, bouncy, fragile, end stone); every other block keeps Sable's defaults
+and the lab's measured masses (`WITH_SABLE` in the table says which, and the rules' tests follow it).
 
 Two sources, both data, never code:
 
@@ -58,11 +63,18 @@ def jar_data(bundle: Path) -> dict[str, object]:
 
 
 def main() -> int:
-    if len(sys.argv) != 3:
+    args = sys.argv[1:]
+    mods_only = "--mods-only" in args
+    args = [a for a in args if a != "--mods-only"]
+    if len(args) not in (1, 2):
         print(__doc__)
         return 2
-    data = jar_data(Path(sys.argv[1]))
-    oracle = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+    data = jar_data(Path(args[0]))
+    if mods_only or len(args) == 1:
+        mods_only = True
+        oracle = {"tags": {}, "rules": [], "blocks": {}, "floating_materials": {}}
+    else:
+        oracle = json.loads(Path(args[1]).read_text(encoding="utf-8"))
 
     # --- tags: Sable's as resolved in the oracle's pack, with the jar's entries added; the jar's own tags --------
     def jar_tag(tag: str) -> list:
@@ -164,6 +176,9 @@ def main() -> int:
         "",
         "use super::airship_physics::{BlockData, Floating, Over, What, D};",
         "",
+        "/// Whether Sable's own rules and tags (through the Cogtopia oracle) are in the table, or only the mods' own.",
+        f"pub const WITH_SABLE: bool = {'false' if mods_only else 'true'};",
+        "",
         "const fn o(key: &'static str, value: &'static str, what: What, to: f64) -> Over {",
         "    Over { key, value, what, to }",
         "}",
@@ -205,7 +220,8 @@ def main() -> int:
     text = "\n".join(lines) + "\n"
     if not OUT.exists() or OUT.read_text(encoding="utf-8") != text:
         OUT.write_text(text, encoding="utf-8", newline="\n")
-    print(f"{count} blocks, {len(floating)} floating materials -> {OUT.relative_to(ROOT)}")
+    print(f"{count} blocks, {len(floating)} floating materials -> {OUT.relative_to(ROOT)}"
+          + (" (the mods' own rules only)" if mods_only else ""))
     print(f"{len(differ)} differences from the oracle's 1.21.1 / 1.3.0 resolution:")
     for d in differ:
         print("  " + d)

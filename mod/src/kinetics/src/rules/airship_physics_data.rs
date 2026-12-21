@@ -4,6 +4,9 @@
 
 use super::airship_physics::{BlockData, Floating, Over, What, D};
 
+/// Whether Sable's own rules and tags (through the Cogtopia oracle) are in the table, or only the mods' own.
+pub const WITH_SABLE: bool = true;
+
 const fn o(key: &'static str, value: &'static str, what: What, to: f64) -> Over {
     Over { key, value, what, to }
 }
