@@ -8,6 +8,7 @@ pub mod actor_facts;
 pub mod actor_misc;
 pub mod airship;
 pub mod airship_config;
+pub mod airship_goggles;
 pub mod airship_joints;
 pub mod airship_physics;
 pub mod airship_physics_data;

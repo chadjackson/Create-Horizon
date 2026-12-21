@@ -750,6 +750,44 @@ names["offroad"].update({
     "item.offroad.tire.placement_error": "Must be placed on the front of a Wheel Mount!",
     "itemGroup.offroad.base": "Offroad",
 })
+# The goggle readouts (`rules/airship_goggles.rs`, whose `ENGLISH` holds the same text): the mods' own keys and words.
+GOGGLE_LINES = {
+    "aeronautics.propeller.thrust": "Thrust: %s",
+    "aeronautics.propeller.airflow": "Airflow: %s",
+    "aeronautics.propeller.can_lift": "Can lift: %s",
+    "aeronautics.generic.hot_air": "Hot Air",
+    "aeronautics.lifting_gas.steam": "Steam",
+    "aeronautics.lifting_gas.gas_output": "%s output: %s",
+    "aeronautics.lifting_gas.balloon_volume": "Balloon volume: %s",
+    "aeronautics.lifting_gas.fill": "Fill... %s",
+    "aeronautics.lifting_gas.total_lift": "Total lift: %s",
+    "aeronautics.lifting_gas.no_suitable_balloon": "No suitable balloon found",
+    "aeronautics.unit.pn": "%s pN",
+    "aeronautics.unit.kpn": "%s kpN",
+    "aeronautics.unit.mpn": "%s MpN",
+    "aeronautics.unit.gpn": "%s GpN",
+    "aeronautics.unit.kpg": "%s kpg",
+    "aeronautics.unit.mpg": "%s Mpg",
+    "aeronautics.unit.gpg": "%s Gpg",
+    "aeronautics.unit.meter_cubed": "%s m³",
+    "aeronautics.unit.meters_per_second": "%s m/s",
+    "simulated.tooltip.properties": "Properties:",
+    "simulated.tooltip.floating": "Floating",
+    "simulated.unit.floating": "%s kpg",
+    "simulated.altitude_sensor.height": "Height: %s",
+    "simulated.altitude_sensor.air_pressure": "Air Pressure: %s",
+    "simulated.display_source.velocity_sensor.speed": "Relative Speed",
+    "simulated.velocity_sensor.selection.away": "Away",
+    "simulated.velocity_sensor.selection.towards": "Towards",
+    "simulated.gimbal_sensor.x_angle": "X Angle: %s",
+    "simulated.gimbal_sensor.z_angle": "Z Angle: %s",
+    "simulated.display_source.optical_sensor.detected_block": "Detected Block",
+    "simulated.display_source.optical_sensor.block_distance": "Block Distance",
+    "simulated.unit.length_blocks": "Blocks",
+    "offroad.scroll_option.suspension_strength": "Suspension Strength",
+}
+for key, text in GOGGLE_LINES.items():
+    names[key.split(".", 1)[0]][key] = text
 for ns in ("simulated", "aeronautics", "offroad"):
     write(ROOT / "assets" / ns / "lang" / "en_us.json", dict(sorted(names[ns].items())))
     write(ROOT / "data" / ns / "horizon" / "creative_tab" / "base.json",

@@ -312,6 +312,21 @@ pub fn thrust(rpm: f64, reversed: bool, axial_speed: f64, y: f64) -> f64 {
     propeller_thrust(PROPELLERS[0], rpm, reversed, axial_speed, y)
 }
 
+/// The speed of the air `block` throws at `rpm`, blocks a second (the goggles' "Airflow"): its config's
+/// `physics.<kind>PropellerAirflow` per RPM, a Propeller Bearing's [`AIRFLOW_PER_RPM`] scaled by
+/// `physics.propellerBearingAirflow` over its default.
+pub fn propeller_airflow(block: &str, rpm: f64) -> f64 {
+    let c = config::current();
+    let per_rpm = match block {
+        "aeronautics:andesite_propeller" => c.andesite_propeller_airflow,
+        SMART_PROPELLER => c.smart_propeller_airflow,
+        PROPELLER_BEARING | GYRO_BEARING => AIRFLOW_PER_RPM * c.propeller_bearing_airflow / 0.05,
+        _ => c.wooden_propeller_airflow,
+    };
+    let flow = per_rpm * rpm.abs();
+    if flow.is_finite() { flow.max(0.0) } else { 0.0 }
+}
+
 /// [`thrust`] for the propeller `block`, with its config factors: `physics.<kind>PropellerThrust` on
 /// [`THRUST_PER_RPM`] and `physics.<kind>PropellerAirflow` (blocks a second per RPM) for the Wooden, Andesite and Smart
 /// Propellers.
@@ -420,13 +435,19 @@ pub fn smart_thrust_direction(pivot: [f64; 3]) -> Option<[f64; 3]> {
 /// the block in front of them"): the sails joined to the block in front, through sails. `assumed`: on a ship, where
 /// the whole ship is one structure, only sails joined through sails count, so a ship's other sails aren't counted.
 pub fn propeller_sails(cells: &std::collections::HashMap<Pos, String>, bearing: Pos, facing: Dir) -> u32 {
+    propeller_sails_by(&|at| cells.get(&at).cloned(), bearing, facing)
+}
+
+/// [`propeller_sails`] with the blocks read through `cell` (`None` for an empty cell): a bearing in the world, which the
+/// goggles count for (`machines/airship_goggles.rs`).
+pub fn propeller_sails_by(cell: &dyn Fn(Pos) -> Option<String>, bearing: Pos, facing: Dir) -> u32 {
     let n = facing.normal();
     let front = [bearing[0] + n[0], bearing[1] + n[1], bearing[2] + n[2]];
-    let Some(front_block) = cells.get(&front) else { return 0 };
+    let Some(front_block) = cell(front) else { return 0 };
     let mut seen = std::collections::HashSet::from([bearing, front]);
     let mut queue: Vec<Pos> = Vec::new();
     let mut sails = 0u32;
-    if is_sail(front_block) {
+    if is_sail(&front_block) {
         sails = 1;
     }
     queue.push(front);
@@ -434,7 +455,7 @@ pub fn propeller_sails(cells: &std::collections::HashMap<Pos, String>, bearing: 
         for d in Dir::ALL {
             let m = d.normal();
             let next = [at[0] + m[0], at[1] + m[1], at[2] + m[2]];
-            if seen.contains(&next) || cells.get(&next).is_none_or(|b| !is_sail(b)) {
+            if seen.contains(&next) || cell(next).is_none_or(|b| !is_sail(&b)) {
                 continue;
             }
             seen.insert(next);
