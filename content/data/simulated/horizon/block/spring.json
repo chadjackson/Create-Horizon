@@ -1,0 +1,61 @@
+{
+  "template": "minecraft:glass",
+  "item": true,
+  "properties": {
+    "hardness": 1.0,
+    "explosion_resistance": 2.0,
+    "requires_tool": false,
+    "sounds": "minecraft:iron_block",
+    "map_color": 6,
+    "occludes": false
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "south",
+        "east",
+        "west",
+        "up",
+        "down"
+      ]
+    },
+    "size": {
+      "type": "enum",
+      "values": [
+        "small",
+        "medium",
+        "large"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "up",
+    "size": "small"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.1875,
+        0.1875,
+        0.1875,
+        0.8125,
+        0.8125,
+        0.8125
+      ]
+    ]
+  },
+  "collision_shapes": {
+    "default": [
+      [
+        0.1875,
+        0.1875,
+        0.1875,
+        0.8125,
+        0.8125,
+        0.8125
+      ]
+    ]
+  }
+}

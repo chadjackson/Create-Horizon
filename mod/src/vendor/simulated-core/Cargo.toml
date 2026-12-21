@@ -1,0 +1,14 @@
+# Vendored from github.com/a11q1/cogtopia-horizon (crates/simulated-core) at 505102e00113df0269c6fabc069cbeb601a87316, MIT, (c) 2026 Cogtopia
+# Horizon contributors. Changed: explicit dependency versions in place of the workspace's; its JSON round-trip tests and
+# its tests/ folder are left out (they need serde_json and approx). See NOTICE.md.
+[package]
+name = "simulated-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+cogtopia-physics-api = { path = "../cogtopia-physics-api" }
+glam = { version = "0.34.3", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }

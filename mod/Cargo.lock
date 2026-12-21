@@ -251,6 +251,7 @@ dependencies = [
  "flate2",
  "glam 0.34.3",
  "sable-core",
+ "simulated-core",
 ]
 
 [[package]]
@@ -492,6 +493,15 @@ dependencies = [
  "num-complex",
  "num-traits",
  "wide",
+]
+
+[[package]]
+name = "simulated-core"
+version = "0.1.0"
+dependencies = [
+ "cogtopia-physics-api",
+ "glam 0.34.3",
+ "serde",
 ]
 
 [[package]]

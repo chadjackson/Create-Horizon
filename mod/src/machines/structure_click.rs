@@ -552,7 +552,8 @@ fn handle(host: &mut dyn mod_api::ServerHost, who: u128, limit: Option<f64>) -> 
     {
         let mut adapter = Adapter::Server(&mut *host);
         if Host::block(&adapter, found.controller) == super::airship::ANCHOR
-            && super::airship::clicked(&mut adapter, found.controller, found.hit.local, &block.state.name, who, wrench)
+            && (super::airship::joints::clicked(&mut adapter, found.controller, found.hit.local, found.hit.face, held.as_ref(), who)
+                || super::airship::clicked(&mut adapter, found.controller, found.hit.local, &block.state.name, who, wrench))
         {
             return true;
         }
