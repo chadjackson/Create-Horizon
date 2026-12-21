@@ -9,7 +9,8 @@
 //! The tire is kept as the original keeps it (`measured`: the block entity's `CurrentStack`, not a container), with
 //! the Suspension Strength `ScrollValue` (10), its value panel on the mount's top (1 to 50, `rules::sim_panels`). A
 //! tire goes on with a click on the mount's front face; a click on any other face says "Must be placed on the front of
-//! a Wheel Mount!" (`docs`). Breaking the mount drops its tire (`assumed`). The tire is drawn as a placeholder at its radius, a ring of tread round a hub, turning with the mount
+//! a Wheel Mount!" (`docs`). Breaking the mount drops its tire (`assumed`). The tire is drawn as a placeholder at
+//! its radius, a ring of tread round a hub (concrete models scaled to each piece), turning with the mount
 //! ([`draw_tire`]; on a ship, `airship/draw.rs` draws it from what the server tells of the plot).
 
 use create_kinetics::rules::airship_draw as draw_rules;
@@ -18,7 +19,7 @@ use create_kinetics::{Dir, Kind, Node};
 
 use create_kinetics::rules::fluid_valve::horizontal_direction;
 use crate::compat::{
-    BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent, CubeFace, BlockEntityTickEvent, BlockEntityTicksEvent,
+    BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost, LootDropsEvent, ModBlockEntity,
     RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, Text,
 };
@@ -64,38 +65,75 @@ pub fn facing_at(host: &dyn Host, pos: [i32; 3]) -> Dir {
     rules::mount_facing(host.block_property(pos, "facing").as_deref())
 }
 
-/// The placeholder tire of `radius` blocks on a mount facing `facing`, drawn from the mount's block (in the world, or
-/// a ship's cell, `airship/draw.rs`): a ring of dark tread pieces at the radius, one of them lighter so the turning
-/// shows, and a hub, all about the middle of the cell in front, turning about the mount's axis at `rpm` and swung about
-/// the vertical by its steering (`steer`, `-1..=1`; 0 off a ship).
-pub fn draw_tire(host: &dyn Host, draw: &mut BlockEntityDraw, facing: Dir, radius: f64, rpm: f32, steer: f32) {
-    const TREAD: &str = "block/black_concrete";
-    const MARK: &str = "block/light_gray_concrete";
-    const HUB: &str = "block/gray_concrete";
+/// Where a mount's cell is drawn, for the parts that turn by themselves: the game turns a spinning part about an axis
+/// and a pivot given from the drawing block's corner whatever the pose (`BlockEntityDrawContext::spin`), so a mount
+/// drawn by a ship's anchor has to say where its cell is in the anchor's frame.
+#[derive(Clone, Copy, Debug)]
+pub struct CellFrame {
+    /// The ship's origin from the drawing block's corner, and its turn.
+    pub origin: [f32; 3],
+    pub rotation: glam::Quat,
+    /// The mount's cell in the ship.
+    pub local: [f32; 3],
+}
+
+impl CellFrame {
+    /// A block drawing itself in the world.
+    pub const OWN: CellFrame = CellFrame { origin: [0.0; 3], rotation: glam::Quat::IDENTITY, local: [0.0; 3] };
+
+    /// An axis and a point given in the cell's own frame (the point from its corner), in the drawing block's frame:
+    /// what `spin` takes.
+    pub fn turning(&self, axis: [f32; 3], at: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+        (self.dir(axis), self.point(at))
+    }
+
+    fn point(&self, p: [f32; 3]) -> [f32; 3] {
+        let at = self.rotation * glam::Vec3::from_array([0, 1, 2].map(|i| self.local[i] + p[i]));
+        [0, 1, 2].map(|i| self.origin[i] + at[i])
+    }
+
+    fn dir(&self, d: [f32; 3]) -> [f32; 3] {
+        (self.rotation * glam::Vec3::from_array(d)).to_array()
+    }
+}
+
+/// The placeholder tire of `radius` blocks on a mount facing `facing`, drawn from the mount's cell (the pose at its
+/// corner; `frame` says where that cell is for the turning, [`CellFrame::OWN`] in the world): a ring of dark tread
+/// pieces at the radius, one of them lighter so the turning shows, and a hub, all about the middle of the cell in
+/// front, turning about the mount's axis at `rpm` and swung about the vertical by its steering (`steer`, `-1..=1`; 0
+/// off a ship). Each piece is a concrete block's model scaled to its box: models turn with `spin` as the shafts do.
+pub fn draw_tire(host: &dyn Host, draw: &mut BlockEntityDraw, facing: Dir, radius: f64, rpm: f32, steer: f32, frame: CellFrame) {
+    const TREAD: &str = "minecraft:black_concrete";
+    const MARK: &str = "minecraft:light_gray_concrete";
+    const HUB: &str = "minecraft:gray_concrete";
     let n = facing.normal().map(|v| v as f32);
+    let turn = if steer != 0.0 { draw_rules::steer_turn(f64::from(steer)) } else { 0.0 };
     draw.push();
     draw.translate(n);
-    if steer != 0.0 {
-        draw.rotate_about([0.0, 1.0, 0.0], draw_rules::steer_turn(f64::from(steer)), [0.5; 3]);
+    if turn != 0.0 {
+        draw.rotate_about([0.0, 1.0, 0.0], turn, [0.5; 3]);
     }
-    draw.spin(facing.axis().unit(), [0.5; 3], draw_rules::degrees_per_tick(rpm), 0.0);
+    // The axle, turned by the steering, and the tire's middle, in the drawing block's frame.
+    let axle = glam::Quat::from_rotation_y(turn.to_radians()) * glam::Vec3::from_array(facing.axis().unit());
+    let middle = frame.point([0.5 + n[0], 0.5 + n[1], 0.5 + n[2]]);
+    draw.spin(frame.dir(axle.to_array()), middle, draw_rules::degrees_per_tick(rpm), 0.0);
     draw.rotate_about([0.0, 1.0, 0.0], draw_rules::axle_turn(facing), [0.5; 3]);
-    let pieces = draw_rules::tire_pieces(radius);
     let tread_top = 8.0 + (radius.clamp(0.25, 4.0) * 16.0) as f32;
-    for piece in &pieces {
-        let sprite = if piece.marked {
+    for piece in &draw_rules::tire_pieces(radius) {
+        let block = if piece.marked {
             MARK
         } else if piece.to[1] == tread_top {
             TREAD
         } else {
             HUB
         };
-        let face = Some(CubeFace { sprite, uv: None });
         draw.push();
         if piece.angle != 0.0 {
             draw.rotate_about([1.0, 0.0, 0.0], piece.angle, [0.5; 3]);
         }
-        host.draw_cube(draw, piece.from, piece.to, [face; 6], 0xFF_FFFF);
+        draw.translate(piece.from.map(|v| v / 16.0));
+        draw.scale([0, 1, 2].map(|i| (piece.to[i] - piece.from[i]) / 16.0));
+        host.draw_block(draw, block, &[]);
         draw.pop();
     }
     draw.pop();
@@ -188,7 +226,7 @@ impl Hooks for WheelMount {
             }
         }
         let Some(radius) = draw_rules::tire_radius(&tire) else { return };
-        draw_tire(host, draw, facing, radius, rpm, 0.0);
+        draw_tire(host, draw, facing, radius, rpm, 0.0, CellFrame::OWN);
     }
 
     /// A tire goes onto the front of an empty mount (`docs`), from the hand.
