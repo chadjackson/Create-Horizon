@@ -31,7 +31,7 @@ use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use create_kinetics::generators::{
-    CRANK_CAPACITY, CRANK_EXHAUSTION, CRANK_TICKS, WHEEL_CAPACITY, crank_speed, preferred_shaft,
+    CRANK_CAPACITY, CRANK_EXHAUSTION, CRANK_TICKS, WHEEL_CAPACITY, crank_speed, motor_speed, preferred_shaft,
     wheel_score, wheel_speed,
 };
 use create_kinetics::{Axis, Dir, Kind, Networks, Node, looking};
@@ -334,9 +334,12 @@ impl Hooks for Core {
             _ => Node::passive(kind),
         };
         match kind {
-            Kind::Motor(_) => {
+            Kind::Motor(facing) => {
+                // The scroll value is the speed the motor shows; the shaft turns it the other way round for a motor
+                // facing a negative direction (`KineticBlockEntity.convertToDirection`; the oracle's `overpower`
+                // and `conflict` scenes: facing west, -32 turns the line at 32).
                 node.generated = if util::has(&event.entity.nbt, SCROLL_VALUE) {
-                    int(&event.entity.nbt, SCROLL_VALUE) as f32
+                    motor_speed(int(&event.entity.nbt, SCROLL_VALUE), facing)
                 } else {
                     float(&event.entity.nbt, GENERATED).unwrap_or(MOTOR_DEFAULT)
                 };
