@@ -160,6 +160,7 @@ pub mod schematic_structure;
 pub mod schematic_table;
 pub mod schematic_transform;
 pub mod seat;
+pub mod sensors;
 pub mod sequenced;
 pub mod sequenced_gearshift;
 pub mod sequencer_screen;

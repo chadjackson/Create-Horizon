@@ -21,6 +21,12 @@
     "simulated:green_symmetric_sail",
     "simulated:red_symmetric_sail",
     "simulated:black_symmetric_sail",
-    "simulated:honey_glue"
+    "simulated:honey_glue",
+    "simulated:altitude_sensor",
+    "simulated:velocity_sensor",
+    "simulated:gimbal_sensor",
+    "simulated:optical_sensor",
+    "simulated:laser_sensor",
+    "simulated:laser_pointer"
   ]
 }

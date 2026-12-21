@@ -1,0 +1,76 @@
+{
+  "variants": {
+    "dial=linear,face=floor,facing=east": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=linear,face=floor,facing=north": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=linear,face=floor,facing=south": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=linear,face=floor,facing=west": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=linear,face=wall,facing=east": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=linear,face=wall,facing=north": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=linear,face=wall,facing=south": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=linear,face=wall,facing=west": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=linear,face=ceiling,facing=east": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=linear,face=ceiling,facing=north": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=linear,face=ceiling,facing=south": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=linear,face=ceiling,facing=west": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=radial,face=floor,facing=east": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=radial,face=floor,facing=north": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=radial,face=floor,facing=south": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=radial,face=floor,facing=west": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=radial,face=wall,facing=east": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=radial,face=wall,facing=north": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=radial,face=wall,facing=south": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=radial,face=wall,facing=west": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=radial,face=ceiling,facing=east": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=radial,face=ceiling,facing=north": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=radial,face=ceiling,facing=south": {
+      "model": "simulated:block/altitude_sensor"
+    },
+    "dial=radial,face=ceiling,facing=west": {
+      "model": "simulated:block/altitude_sensor"
+    }
+  }
+}

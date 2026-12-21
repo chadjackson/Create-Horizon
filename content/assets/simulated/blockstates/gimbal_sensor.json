@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "axis=x": {
+      "model": "simulated:block/gimbal_sensor"
+    },
+    "axis=z": {
+      "model": "simulated:block/gimbal_sensor"
+    }
+  }
+}
