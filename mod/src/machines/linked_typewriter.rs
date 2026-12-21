@@ -235,9 +235,9 @@ fn receive(host: &mut dyn Host, uuid: u128, level: u8, pos: [i32; 3], keys: &[St
 
 /// The typewriter item used on the Redstone Link at `link`: the server tells the client, which then waits for the
 /// next key (a click the control socket makes reaches no client mouse hook, so the server's side of it decides).
-/// Heard once for both hands and both hooks.
+/// Heard once for both hands, both hooks and a held use button.
 fn bind_click(host: &mut dyn Host, who: u128, link: [i32; 3]) {
-    if !util::first_click(&*host, who, link) {
+    if util::held_click(&*host, who, link) {
         return;
     }
     tell(host, who, &Reply::Bind { link });
@@ -401,7 +401,7 @@ impl Hooks for Typewriter {
             if !signal::hands_empty(host) {
                 return Flow::Continue;
             }
-            if !util::first_click(host, player.uuid, pos) {
+            if util::held_click(&*host, player.uuid, pos) {
                 return Flow::Cancel;
             }
             let dimension = host.dimension();
@@ -429,7 +429,7 @@ impl Hooks for Typewriter {
             }
             return Flow::Cancel;
         }
-        if !util::first_click(host, player.uuid, pos) {
+        if util::held_click(&*host, player.uuid, pos) {
             return Flow::Cancel;
         }
         if let Some(controller) = held.filter(|s| &*s.item == controller_rules::CONTROLLER) {

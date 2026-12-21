@@ -277,7 +277,7 @@ impl Hooks for Engines {
             if player.sneaking {
                 return util::wrench(host, pos, |_| {});
             }
-            if !util::first_click(&*host, player.uuid, pos) {
+            if util::held_click(&*host, player.uuid, pos) {
                 return Flow::Cancel;
             }
             host.change_mod_block_entity(pos, &mut |e| {
@@ -296,7 +296,7 @@ impl Hooks for Engines {
         if held.is_some() && fuel.is_none() {
             return Flow::Continue;
         }
-        if !util::first_click(&*host, player.uuid, pos) {
+        if util::held_click(&*host, player.uuid, pos) {
             return Flow::Cancel;
         }
         match fuel {
