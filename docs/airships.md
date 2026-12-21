@@ -119,6 +119,7 @@ dimension and puts nothing back.
 | The balloon fills and empties at 1.5 % of the gap each tick (about 8 s to 90 %) | assumed | done |
 | Envelopes and wool drag the ship through the air: quadratic in speed, so that the measured shell falls at 8 blocks/s | measured (the terminal speed), assumed (quadratic, shared by the airtight blocks) | done: the climb settles instead of bobbing |
 | A player standing on or in a moving ship is carried with it | docs ("remain completely interactable") | done |
+| On a dedicated server the same holds over a real connection: a ship assembles, falls, rises on hot air with a player inside (not kicked for flying by the server's anticheat), is pushed by its propeller and answers levers switched on it or in its plot | assumed (needed to play) | done: `ships.py` against a dedicated server on localhost, 12 of 13 checks (the set-down click's aim is less reliable over a connection); a second player on a ship is untested (one account) |
 | A propeller pushes along its facing; reversing its spin, or a wrench, reverses the thrust; thrust fades as the ship flies into its own airflow | docs | done for the push and its direction (128 RPM: 3.5 blocks along its axis in 5 s); the wrench and the fade are coded |
 | Propeller thrust: 2 N per RPM; airflow 0.1 block/s per RPM (`woodenPropellerAirflow`) | config (the 0.1), assumed (the 2 N, the meaning of airflow) | coded |
 | A propeller is a kinetic block: it turns with the Create network on its shaft, also on a flying ship, and takes a stress impact of 4 | config (the impact) | done: a creative motor in the plot turns it at 128 RPM through a clutch |
@@ -388,4 +389,5 @@ at once, so the game's terrain reads cost more than these.) What changed:
    goggles and the Aviator's Goggles' entry point), the mods' config files, and drafts of the Horizon API requests
    (`docs/horizon-api-requests.md`). Done too: the 54 Ponder scenes, as the port's storyboards
    (coded). Done too: performance (merged colliders, a tally of the tick's forces, terrain read where a ship moved,
-   unseen blocks not drawn; [Performance](#performance), coded). Still to do: multiplayer.
+   unseen blocks not drawn; [Performance](#performance), coded). Multiplayer: seen on a dedicated server with one player;
+   two players on one ship are untested (one signed-in account).
