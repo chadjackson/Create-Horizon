@@ -1106,7 +1106,10 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
     let level = levels.entry(dimension.to_owned()).or_default();
     let world = level.world.get_or_insert_with(new_world);
     let (news, overflow) = take_terrain_news(key);
-    let refreshed = now - level.refreshed_at >= TERRAIN_REFRESH;
+    // A block taken away from where the ships' colliders were read: they are all read again now (and every ship woken),
+    // so a ship resting on it falls at once instead of at the next refresh.
+    let removed = news.iter().any(|p| level.read.values().any(|b| read_with(*b, *p)) && terrain_friction(&host.block(*p)).is_none());
+    let refreshed = removed || now - level.refreshed_at >= TERRAIN_REFRESH;
     if refreshed {
         world.clear_terrain();
         level.read.clear();
@@ -1115,7 +1118,7 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
         // Too much changed to follow: every box is read again (what is there stays until the refresh).
         level.read.clear();
     } else if !news.is_empty() {
-        // Blocks placed where the ships' boxes were read (a block taken away stays until the refresh, as before).
+        // Blocks placed where the ships' boxes were read (one taken away reads them all again, above).
         let cells: Vec<(IVec3, f64)> = news
             .into_iter()
             .filter(|p| level.read.values().any(|b| read_with(*b, *p)))
