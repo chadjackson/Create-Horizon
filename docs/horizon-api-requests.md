@@ -28,16 +28,13 @@ used on a flying ship, and the held item can't be used on a block there (a bucke
 **NeoForge:** `ServerPlayerGameMode.useItemOn(player, level, stack, hand, hitResult)` with a constructed
 `BlockHitResult`; menus check `Player.canInteractWithBlock`, which a mod overrides per menu.
 
-## 2. `mod API: read the fluid at a position`
+## 2. `mod API: read the fluid at a position` (not needed)
 
-**What:** `LevelRef::fluid_state(pos)`: the fluid's id, its amount (0 to 8), whether it is a source, and its height
-in the cell, as `Level.getFluidState(pos)` gives them.
-
-**Why:** water buoyancy (`machines/airship/water.rs`) reads the block's name and its `waterlogged` property instead,
-so it can't tell a flowing cell's height, and mod fluids (Levitite Blend) aren't read at all. The SDK's fluid hooks
-(`fluid_flow`, `fluid_tick`, `fluid_level_change`) are about changes, not a query.
-
-**NeoForge:** `Level.getFluidState(BlockPos)`, `FluidState.getHeight(level, pos)`.
+**Not needed: the pinned SDK has `LevelRef::fluid_state`** (`Level.getFluidState`: the fluid's key, amount, source and
+falling flags), with `LevelRef::fluid_height` (`FluidState.getHeight`), `Host::fluid_in_tag` and
+`Host::state_fluid_state`. Water buoyancy (`machines/airship/water.rs`) now reads any `#minecraft:water` fluid at its
+own height, and Levitite Blend (`machines/levitite_blend.rs`) is told source from flowing by its fluid state; a
+catalyst item used on the blend finds it with a fluid-stopping `LevelRef::clip` (`ClipFluid::Any`).
 
 ## 3. `mod API: allow or refuse an extraction from a container, per face and slot`
 
@@ -108,7 +105,7 @@ Launcher now fires a real plunger, `simulated:launched_plunger`, a copy of the s
 
 The port builds its own moving structures (ships are physics bodies drawn through an anchor block, with their blocks
 kept in plots). A first-class moving-structure API would replace the plots and the anchor, and make every
-interaction above work without requests 1 and 2. Worth a comment on those issues with what the port needed:
+interaction above work without request 1. Worth a comment on those issues with what the port needed:
 per-tick pose updates for the client, collision for entities standing on the structure, ray tests against it for
 clicks and for other mods' raycasts (a laser beam from the world doesn't hit a ship today), and block entities that
 keep ticking while it moves.
