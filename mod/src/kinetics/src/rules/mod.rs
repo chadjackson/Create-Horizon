@@ -108,6 +108,7 @@ pub mod lectern_controller;
 pub mod linked_controller;
 pub mod logistics_item;
 pub mod logistics_network;
+pub mod map_color;
 pub mod menu_input;
 pub mod millstone;
 pub mod mixer;

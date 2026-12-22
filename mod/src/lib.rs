@@ -728,6 +728,7 @@ impl mod_api::Hooks for Mod {
         machines::soundscape::client_tick(&*host);
         machines::train_sounds::client_tick(&*host);
         machines::minecart_view::client_tick(&*host);
+        machines::schematic_view::client_tick(&*host);
         compat::events::client_tick_post(host)
     }
 
