@@ -38,6 +38,8 @@ No code of Simulated, Aeronautics or Sable was read. The behaviour comes from th
 
 - **Hot Air Burner:** right-click it to light it or put it out.
 - **Propeller:** right-click it to stop or restart it. A wrench reverses its thrust.
+- **Value panels** (a burner's most hot air, a wheel's limit): as in the world, look at the panel and hold the right
+  button for its board.
 - **Physics Assembler:** right-click any one on the ship to set the ship down as blocks. That only works when it is
   slow, level and on or near the ground.
 
@@ -147,6 +149,7 @@ dimension and puts nothing back.
 | A Steam Vent fills the balloon above it like a burner, opened and scaled by its redstone level; its value panel sets its full output, 0 to 5000 steam, times the boiler's engine efficiency; it counts as one engine on its boiler, so vents and engines share the heat | docs (its ponder), config (`steam_vent_hot_air_amount` 5000; steam lifts as hot air, `steamStrength` 1.5), assumed (its boiler is the tank right below it; the panel's sides and starting value) | coded |
 | A Steering Wheel turns its shaft a step at a time (45° a click, the other way when sneaking) within its limit either way; a comparator reads its share of that, 0 to 15 | docs (its ponder) | done: a comparator reads 8 at 45° and 15 at 90°; with its panel at 45° one click reads 15 and a second is refused; a sneak-click turns it back |
 | The Steering Wheel's value panel, on its rim, sets its limit ("Max Angle"): 45° to 720°, 90° to start | docs ("The maximum turning angle can be configured using the value panel", "proportional to the configured maximum Angle"), assumed (the range, the start, the rim) | coded |
+| On a flying ship a block's value panel is used as in the world: looking at it outlines its box and shows its label and hint, holding the right button opens its board, and letting go sets it in the ship's block (in its plot), which acts on it at once (a burner's lower setting lets the ship settle lower); a click on the panel doesn't use the block (a burner's panel doesn't light it); the server refuses a player out of reach, sneaking, or in adventure or spectator mode, and keeps the value in the panel's range. `/airship panel <x> <y> <z> [<side> <value>]` (operators) reads a panel, or sets it through the same checks | docs (Create's value boxes; the burner's and wheel's panels above), assumed (1 block of reach past a world panel's, for the ship's motion; the client's copy of the panels' numbers read again every 10 ticks, at once after a setting) | coded |
 | An Envelope Encased Shaft is a shaft through an envelope: it turns as a shaft and is airtight, a balloon's wall | docs (its name), data (`#aeronautics:envelope` in the mod's tags) | coded |
 | Honey Glue glues a box as Super Glue does, but only a Physics Assembler takes it: Create's moving structures ignore it, while a ship takes both glues; it leaves the level with the ship and comes back at set-down | docs (its ponder) | done: a raft glued with Honey Glue alone becomes a ship and falls; `assumed`: one in a stack with 99 uses, as Super Glue; its recipe is the mod's: a Spout fills an iron plate with 500 mB of honey |
 | A Mounted Potato Cannon takes the Potato Cannon's ammunition into one slot (hoppers and funnels fill it, as does a click with ammunition); rotation charges it; a redstone signal fires it out of its barrel once charged, again and again while it stays; a block in front stops it | docs (its ponder), assumed (full charge after one turn of its shaft; stress impact 4; the blocked front) | done: a click loads 16 potatoes, a redstone block fires four in three seconds at 64 RPM, and without it the cannon stops |
@@ -335,8 +338,7 @@ at once, so the game's terrain reads cost more than these.) What changed:
   or glow ink on a sign works); the use's sounds and particles are made in the plot, where nobody hears or sees them;
   the stand-in's statistics and advancements are its own, not the player's; an adventure player uses a ship's blocks
   with an empty hand. A ship too wide for a plot (no live plot) keeps the older behaviour: a chest opens a view of its
-  carried slots, and other blocks take the click and do nothing. A burner's or vent's value panel is set before
-  assembly (or in the plot); on a flying ship it isn't reachable yet.
+  carried slots, and other blocks take the click and do nothing.
 - **Placing and breaking on a flying ship:** a block is placed by the stand-in as vanilla places it, facing and all;
   only a click the game refuses falls back to this port's own placement (the default state, block items only).
   Breaking is this port's and ignores the tool: a survival player breaks a block in two left clicks a unit of its
@@ -351,8 +353,9 @@ at once, so the game's terrain reads cost more than these.) What changed:
 - **Ropes** are drawn as placeholder strands, and there is no sliding down them with a wrench. **Docking Connectors**
   don't pass items, fluids or energy, and comparators don't read them.
 - **Value panels** are Create's value boxes, placed where this port chose (each row says where). The Altitude Sensor's
-  and the Modulating Linked Receiver's, which the original sets in a screen, are value panels here. A panel on a flying
-  ship isn't reachable yet (it is set before assembly, or in the plot).
+  and the Modulating Linked Receiver's, which the original sets in a screen, are value panels here. On a flying ship
+  only number and option panels are reachable: a filter slot on a ship's block (a Smart Chute's, a Brass Funnel's)
+  isn't, and its item isn't drawn there.
 - **The Creative Physics Staff** locks with a sneaking click instead of a left click, and doesn't turn the ship (Tab)
   or change the distance (scroll). **The Plunger Launcher**'s plunger is a thrown type of
   this port's (a copy of the snowball, drawn as a placeholder item), so it flies as a thrown item does. A ship's real
@@ -392,8 +395,7 @@ at once, so the game's terrain reads cost more than these.) What changed:
 2. **Data and environment.** Done: recipes and tags, drag, burner redstone, real collision shapes for a ship's blocks,
    physics block properties and floating materials as data (mass, volume, friction, restitution, fragile, levitite
    and end stone), water buoyancy and drag, the burner's and the vent's value panels, and the value panels of
-   Simulated's and Offroad's blocks. Still to do: the physical properties tooltip, and the value panels on a flying
-   ship.
+   Simulated's and Offroad's blocks, also on a flying ship (coded). Still to do: the physical properties tooltip.
 3. **Flight content:**
    - the Propeller Bearing with Simulated's symmetric sails, the Smart and Gyroscopic propellers;
    - the Steering Wheel and Throttle Lever;

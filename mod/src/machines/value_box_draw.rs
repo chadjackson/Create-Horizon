@@ -42,6 +42,10 @@ pub fn looked_at(host: &dyn Host) -> Option<Looked> {
     if client.screen != NativeScreenKind::Playing {
         return None;
     }
+    // A structure's block nearer than the world's hides the world's boxes (a flying ship's own are `airship/panels.rs`).
+    if host.new_client().and_then(super::structure_click::aimed_structure).is_some() {
+        return None;
+    }
     let hit = host.raycast(vb::REACH as f32)?;
     if !table::has_boxes(&hit.block) {
         return None;
@@ -112,10 +116,75 @@ const LIFT: f64 = 0.06;
 /// dimmer than the one under the crosshair.
 const PASSIVE: u32 = 0xB0_B8B8B8;
 
-fn corner_lines(primitives: &mut crate::compat::WorldPrimitives, origin: Vec3, corners: [Vec3; 4], width: f32, argb: u32) {
-    let at = |p: Vec3| [origin[0] + p[0], origin[1] + p[1], origin[2] + p[2]];
+fn corner_lines(primitives: &mut crate::compat::WorldPrimitives, at: &dyn Fn(Vec3) -> Vec3, corners: [Vec3; 4], width: f32, argb: u32) {
     for i in 0..4 {
         primitives.line(at(corners[i]), at(corners[(i + 1) % 4]), argb, width);
+    }
+}
+
+/// One box of a block looked at, drawn: its content and its outline. `at` takes a point of the block's own frame (0 to 1
+/// across it) to the world: the block's corner added for a world block, the ship's pose for a ship's
+/// (`airship/panels.rs`).
+pub(crate) fn draw_shown(host: &dyn Host, primitives: &mut crate::compat::WorldPrimitives, item: &Shown, at: &dyn Fn(Vec3) -> Vec3) {
+    let tint = item.def.slot.override_color().map_or(TEXT, |rgb| 0xFF00_0000 | rgb);
+    match item.def.kind {
+        Kind::Value { behaviour, .. } => {
+            let (text, scale) = match behaviour {
+                Behaviour::Options { options } => {
+                    let key = options.get(item.values.scroll.max(0) as usize).copied().unwrap_or("");
+                    (say(host, key), 0.28)
+                }
+                _ => {
+                    let text = board::box_text(behaviour, &item.values);
+                    let scale = if text.len() <= 2 { 0.85 } else { 0.6 };
+                    (text, scale)
+                }
+            };
+            primitives.text(at(item.pose.front(LIFT * 2.0)), text, tint, scale);
+        }
+        Kind::Filter { .. } => {
+            // The count's label beside the filter item (`ItemValueBox.renderContents`).
+            let label = board::count_label(item.counts, &item.values);
+            if !label.is_empty() {
+                let mut front = item.pose.front(LIFT * 2.0);
+                front[1] -= 0.17;
+                primitives.text(at(front), label, TEXT, 0.8);
+            }
+        }
+    }
+    if item.hovered {
+        let wide = item.filter.is_some() || matches!(item.def.kind, Kind::Value { behaviour: Behaviour::Options { .. }, .. });
+        corner_lines(primitives, at, item.pose.corners(0.5, LIFT), if wide { 3.0 } else { 2.0 }, WHITE);
+    } else {
+        corner_lines(primitives, at, item.pose.corners(0.5, LIFT), 1.5, PASSIVE);
+    }
+}
+
+/// `ValueSettingsClient.render` for the box the crosshair is on: its label and what to do with it, at the bottom of a
+/// screen of `gui_size`.
+pub(crate) fn hud_of(host: &mut dyn Host, event: &mut HudEvent<'_>, item: &Shown, gui_size: [f32; 2]) {
+    let mut lines = vec![say(&*host, item.def.label())];
+    match item.def.kind {
+        Kind::Value { .. } => lines.push(say(&*host, "create.gui.value_settings.hold_to_edit")),
+        Kind::Filter { .. } => {
+            let tip = if item.filter.is_none() {
+                "create.logistics.filter.click_to_set"
+            } else {
+                "create.logistics.filter.click_to_replace"
+            };
+            lines.push(say(&*host, tip));
+            if item.counts {
+                lines.push(say(&*host, "create.logistics.filter.hold_to_set_amount"));
+            }
+        }
+    }
+    let (w, h) = (gui_size[0], gui_size[1]);
+    let mut y = h - 75.0 - lines.len() as f32 * 12.0;
+    for (i, line) in lines.iter().enumerate() {
+        let width = host.text_width(line);
+        let rgb = if i == 0 { 0xFB_DC7D } else { 0xFF_FFFF };
+        host.text(event.batch, line, [(w - width) / 2.0, y], rgb, true);
+        y += 12.0;
     }
 }
 
@@ -129,40 +198,9 @@ impl Hooks for Draw {
             return;
         };
         let origin = [f64::from(looked.pos[0]), f64::from(looked.pos[1]), f64::from(looked.pos[2])];
+        let at = |p: Vec3| [origin[0] + p[0], origin[1] + p[1], origin[2] + p[2]];
         for item in shown(host, &looked) {
-            let tint = item.def.slot.override_color().map_or(TEXT, |rgb| 0xFF00_0000 | rgb);
-            match item.def.kind {
-                Kind::Value { behaviour, .. } => {
-                    let (text, scale) = match behaviour {
-                        Behaviour::Options { options } => {
-                            let key = options.get(item.values.scroll.max(0) as usize).copied().unwrap_or("");
-                            (say(host, key), 0.28)
-                        }
-                        _ => {
-                            let text = board::box_text(behaviour, &item.values);
-                            let scale = if text.len() <= 2 { 0.85 } else { 0.6 };
-                            (text, scale)
-                        }
-                    };
-                    let at = item.pose.front(LIFT * 2.0);
-                    event.primitives.text([origin[0] + at[0], origin[1] + at[1], origin[2] + at[2]], text, tint, scale);
-                }
-                Kind::Filter { .. } => {
-                    // The count's label beside the filter item (`ItemValueBox.renderContents`).
-                    let label = board::count_label(item.counts, &item.values);
-                    if !label.is_empty() {
-                        let mut at = item.pose.front(LIFT * 2.0);
-                        at[1] -= 0.17;
-                        event.primitives.text([origin[0] + at[0], origin[1] + at[1], origin[2] + at[2]], label, TEXT, 0.8);
-                    }
-                }
-            }
-            if item.hovered {
-                let wide = item.filter.is_some() || matches!(item.def.kind, Kind::Value { behaviour: Behaviour::Options { .. }, .. });
-                corner_lines(event.primitives, origin, item.pose.corners(0.5, LIFT), if wide { 3.0 } else { 2.0 }, WHITE);
-            } else {
-                corner_lines(event.primitives, origin, item.pose.corners(0.5, LIFT), 1.5, PASSIVE);
-            }
+            draw_shown(host, event.primitives, &item, &at);
         }
     }
 
@@ -183,29 +221,7 @@ impl Hooks for Draw {
         let Some(item) = shown(&*host, &looked).into_iter().find(|item| item.hovered) else {
             return;
         };
-        let mut lines = vec![say(&*host, item.def.label())];
-        match item.def.kind {
-            Kind::Value { .. } => lines.push(say(&*host, "create.gui.value_settings.hold_to_edit")),
-            Kind::Filter { .. } => {
-                let tip = if item.filter.is_none() {
-                    "create.logistics.filter.click_to_set"
-                } else {
-                    "create.logistics.filter.click_to_replace"
-                };
-                lines.push(say(&*host, tip));
-                if item.counts {
-                    lines.push(say(&*host, "create.logistics.filter.hold_to_set_amount"));
-                }
-            }
-        }
-        let (w, h) = (client.gui_size[0], client.gui_size[1]);
-        let mut y = h - 75.0 - lines.len() as f32 * 12.0;
-        for (i, line) in lines.iter().enumerate() {
-            let width = host.text_width(line);
-            let rgb = if i == 0 { 0xFB_DC7D } else { 0xFF_FFFF };
-            host.text(event.batch, line, [(w - width) / 2.0, y], rgb, true);
-            y += 12.0;
-        }
+        hud_of(host, event, &item, client.gui_size);
     }
 
     /// `FilteringRenderer.renderOnBlockEntity`: the filter item on its slot, drawn with the slot's own pose.

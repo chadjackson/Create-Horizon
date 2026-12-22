@@ -2,7 +2,8 @@
 //! (`ValueSettingsClient`, `ValueSettingsScreen`, `ValueSettingsPacket`). The box looked at, what a held click
 //! decides and the layout of the board are rules (`create_kinetics::rules::value_box*`); this reads the buttons and
 //! the pointer, draws the board on a mod screen of its own (`Host::mod_screen_open`) and sends the answer to the
-//! server (`create:value_box`).
+//! server (`create:value_box`). A box on a flying ship's block (`airship/panels.rs`) opens the same board; its answer
+//! goes on `simulated:ship_panel`, naming the ship and the block's cell in it.
 //!
 //! Known differences from Create, for the README (the board's look is `rules::value_box_board`'s note):
 //! - The board is drawn with Create's `value_settings.png` (brass frames, bars, milestones, cursor; imported from the player's
@@ -21,6 +22,7 @@ use create_kinetics::rules::value_box_blocks::{BoxDef, Kind};
 use create_kinetics::rules::ui_sounds::HoverSound;
 use create_kinetics::rules::value_box_board::{self as board, Behaviour, Layout, Settings};
 use create_kinetics::rules::value_box_input::{self as input, Held, Hold, Message};
+use create_kinetics::rules::airship_panels::{self as ship_panels, ShipPanelMessage};
 use create_kinetics::{Dir, Pos};
 use crate::compat::{
     ClientTickPostEvent, Flow, Hooks, Host, KeyEvent, NativeScreenKind, ScreenClosingEvent, ScreenMouseButtonReleasedPreEvent,
@@ -41,12 +43,14 @@ pub fn hooks() -> Box<dyn Hooks> {
     Box::new(Screen)
 }
 
-/// The box a hold or an open board is about.
+/// The box a hold or an open board is about: on a world block at `pos`, or on the block `ship` (its cell in the ship's
+/// own frame) of the flying ship whose anchor is at `pos` (`airship/panels.rs`).
 #[derive(Clone)]
 struct Target {
     pos: Pos,
     side: Dir,
     def: &'static BoxDef,
+    ship: Option<Pos>,
 }
 
 impl Target {
@@ -54,8 +58,25 @@ impl Target {
         Dir::ALL.iter().position(|d| *d == self.side).unwrap_or(1) as u8
     }
 
-    fn same_as(&self, other: &Shown, pos: Pos, side: Dir) -> bool {
-        self.pos == pos && self.side == side && std::ptr::eq(self.def, other.def)
+    fn same_as(&self, other: &Target) -> bool {
+        self.pos == other.pos && self.side == other.side && self.ship == other.ship && std::ptr::eq(self.def, other.def)
+    }
+
+    /// The message of a short click (`None`) or of the board's answer, and its channel: `create:value_box` for a world
+    /// block, `simulated:ship_panel` for a ship's.
+    fn message(&self, set: Option<Settings>) -> (&'static str, Vec<u8>) {
+        let (net_id, side) = (self.def.net_id, self.side_id());
+        match (self.ship, set) {
+            (None, None) => (input::CHANNEL, Message::Short { pos: self.pos, net_id, side }.encode()),
+            (None, Some(s)) => (input::CHANNEL, Message::Set { pos: self.pos, net_id, side, row: s.row, value: s.value }.encode()),
+            (Some(local), None) => {
+                (ship_panels::CHANNEL, ShipPanelMessage::Short { anchor: self.pos, local, net_id, side }.encode())
+            }
+            (Some(local), Some(s)) => (
+                ship_panels::CHANNEL,
+                ShipPanelMessage::Set { anchor: self.pos, local, net_id, side, row: s.row, value: s.value }.encode(),
+            ),
+        }
     }
 }
 
@@ -84,7 +105,7 @@ struct Client {
     right_down: bool,
     hold: Option<(Hold, Target)>,
     open: Option<Open>,
-    outbox: Vec<Message>,
+    outbox: Vec<(&'static str, Vec<u8>)>,
 }
 
 static CLIENT: Mutex<Client> = Mutex::new(Client {
@@ -102,15 +123,19 @@ fn say(host: &dyn Host, key: &str) -> String {
     super::goggles::lang(host).translate(key, &[])
 }
 
-/// The box with a board that the crosshair is on, if any (`ValueSettingsInputHandler`'s first hit that takes a value).
+/// The box with a board that the crosshair is on, if any (`ValueSettingsInputHandler`'s first hit that takes a value):
+/// a flying ship's first (its block is nearer than any world block it hides), then a world block's.
 fn board_target(host: &dyn Host) -> Option<(Target, Shown)> {
+    if let Some((anchor, local, side, item)) = super::airship::panels::board_target(host) {
+        return Some((Target { pos: anchor, side, def: item.def, ship: Some(local) }, item));
+    }
     let looked = looked_at(host)?;
     let item = shown(host, &looked).into_iter().find(|s| s.hovered)?;
     let takes = match item.def.kind {
         Kind::Value { .. } => true,
         Kind::Filter { .. } => item.counts,
     };
-    takes.then(|| (Target { pos: looked.pos, side: looked.hit.side, def: item.def }, item))
+    takes.then(|| (Target { pos: looked.pos, side: looked.hit.side, def: item.def, ship: None }, item))
 }
 
 fn playing(host: &dyn Host) -> bool {
@@ -145,8 +170,8 @@ impl Hooks for Screen {
             let close = c.open.as_ref().is_some_and(|open| open.closing);
             (std::mem::take(&mut c.outbox), close)
         };
-        for message in messages {
-            let _ = host.net_send_to_server(input::CHANNEL, &message.encode());
+        for (channel, bytes) in messages {
+            let _ = host.net_send_to_server(channel, &bytes);
         }
         if let Some(open) = client().open.as_mut() {
             open.hover.tick();
@@ -160,13 +185,13 @@ impl Hooks for Screen {
         let down = client().right_down;
         let now = board_target(&*host);
         let valid = !host.sneaking()
-            && now.as_ref().is_some_and(|(t, item)| target.same_as(item, t.pos, t.side));
+            && now.as_ref().is_some_and(|(t, _)| target.same_as(t));
         match hold.tick(valid, down) {
             Held::Waiting => client().hold = Some((hold, target)),
             Held::Cancelled => {}
             Held::Short => {
-                let message = Message::Short { pos: target.pos, net_id: target.def.net_id, side: target.side_id() };
-                let _ = host.net_send_to_server(input::CHANNEL, &message.encode());
+                let (channel, bytes) = target.message(None);
+                let _ = host.net_send_to_server(channel, &bytes);
             }
             Held::Open => {
                 let Some((_, item)) = now else {
@@ -253,13 +278,7 @@ impl Hooks for Screen {
         {
             open.selected = layout.closest(event.screen.mouse, host.has_shift_down());
         }
-        let message = Message::Set {
-            pos: open.target.pos,
-            net_id: open.target.def.net_id,
-            side: open.target.side_id(),
-            row: open.selected.row,
-            value: open.selected.value,
-        };
+        let message = open.target.message(Some(open.selected));
         open.closing = true;
         c.outbox.push(message);
         Flow::Cancel

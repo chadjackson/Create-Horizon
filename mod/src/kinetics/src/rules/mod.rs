@@ -11,6 +11,7 @@ pub mod airship_config;
 pub mod airship_draw;
 pub mod airship_goggles;
 pub mod airship_joints;
+pub mod airship_panels;
 pub mod airship_physics;
 pub mod airship_physics_data;
 pub mod airship_plot;

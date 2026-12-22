@@ -208,9 +208,13 @@ pub fn takes_board(def: &BoxDef, p: &Props, values: &Values) -> bool {
 // --- storing ------------------------------------------------------------------------------------------------
 
 fn play_feedback(host: &mut dyn Host, pos: Pos) {
-    // `ValueSettingsBehaviour.playFeedbackSound`.
-    host.play_sound("minecraft:entity.item_frame.add_item", util::centre(pos), BLOCKS, 0.25, 2.0);
-    host.play_sound("minecraft:block.note_block.iron_xylophone", util::centre(pos), BLOCKS, 0.03, 1.125);
+    feedback_at(host, util::centre(pos));
+}
+
+/// `ValueSettingsBehaviour.playFeedbackSound` at a point (a ship's block is heard where the ship has it).
+pub(crate) fn feedback_at(host: &mut dyn Host, at: [f64; 3]) {
+    host.play_sound("minecraft:entity.item_frame.add_item", at, BLOCKS, 0.25, 2.0);
+    host.play_sound("minecraft:block.note_block.iron_xylophone", at, BLOCKS, 0.03, 1.125);
 }
 
 /// `ScrollValueBehaviour.setValue`: saves the number (under the box's key) and tells what has to follow it.
@@ -335,15 +339,23 @@ pub fn short_click(host: &mut dyn Host, player: &NativeServerPlayer, pos: Pos, d
 
 /// `ValueSettingsBehaviour.setValueSettings`, from a settings message already checked.
 fn apply_settings(host: &mut dyn Host, pos: Pos, block: &str, def: &BoxDef, side: Dir, settings: board::Settings) {
+    if store_settings(host, pos, block, def, side, settings) {
+        play_feedback(host, pos);
+    }
+}
+
+/// [`apply_settings`] without the sound: the board's answer saved in the block at `pos` (clamped to the box's range
+/// by `board::apply`). True when it changed something. A ship's panel (`airship/panels.rs`) is written through this.
+pub(crate) fn store_settings(host: &mut dyn Host, pos: Pos, block: &str, def: &BoxDef, side: Dir, settings: board::Settings) -> bool {
     let Some(entity) = host.mod_block_entity(pos) else {
-        return;
+        return false;
     };
     let values = values_of(&*host, &entity.nbt, def, side);
     let Some(behaviour) = def.behaviour() else {
-        return;
+        return false;
     };
     let Some(next) = board::apply(behaviour, &values, settings) else {
-        return;
+        return false;
     };
     match def.kind {
         Kind::Value { key, .. } => write_scroll(host, pos, block, key, next.scroll),
@@ -354,7 +366,7 @@ fn apply_settings(host: &mut dyn Host, pos: Pos, block: &str, def: &BoxDef, side
             host.block_entity_sync(pos);
         }
     }
-    play_feedback(host, pos);
+    true
 }
 
 // --- the click ----------------------------------------------------------------------------------------------

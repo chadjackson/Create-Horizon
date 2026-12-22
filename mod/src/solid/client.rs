@@ -159,6 +159,10 @@ pub struct ClientHit {
     pub name: String,
     /// The structure is an elevator's cabin.
     pub elevator: bool,
+    /// The face of the block the ray came through (`BlockHitResult.getDirection`), in the structure's own frame.
+    pub face: create_kinetics::Dir,
+    /// Where the ray met the block, in the structure's own frame (the block spans `local` to `local + 1`).
+    pub point: [f64; 3],
 }
 
 /// `ContraptionHandlerClient.rayTraceContraption` for every structure of the client: the nearest block the
@@ -192,7 +196,7 @@ pub fn click_ray(eye: [f64; 3], look: [f64; 3], reach: f64) -> Option<ClientHit>
         let distance = (0..3).map(|i| (eye[i] - world[i]).powi(2)).sum::<f64>().sqrt();
         if best.as_ref().is_none_or(|b| distance < b.distance) {
             let name = blocks.iter().find(|(local, ..)| *local == hit.local).map(|(_, n, _)| n.clone()).unwrap_or_default();
-            best = Some(ClientHit { distance, controller, local: hit.local, name, elevator });
+            best = Some(ClientHit { distance, controller, local: hit.local, name, elevator, face: hit.face, point: hit.point });
         }
     }
     best

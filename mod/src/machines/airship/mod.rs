@@ -26,6 +26,7 @@ pub mod joints;
 pub mod diagram;
 mod fragile;
 pub mod build;
+pub mod panels;
 pub mod plot;
 pub mod use_block;
 mod water;
@@ -2279,7 +2280,8 @@ fn command(host: &mut dyn Host, who: u128, rest: &str) {
             create_kinetics::rules::airship_config::lookup(&config, key).unwrap_or_else(|| format!("No airship config key {key}"))
         }
         rest if rest.starts_with("goggles") => crate::machines::airship_goggles::command(&*host, rest),
-        _ => "/airship [list | clear | config [key] | goggles <x> <y> <z>]".to_owned(),
+        rest if rest.starts_with("panel") => panels::command(host, who, rest),
+        _ => "/airship [list | clear | config [key] | goggles <x> <y> <z> | panel <x> <y> <z> [<side> <value>]]".to_owned(),
     };
     host.tell(who, Text::literal(line));
 }
