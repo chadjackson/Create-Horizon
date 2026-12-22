@@ -112,9 +112,33 @@ pub fn connected_parts(cells: &[Pos]) -> Vec<Vec<Pos>> {
     parts
 }
 
+/// Whether a ship's saved data, last written at `at` (`i64::MIN`: write it now), is to be written again.
+pub fn data_due(now: i64, at: i64, every: i64) -> bool {
+    now.saturating_sub(at) >= every
+}
+
+/// Whether a plot of which `held` of the ship's `blocks` cells hold the ship's own block is that ship's, still filled:
+/// most of them, as a player may have changed some since the ship was saved.
+pub fn holds_its_ship(held: usize, blocks: usize) -> bool {
+    blocks > 0 && held * 2 > blocks
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn data_marked_for_writing_is_due_at_any_time() {
+        // `now - i64::MIN` wrapped round to a negative number, and a ship standing still was never saved again.
+        assert!(data_due(24_680, i64::MIN, 40) && data_due(0, i64::MIN, 40));
+        assert!(data_due(140, 100, 40) && !data_due(139, 100, 40));
+    }
+
+    #[test]
+    fn a_plot_with_most_of_a_ships_blocks_is_still_that_ships() {
+        assert!(holds_its_ship(12, 12) && holds_its_ship(7, 12));
+        assert!(!holds_its_ship(6, 12) && !holds_its_ship(0, 12) && !holds_its_ship(0, 0));
+    }
 
     #[test]
     fn plots_sit_inside_the_world_border_apart_from_each_other_and_map_back() {

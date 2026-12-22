@@ -1391,7 +1391,7 @@ fn follow(host: &mut dyn Host, id: u64, ship: &mut Ship, pose: &Pose, now: i64) 
     }
     let Some(anchor) = ship.anchor else { return };
     publish(host.dimension(), anchor, pose);
-    if now - ship.data_at >= DATA_EVERY {
+    if plots::data_due(now, ship.data_at, DATA_EVERY) {
         let data = anchor_data(id, ship, pose);
         if host.change_mod_block_entity(anchor, &mut |e| e.nbt = data.clone()) {
             host.block_entity_sync(anchor);
@@ -1484,7 +1484,7 @@ fn saved_plot(nbt: &Compound) -> Option<plot::Plot> {
     if live {
         plot::changed_index(index);
     }
-    Some(plot::Plot { index, origin, live, requests: Vec::new(), forced })
+    Some(plot::Plot { index, origin, live, read_back: true, requests: Vec::new(), forced })
 }
 
 /// A plot for a new ship, at the height it was built at; `None` when the ship is too wide for one.
@@ -1495,7 +1495,7 @@ fn new_plot(ships: &HashMap<u64, Ship>, dimension: &str, ship: &Ship, y: i32) ->
     let used: HashSet<u32> =
         ships.values().filter(|s| s.dimension == dimension).filter_map(|s| s.plot.as_ref().map(|p| p.index)).collect();
     let index = plots::free_plot(&used);
-    Some(plot::Plot { index, origin: plots::plot_origin(index, y), live: false, requests: Vec::new(), forced: Vec::new() })
+    Some(plot::Plot { index, origin: plots::plot_origin(index, y), live: false, read_back: false, requests: Vec::new(), forced: Vec::new() })
 }
 
 fn air_state(host: &dyn Host) -> Option<crate::compat::BlockStateId> {
@@ -1526,6 +1526,18 @@ fn plot_step(host: &mut dyn Host, ship: &mut Ship, now: i64) {
             if plot::force(host, *c, origin, true) {
                 p.forced.push(*c);
             }
+        }
+        // A ship read back whose plot still holds its blocks goes on with them: they are newer than the anchor's copy
+        // (worlds saved before `data_due` kept the copy taken at assembly, and "not live", for a ship standing still).
+        let held = ship.moving.blocks.iter().filter(|b| host.block(plots::to_plot(origin, b.local)) == b.state.name).count();
+        if p.read_back && plots::holds_its_ship(held, ship.moving.blocks.len()) {
+            for t in p.requests.drain(..) {
+                plot::release(host, t);
+            }
+            plot::changed_index(p.index);
+            p.live = true;
+            ship.data_at = i64::MIN;
+            return;
         }
         if let Some(air) = air_state(&*host) {
             for x in min[0] - 1..=max[0] + 1 {

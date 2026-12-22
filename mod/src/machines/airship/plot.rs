@@ -78,6 +78,8 @@ pub struct Plot {
     pub origin: Pos,
     /// The blocks are in the plot and run there.
     pub live: bool,
+    /// Named by a saved anchor, not newly handed out: blocks found in it are the ship's own.
+    pub read_back: bool,
     /// The chunks asked for while the plot loads.
     pub requests: Vec<ChunkRequestTicket>,
     /// The chunks held for the plot (forced), to let go when the ship is set down.
