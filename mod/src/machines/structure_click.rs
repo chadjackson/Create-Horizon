@@ -623,6 +623,12 @@ fn handle(host: &mut dyn mod_api::ServerHost, who: u128, limit: Option<f64>) -> 
     // A simulated contraption's own blocks (its assemblers, burners and propellers) are `airship.rs`'s.
     {
         let mut adapter = Adapter::Server(&mut *host);
+        // A click on a value panel of a ship's block is the panel's, as in the world (`airship/panels.rs`).
+        if Host::block(&adapter, found.controller) == super::airship::ANCHOR
+            && super::airship::panels::takes_click(&mut adapter, found.controller, &block.state.name, &found.hit, who)
+        {
+            return true;
+        }
         if Host::block(&adapter, found.controller) == super::airship::ANCHOR
             && (super::airship::joints::clicked(&mut adapter, found.controller, found.hit.local, found.hit.face, held.as_ref(), who)
                 || super::airship::clicked(&mut adapter, found.controller, found.hit.local, &block.state.name, who, wrench))
