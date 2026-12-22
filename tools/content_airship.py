@@ -683,19 +683,44 @@ declare("simulated", "torsion_spring", {
 names["simulated"]["block.simulated.torsion_spring"] = "Torsion Spring"
 tab["simulated"].append("simulated:torsion_spring")
 
-# Rope Connector and Rope Winch: the mods' states (`facing`, `axis_along_first` for the winch's shaft).
-for name, texture, title in (("rope_connector", "minecraft:block/stripped_oak_log", "Rope Connector"),
-                             ("rope_winch", "minecraft:block/spruce_log", "Rope Winch")):
+# Rope Connector and Rope Winch: the mods' states (`facing`, `axis_along_first` for the winch's shaft). Their models stand
+# on their plate with the shaft along x; `_across` has it along z, which a model turned about x and y can't reach on a wall.
+def shaft_axis(facing, along_first):  # `rules::fluid_pipe::valve_rotation_axis`
+    return {"y": "xz", "x": "yz", "z": "xy"}[
+        "y" if facing in ("up", "down") else "z" if facing in ("north", "south") else "x"][0 if along_first == "true" else 1]
+
+
+def rope_end_variant(name, facing, along_first):
+    shaft = shaft_axis(facing, along_first)
+    across = shaft == ("z" if facing in ("up", "down") else "y")
+    return {"model": f"simulated:block/{name}" + ("_across" if across else ""), **FACING_TURNS[facing]}
+
+
+def across(boxes):
+    return [([f[2], f[1], f[0]], [t[2], t[1], t[0]]) for f, t in boxes]
+
+
+CONNECTOR_BOXES = [([3, 0, 3], [13, 2, 13]), ([3, 2, 6], [13, 6, 10])]
+WINCH_BOXES = [([0, 0, 4], [16, 3, 12]), ([1, 3, 4], [3, 12, 12]), ([13, 3, 4], [15, 12, 12])]
+for name, texture, title, boxes in (("rope_connector", "minecraft:block/stripped_oak_log", "Rope Connector", CONNECTOR_BOXES),
+                                    ("rope_winch", "minecraft:block/spruce_log", "Rope Winch", WINCH_BOXES)):
     declare("simulated", name, {
         "template": "minecraft:glass", "item": True,
         "properties": props(1.5, "minecraft:oak_planks", 13),
         "state_properties": {"facing": {"type": "enum", "values": FACINGS}, "axis_along_first": {"type": "boolean"}},
         "default_state": {"facing": "up", "axis_along_first": "false"},
         "shapes": FULL,
-    }, None, {"all": texture},
-        {f"axis_along_first={a},facing={d}": {"model": f"simulated:block/{name}"} for a in ("false", "true") for d in FACINGS})
+    }, boxes_model(texture, boxes), None,
+        {f"axis_along_first={a},facing={d}": rope_end_variant(name, d, a) for a in ("false", "true") for d in FACINGS})
+    write(ROOT / "assets" / "simulated" / "models" / "block" / f"{name}_across.json", boxes_model(texture, across(boxes)))
     names["simulated"][f"block.simulated.{name}"] = title
     tab["simulated"].append(f"simulated:{name}")
+
+# What a tied rope shows (`rules::airship_draw`): the strand, a connector's knot, the rope on a winch's spool. Placeholders
+# under the names of the mods' own models, which the art pack replaces.
+for path, box in (("rope/rope", ([7, 0, 7], [9, 16, 9])), ("rope_connector/knot", ([5.5, 5.5, 6], [10.5, 10.5, 10])),
+                  ("rope_winch/rope_coil", ([3, 4, 4], [13, 12, 12]))):
+    write(ROOT / "assets" / "simulated" / "models" / "block" / f"{path}.json", boxes_model("minecraft:block/brown_wool", [box]))
 
 # Docking Connector (`extended`, `facing`, `powered`) and Redstone Magnet (`facing`, `powered`).
 declare("simulated", "docking_connector", {

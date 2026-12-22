@@ -7,9 +7,11 @@
 //! slack ([`rules::rope_pull`]). Its length is the ends' distance when tied (at most 40 blocks, `config`); a winch
 //! reels a block of it per turn of its shaft (`assumed`). Stretched 25 blocks past its length (`config`), it snaps
 //! (`assumed`: what the stretch limit does). Each end's block entity keeps the rope's id, which end it is, and the
-//! length; ends report where they are each tick, as springs do.
+//! length, and where the other end is; ends report where they are each tick, as springs do. An end whose partner
+//! doesn't report keeps the rope while the partner's chunk is only unloaded, and lets go once it is gone.
 //!
-//! The client draws each rope from what [`lines`] tells it (`airship/draw.rs`): a placeholder strand hanging by its slack.
+//! The client draws each rope from what [`lines`] tells it (`airship/draw.rs`): a strand hanging by its slack, a
+//! knot on a tied connector and a coil on a tied winch's spool.
 //!
 //! Not ported: sliding down it with a wrench (the zipline).
 
@@ -35,6 +37,8 @@ pub const SHEARS: &str = "minecraft:shears";
 const ID: &str = "Rope";
 const END: &str = "RopeEnd";
 const LENGTH: &str = "RopeLength";
+/// Where the other end is ([`place_tag`]), so an end can tell a partner that is gone from one that isn't loaded.
+const OTHER: &str = "RopeOther";
 
 #[derive(Clone, Debug)]
 struct End {
@@ -64,6 +68,9 @@ struct Pick {
 }
 
 static PICKS: LazyLock<Mutex<HashMap<u128, Pick>>> = LazyLock::new(Mutex::default);
+
+/// Ticks after which a rope neither of whose ends reports is dropped from the table.
+const FORGET: i64 = 200;
 
 fn is_end(name: &str) -> bool {
     name == ROPE_CONNECTOR || name == ROPE_WINCH
@@ -145,9 +152,15 @@ pub(super) fn step(world: &mut SableWorld, ships: &HashMap<u64, Ship>, dimension
 pub(in crate::machines::airship) fn lines(dimension: &str, now: i64) -> Vec<create_kinetics::rules::airship_draw::RopeLine> {
     use create_kinetics::rules::airship_draw::{RopeEnd, RopeLine};
     let live: Vec<(u64, f64, [Parent; 2])> = {
-        let ropes = lock(&ROPES);
+        let mut ropes = lock(&ROPES);
         if ropes.ends.is_empty() {
             return Vec::new();
+        }
+        // Ropes both of whose ends were broken or unloaded: an end that loads again reports itself.
+        if now % FORGET == 0 {
+            ropes.ends.retain(|_, ends| ends.iter().flatten().any(|e| e.dimension != dimension || now - e.seen <= FORGET));
+            let Ropes { ends, seen_distance, .. } = &mut *ropes;
+            seen_distance.retain(|id, _| ends.contains_key(id));
         }
         ropes
             .ends
@@ -175,7 +188,8 @@ pub(in crate::machines::airship) fn lines(dimension: &str, now: i64) -> Vec<crea
     out
 }
 
-pub(super) fn describe(dimension: &str) -> Vec<String> {
+/// For `/shipjoints`: the ropes with an end that reports, and whether the other one does.
+pub(super) fn describe(dimension: &str, now: i64) -> Vec<String> {
     let ropes = lock(&ROPES);
     let mut ids: Vec<&u64> = ropes.ends.keys().collect();
     ids.sort();
@@ -183,15 +197,17 @@ pub(super) fn describe(dimension: &str) -> Vec<String> {
     for id in ids {
         let ends = &ropes.ends[id];
         let (Some(a), Some(b)) = (&ends[0], &ends[1]) else { continue };
-        if a.dimension != dimension {
+        let silent = [a, b].iter().filter(|e| now - e.seen > 2).count();
+        if a.dimension != dimension || silent == 2 {
             continue;
         }
         out.push(format!(
-            "  rope {id}: {} to {}, length {:.2}, distance {:.2}",
+            "  rope {id}: {} to {}, length {:.2}, distance {:.2}{}",
             if a.winch { "winch" } else { "connector" },
             if b.winch { "winch" } else { "connector" },
             length_of(ends).unwrap_or(0.0),
-            ropes.seen_distance.get(id).copied().unwrap_or(f64::NAN)
+            ropes.seen_distance.get(id).copied().unwrap_or(f64::NAN),
+            if silent == 1 { ", one end not heard from" } else { "" }
         ));
     }
     out
@@ -210,6 +226,35 @@ pub(super) fn block_entity(event: &BlockEntityEvent<'_>) -> Option<(String, Comp
 
 fn clear(nbt: &mut Compound) {
     nbt.insert(ID.into(), Tag::Long(0));
+}
+
+/// An end's place as saved: a world block's three coordinates, or a ship's id (two halves) and the cell of it.
+fn place_tag(at: Parent) -> Tag {
+    Tag::IntArray(match at {
+        Parent::World(p) => p.to_vec(),
+        Parent::Ship(id, [x, y, z]) => vec![(id >> 32) as i32, id as i32, x, y, z],
+    })
+}
+
+fn place_of(nbt: &Compound) -> Option<Parent> {
+    match util::get(nbt, OTHER) {
+        Some(Tag::IntArray(v)) => match v[..] {
+            [x, y, z] => Some(Parent::World([x, y, z])),
+            [high, low, x, y, z] => Some(Parent::Ship(u64::from(high as u32) << 32 | u64::from(low as u32), [x, y, z])),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether the end of rope `id` that was at `at` is gone for good: its block is loaded and holds the rope no more. A
+/// chunk or ship that isn't loaded tells nothing.
+fn gone(host: &dyn Host, dimension: &str, at: Parent, id: u64) -> bool {
+    let Some(cell) = level_cell(at) else { return false };
+    if !host.chunk_is_loaded(dimension, [cell[0] >> 4, cell[2] >> 4]) {
+        return false;
+    }
+    host.mod_block_entity(cell).is_none_or(|e| util::long(&e.nbt, ID) as u64 != id)
 }
 
 pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
@@ -242,7 +287,7 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         length = rules::winch_reel(length, f64::from(rpm));
         event.entity.nbt.insert(LENGTH.into(), Tag::Double(length.to_bits()));
     }
-    let lonely = {
+    let (lonely, other) = {
         let mut ropes = lock(&ROPES);
         if ropes.snapped.remove(&id) {
             drop(ropes);
@@ -250,16 +295,41 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
             return;
         }
         let ends = ropes.ends.entry(id).or_insert([None, None]);
-        ends[end] = Some(End { dimension, at, winch, length, seen: now });
-        ends[1 - end].as_ref().is_none_or(|other| now - other.seen > 2)
+        ends[end] = Some(End { dimension: dimension.clone(), at, winch, length, seen: now });
+        let lonely = ends[1 - end].as_ref().is_none_or(|other| now - other.seen > 2);
+        let other = ends[1 - end].as_ref().map(|other| other.at);
+        // Between two world blocks no ship's step looks at the rope, so the second end does.
+        if let (false, 1, Parent::World(a), Some(Parent::World(b)), Some(length)) = (lonely, end, at, other, length_of(ends)) {
+            let distance = (0..3).map(|i| f64::from(a[i] - b[i]).powi(2)).sum::<f64>().sqrt();
+            ropes.seen_distance.insert(id, distance);
+            if rules::rope_snaps(length, distance) {
+                ropes.ends.remove(&id);
+                ropes.seen_distance.remove(&id);
+                drop(ropes);
+                clear(&mut event.entity.nbt);
+                if let Some(cell) = level_cell(Parent::World(b)) {
+                    host.change_mod_block_entity(cell, &mut |e| clear(&mut e.nbt));
+                }
+                return;
+            }
+        }
+        (lonely, other)
     };
-    // An end whose partner is gone (broken, or the rope cut) lets go after a while.
+    if let (false, Some(other)) = (lonely, other) {
+        let place = place_tag(other);
+        if util::get(&event.entity.nbt, OTHER) != Some(&place) {
+            event.entity.nbt.insert(OTHER.into(), place);
+        }
+    }
+    // An end whose partner is gone (broken, or the rope cut) lets go after a while; one whose partner is only unloaded
+    // keeps the rope (it used to let go of it 5 s after a player flew off).
     let missing = match util::get(&event.entity.nbt, "RopeLonely") {
         Some(Tag::Int(m)) => *m,
         _ => 0,
     };
-    let next = if lonely { missing + 1 } else { 0 };
-    if i64::from(next) > rules::SPRING_PATIENCE {
+    let next = if lonely { (missing + 1).min(rules::SPRING_PATIENCE as i32 + 1) } else { 0 };
+    let overdue = i64::from(next) > rules::SPRING_PATIENCE && (next != missing || now % 20 == 0);
+    if overdue && other.or_else(|| place_of(&event.entity.nbt)).is_none_or(|at| gone(&*host, &dimension, at, id)) {
         lock(&ROPES).ends.remove(&id);
         clear(&mut event.entity.nbt);
         event.entity.nbt.insert("RopeLonely".into(), Tag::Int(0));
@@ -379,5 +449,20 @@ pub(super) fn right_click_block(host: &mut dyn Host, event: &mut RightClickBlock
         Flow::Cancel
     } else {
         Flow::Continue
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_ends_place_is_saved_and_read_back() {
+        for at in [Parent::World([-3, 64, 29_000_000]), Parent::Ship(0xF000_0001_8000_0003, [-1, 2, -300])] {
+            let mut nbt = Compound::new();
+            assert_eq!(place_of(&nbt), None);
+            nbt.insert(OTHER.into(), place_tag(at));
+            assert_eq!(place_of(&nbt), Some(at));
+        }
     }
 }

@@ -74,6 +74,32 @@ pub fn strip_quads(from: V3, to: V3, radius: f64) -> Option<[[[f32; 3]; 4]; 2]> 
     Some([quad(side), quad(up)])
 }
 
+/// `data`: the mods' models of a rope (a strand up the middle of its block), of the knot on a tied Rope Connector (flat
+/// across z) and of the rope on a tied Rope Winch's spool (round x). The port has placeholders under the same names,
+/// which the player's art pack replaces.
+pub const ROPE_MODEL: &str = "simulated:block/rope/rope";
+pub const KNOT_MODEL: &str = "simulated:block/rope_connector/knot";
+pub const COIL_MODEL: &str = "simulated:block/rope_winch/rope_coil";
+
+/// The turn (axis, degrees) that lays a model standing along y onto the line from `from` to `to`, and the line's
+/// length. `None` for a segment of no length.
+pub fn lay_along(from: V3, to: V3) -> Option<([f32; 3], f32, f32)> {
+    let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    let u = normalised(d)?;
+    // y × u; for a line straight up or down any level axis will do.
+    let axis = normalised([u[2], 0.0, -u[0]]).unwrap_or([1.0, 0.0, 0.0]);
+    let degrees = u[1].clamp(-1.0, 1.0).acos().to_degrees();
+    Some((axis.map(|v| v as f32), degrees as f32, length as f32))
+}
+
+/// The quarter turn (axis, degrees) that takes a model made along `from` onto `to`, or `None` if it is along it.
+pub fn turn_onto(from: Axis, to: Axis) -> Option<([f32; 3], f32)> {
+    // About the third axis.
+    let about = [Axis::X, Axis::Y, Axis::Z].into_iter().find(|a| *a != from && *a != to)?;
+    (from != to).then(|| (about.unit(), 90.0))
+}
+
 /// Where a rope end is, as the server tells a client: a block in the world, or a cell of a ship drawn from the anchor
 /// at `anchor` (the cell is the ship's own, as its structure has it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -407,6 +433,39 @@ pub fn hidden_cells(opaque: &HashMap<Pos, bool>, moving: &HashSet<Pos>) -> HashS
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn turned(axis: [f32; 3], degrees: f32, v: V3) -> V3 {
+        // Rodrigues' formula.
+        let k = axis.map(f64::from);
+        let (s, c) = f64::from(degrees).to_radians().sin_cos();
+        let kv = cross(k, v);
+        let dot = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+        [0, 1, 2].map(|i| v[i] * c + kv[i] * s + k[i] * dot * (1.0 - c))
+    }
+
+    #[test]
+    fn a_rope_segments_model_is_laid_from_one_point_to_the_next() {
+        let from = [0.5, 0.5, 0.5];
+        for to in [[0.5, 3.5, 0.5], [0.5, -2.5, 0.5], [4.5, 0.5, 0.5], [0.5, 0.5, -3.5], [2.0, -1.0, 4.0], [-3.0, 2.0, 1.0]] {
+            let (axis, degrees, length) = lay_along(from, to).unwrap();
+            let top = turned(axis, degrees, [0.0, f64::from(length), 0.0]);
+            for i in 0..3 {
+                assert!((from[i] + top[i] - to[i]).abs() < 1e-5, "{to:?}: {top:?}");
+            }
+        }
+        assert_eq!(lay_along(from, from), None);
+    }
+
+    #[test]
+    fn a_knot_and_a_coil_are_turned_onto_their_axis() {
+        for from in [Axis::X, Axis::Z] {
+            for to in [Axis::X, Axis::Y, Axis::Z] {
+                let v = from.unit().map(f64::from);
+                let got = turn_onto(from, to).map_or(v, |(axis, degrees)| turned(axis, degrees, v));
+                assert!((got[to.index()].abs() - 1.0).abs() < 1e-6, "{from:?} {to:?}: {got:?}");
+            }
+        }
+    }
 
     #[test]
     fn a_taut_rope_is_straight_and_a_slack_one_hangs() {

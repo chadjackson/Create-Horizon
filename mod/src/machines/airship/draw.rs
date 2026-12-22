@@ -14,6 +14,9 @@
 //! Each is sent to a player when it changes, and again every 5 s. The Laser Pointer's beam needs nothing more: the
 //! client sees its `powered` state and casts the beam against its own copy of the world, once a tick.
 //!
+//! A tied Rope Connector has a knot and a tied Rope Winch its coil of rope ([`fitting`]): the mods' own models from the
+//! player's art pack, else the port's placeholders. The client knows an end is tied from the ropes it was told of.
+//!
 //! Differences, for the README: a Propeller Bearing's sails turn as drawn only (they collide and weigh where they are);
 //! a bearing in the world doesn't turn its sails (it doesn't assemble them); a laser on a flying ship isn't drawn (its
 //! block is in the ship's plot); a tire is drawn at its mount's front, not at the suspension's travel.
@@ -25,18 +28,19 @@ use std::sync::{Arc, LazyLock, Mutex};
 use create_kinetics::rules::airship as ship_rules;
 use create_kinetics::rules::airship_draw::{self as rules, RopeEnd, RopeLine, ShipPart};
 use create_kinetics::rules::contraption::State;
+use create_kinetics::rules::fluid_valve::shaft_faces;
 use create_kinetics::rules::offroad;
 use create_kinetics::rules::sensors as sensor_rules;
-use create_kinetics::{Dir, Pos};
+use create_kinetics::{Axis, Dir, Pos};
 use glam::DVec3;
 
 use crate::compat::{
     BlockEntityDraw, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, Compound, CubeFace, Hooks, Host,
-    NetFromServerEvent, PlayerTickEvent,
+    NetFromServerEvent, PlayerTickEvent, StandaloneModelsEvent,
 };
 use crate::machines::contraption::{self as engine, Parsed};
 use crate::machines::wheel_mount;
-use crate::util;
+use crate::{kinetic, util};
 
 use super::{ANCHOR, NEWS_RANGE, RECEIVED, Ship, latest, lock, to_dquat};
 
@@ -226,6 +230,9 @@ pub(super) fn ropes(host: &dyn Host, draw: &mut BlockEntityDraw, pos: Pos) {
         };
         let points = rules::rope_points((a - base).to_array(), (b - base).to_array(), line.length);
         for pair in points.windows(2) {
+            if rope_segment(host, draw, pair[0], pair[1]) {
+                continue;
+            }
             let Some(quads) = rules::strip_quads(pair[0], pair[1], rules::ROPE_RADIUS) else { continue };
             let along = ((DVec3::from_array(pair[1]) - DVec3::from_array(pair[0])).length() * 16.0).min(16.0) as f32;
             let uv = [7.0, 0.0, 9.0, along];
@@ -235,6 +242,69 @@ pub(super) fn ropes(host: &dyn Host, draw: &mut BlockEntityDraw, pos: Pos) {
             }
         }
     }
+}
+
+/// One segment of a rope as the rope's model, laid along it and as long. False when the model isn't there.
+fn rope_segment(host: &dyn Host, draw: &mut BlockEntityDraw, from: rules::V3, to: rules::V3) -> bool {
+    let Some((axis, degrees, length)) = rules::lay_along(from, to) else { return true };
+    draw.push();
+    draw.translate(from.map(|v| v as f32));
+    draw.rotate_about(axis, degrees, [0.0; 3]);
+    draw.scale([1.0, length, 1.0]);
+    draw.translate([-0.5, 0.0, -0.5]);
+    let drawn = host.draw_model(draw, rules::ROPE_MODEL, 0xFF_FFFF);
+    draw.pop();
+    drawn
+}
+
+/// A Rope Connector or Rope Winch as it stands.
+#[derive(Clone, Copy)]
+struct Fitting {
+    winch: bool,
+    facing: Dir,
+    along_first: bool,
+}
+
+/// What a Rope Connector or Rope Winch shows besides its block, in its cell's frame: a tied connector's knot, a
+/// winch's shaft and, tied, the rope on its spool. `turning` is the winch's speed and place; a ship's winch (`None`)
+/// is drawn still.
+fn fitting(host: &dyn Host, draw: &mut BlockEntityDraw, f: Fitting, tied: bool, turning: Option<(f32, Pos)>) {
+    let model = |draw: &mut BlockEntityDraw, name: &str, from: Axis, to: Axis| {
+        draw.push();
+        if let Some((axis, degrees)) = rules::turn_onto(from, to) {
+            draw.rotate_about(axis, degrees, [0.5; 3]);
+        }
+        host.draw_model(draw, name, 0xFF_FFFF);
+        draw.pop();
+    };
+    if !f.winch {
+        if tied {
+            model(draw, rules::KNOT_MODEL, Axis::Z, f.facing.axis());
+        }
+        return;
+    }
+    let shaft = shaft_faces(f.facing, f.along_first)[0].axis();
+    match turning {
+        Some((rpm, pos)) => {
+            kinetic::draw_shaft(host, draw, shaft, rpm, pos);
+            if tied {
+                draw.spin(shaft.unit(), [0.5; 3], rpm * 0.3, 0.0);
+                model(draw, rules::COIL_MODEL, Axis::X, shaft);
+                draw.still();
+            }
+        }
+        None => {
+            host.draw_block(draw, "create:shaft", &[("axis", shaft.name())]);
+            if tied {
+                model(draw, rules::COIL_MODEL, Axis::X, shaft);
+            }
+        }
+    }
+}
+
+/// Whether a rope the client was told of ends at `end`.
+fn tied(end: RopeEnd) -> bool {
+    lock(&CLIENT_ROPES).iter().any(|l| l.ends.contains(&end))
 }
 
 /// Widens a drawer's box to its ropes (with their sag).
@@ -268,6 +338,7 @@ struct Groups {
     skip: HashSet<Pos>,
     bearings: Vec<Bearing>,
     mounts: Vec<(Pos, Dir)>,
+    rope_ends: Vec<(Pos, Fitting)>,
     /// `perf`: the cells walled in by still opaque cubes (`rules::hidden_cells`), not drawn.
     hidden: HashSet<Pos>,
 }
@@ -320,6 +391,11 @@ fn groups_of(host: &dyn Host, anchor: Pos, parsed: &Arc<Parsed>) -> Arc<Groups> 
             }
         }
     }
+    for b in blocks.iter().filter(|b| is_rope_end(&b.state.name)) {
+        let Some(facing) = b.state.get("facing").and_then(Dir::from_name) else { continue };
+        let along_first = b.state.get("axis_along_first") == Some("true");
+        groups.rope_ends.push((b.local, Fitting { winch: b.state.name == super::joints::ROPE_WINCH, facing, along_first }));
+    }
     groups.hidden = rules::hidden_cells(&opaque_cells(host, blocks), &groups.skip);
     let groups = Arc::new(groups);
     let mut table = lock(&GROUPS);
@@ -345,6 +421,12 @@ pub(super) fn ship_blocks(
     let groups = groups_of(host, anchor, parsed);
     let (skip, hidden) = (&groups.skip, &groups.hidden);
     engine::draw_blocks_but(host, draw, parsed, [0.0; 3], None, &|local| skip.contains(&local) || hidden.contains(&local));
+    for &(local, f) in &groups.rope_ends {
+        draw.push();
+        draw.translate(local.map(|v| v as f32));
+        fitting(host, draw, f, tied(RopeEnd::Ship { anchor, local }), None);
+        draw.pop();
+    }
     if groups.bearings.is_empty() && groups.mounts.is_empty() {
         return;
     }
@@ -444,6 +526,10 @@ fn is_rope_end(block: &str) -> bool {
 }
 
 impl Hooks for Draw {
+    fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
+        event.models.extend([rules::ROPE_MODEL, rules::KNOT_MODEL, rules::COIL_MODEL].map(str::to_owned));
+    }
+
     fn player_tick(&self, host: &mut dyn Host, _: &mut PlayerTickEvent) {
         send_news(host);
     }
@@ -456,6 +542,13 @@ impl Hooks for Draw {
 
     fn block_entity_submit(&self, host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         if is_rope_end(event.block) {
+            let property = |key| host.block_state_property(event.state, key);
+            if let Some(facing) = property("facing").and_then(Dir::from_name) {
+                let winch = event.block == super::joints::ROPE_WINCH;
+                let f = Fitting { winch, facing, along_first: property("axis_along_first") == Some("true") };
+                let turning = Some((kinetic::speed(event.entity), event.pos));
+                fitting(host, &mut *event.draw, f, tied(RopeEnd::World(event.pos)), turning);
+            }
             ropes(host, &mut *event.draw, event.pos);
         } else if event.block == sensor_rules::LASER_POINTER {
             laser(host, event);

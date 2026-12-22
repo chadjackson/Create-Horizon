@@ -14,6 +14,7 @@ pub mod airship_joints;
 pub mod airship_panels;
 pub mod airship_physics;
 pub mod airship_physics_data;
+pub mod airship_placement;
 pub mod airship_plot;
 pub mod airship_use;
 pub mod analog_lever;

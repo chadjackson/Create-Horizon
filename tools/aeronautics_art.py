@@ -340,6 +340,9 @@ def build(files: dict, create_files):
     # The tires the Wheel Mount draws (`rules::offroad::tire_model`): models of their own, not items' or blocks'.
     for tire in ("small_tire", "tire", "large_tire", "monstrous_tire"):
         pack.check_model(f"offroad:item/{tire}/{tire}", f"the mount's {tire}", set())
+    # What a tied rope shows (`rules::airship_draw`): the strand, a connector's knot, a winch's coil.
+    for model in ("rope/rope", "rope_connector/knot", "rope_winch/rope_coil"):
+        pack.check_model(f"simulated:block/{model}", f"a tied rope's {model}", set())
     out = {entry: data for entry, data in files.items() if entry not in left_out}
     if pack.borrowed["create"]:
         checked = "checked in Create's jar" if create_files is not None else "not checked: no --create-jar"

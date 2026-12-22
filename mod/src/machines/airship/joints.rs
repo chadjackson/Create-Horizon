@@ -36,18 +36,20 @@ use std::sync::{LazyLock, Mutex};
 
 use cogtopia_physics_api::{BodyDesc, BodyId, BodyKind, BodyState, CollisionGroups, ForceSink, PhysicsWorld};
 use create_kinetics::rules::airship_joints::{self as rules, MergeRefusal};
+use create_kinetics::rules::airship_placement as placement;
 use create_kinetics::rules::airship_plot as plots;
 use create_kinetics::rules::sim_panels as panels;
 use create_kinetics::rules::contraption::{State, Transform};
+use create_kinetics::rules::deployer::horizontal_direction;
 use create_kinetics::rules::super_glue::GlueBox;
-use create_kinetics::{Axis, Dir, Kind, Node, Pos};
+use create_kinetics::{Axis, Dir, Kind, Node, Pos, looking};
 use glam::{DQuat, DVec3, IVec3};
 use sable_core::SableWorld;
 use simulated_core::{ConstraintId, ConstraintSolver, ConstraintSpec, signed_twist};
 
 use crate::compat::{
-    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, Compound, Flow, Hooks, Host, ItemStack,
-    PerformCommandEvent, RegisterCommandsEvent, RightClickBlockEvent, Tag, Text,
+    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack,
+    LevelHost, PerformCommandEvent, RegisterCommandsEvent, RightClickBlockEvent, StateForPlacementEvent, Tag, Text,
 };
 use crate::machines::contraption::{self as engine, MovedBlock};
 use crate::{kinetic, util};
@@ -879,7 +881,7 @@ fn command(host: &mut dyn Host, who: u128) {
         }
     }
     lines.extend(springs::describe());
-    lines.extend(ropes::describe(&dimension));
+    lines.extend(ropes::describe(&dimension, now));
     lines.extend(plungers::describe(&dimension));
     lines.extend(pulls::describe(&dimension));
     lines.extend(staff::describe(&dimension));
@@ -952,9 +954,26 @@ impl Hooks for Joints {
         })
     }
 
-    /// A bearing's speed, and its value panel (`value_box::decorate` adds its `ScrollValue`).
+    /// How the directional blocks of the three mods stand when placed (`rules::airship_placement`), these joints and
+    /// the airship's own (propellers, the Steam Vent, the Mounted Potato Cannon, the Physics Assembler).
+    fn state_for_placement(&self, level: &dyn LevelHost, event: &mut StateForPlacementEvent<'_>) -> Option<Option<BlockStateId>> {
+        let context = event.context;
+        let click = placement::Click {
+            face: util::dir(context.face),
+            look: looking(context.yaw, context.pitch),
+            level: horizontal_direction(context.yaw),
+            sneaking: context.sneaking,
+        };
+        let mut state = event.state;
+        for (key, value) in placement::placed(&context.item, click)? {
+            state = level.state_with_property(state, key, value)?;
+        }
+        Some(Some(state))
+    }
+
+    /// A bearing's or winch's speed, and a bearing's value panel (`value_box::decorate` adds its `ScrollValue`).
     fn block_entity_update_tag(&self, event: &mut crate::compat::BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
-        (event.entity.id == SWIVEL).then(|| kinetic::update_tag(event.entity))
+        (event.entity.id == SWIVEL || event.entity.id == ROPE_WINCH).then(|| kinetic::update_tag(event.entity))
     }
 
     fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {

@@ -1,40 +1,56 @@
 {
   "variants": {
     "axis_along_first=false,facing=north": {
-      "model": "simulated:block/rope_connector"
+      "model": "simulated:block/rope_connector_across",
+      "x": 90
     },
     "axis_along_first=false,facing=south": {
-      "model": "simulated:block/rope_connector"
+      "model": "simulated:block/rope_connector_across",
+      "x": 90,
+      "y": 180
     },
     "axis_along_first=false,facing=east": {
-      "model": "simulated:block/rope_connector"
+      "model": "simulated:block/rope_connector",
+      "x": 90,
+      "y": 90
     },
     "axis_along_first=false,facing=west": {
-      "model": "simulated:block/rope_connector"
+      "model": "simulated:block/rope_connector",
+      "x": 90,
+      "y": 270
     },
     "axis_along_first=false,facing=up": {
-      "model": "simulated:block/rope_connector"
+      "model": "simulated:block/rope_connector_across"
     },
     "axis_along_first=false,facing=down": {
-      "model": "simulated:block/rope_connector"
+      "model": "simulated:block/rope_connector_across",
+      "x": 180
     },
     "axis_along_first=true,facing=north": {
-      "model": "simulated:block/rope_connector"
+      "model": "simulated:block/rope_connector",
+      "x": 90
     },
     "axis_along_first=true,facing=south": {
-      "model": "simulated:block/rope_connector"
+      "model": "simulated:block/rope_connector",
+      "x": 90,
+      "y": 180
     },
     "axis_along_first=true,facing=east": {
-      "model": "simulated:block/rope_connector"
+      "model": "simulated:block/rope_connector_across",
+      "x": 90,
+      "y": 90
     },
     "axis_along_first=true,facing=west": {
-      "model": "simulated:block/rope_connector"
+      "model": "simulated:block/rope_connector_across",
+      "x": 90,
+      "y": 270
     },
     "axis_along_first=true,facing=up": {
       "model": "simulated:block/rope_connector"
     },
     "axis_along_first=true,facing=down": {
-      "model": "simulated:block/rope_connector"
+      "model": "simulated:block/rope_connector",
+      "x": 180
     }
   }
 }
