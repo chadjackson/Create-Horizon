@@ -16,9 +16,12 @@
 //!   it tells the number of keys bound and asks to confirm; a second one within 3 s (`assumed`) clears every bind.
 //!   A Wrench sneak-click picks the block up.
 //!
+//! While typing, a press of a bound key is taken from the game (`key_mapping_pre`): E bound to a frequency transmits
+//! and doesn't open the inventory. Escape can't be bound, so it still pauses, which ends typing.
+//!
 //! Known differences, for the README:
-//! - Horizon's key event can't be cancelled (`InputKeyEvent` is "Not cancellable"), so a bound key's own action still
-//!   happens: E still opens the inventory, which ends the session. Only the movement keys are taken over.
+//! - Only keys bound to a vanilla mapping are taken (`key_mapping_pre` names vanilla's mappings): another mod's own
+//!   key mapping on a bound key still acts.
 //! - Not usable on a flying ship (clicks there go through `structure_click.rs`, which doesn't route it).
 //! - Sessions are kept in memory: a restart ends them. No sounds, no advancement or statistic, no display source.
 
@@ -243,6 +246,24 @@ fn bind_click(host: &mut dyn Host, who: u128, link: [i32; 3]) {
     tell(host, who, &Reply::Bind { link });
     say(host, who, "simulated.linked_typewriter.bind_item", "Press any key to bind this frequency to the respective key",
         vec![]);
+}
+
+/// `key_mapping_pre` (client): while typing, a press of a key the typewriter has bound is taken from the game, so E
+/// bound to a frequency doesn't also open the inventory (which would end typing); in bind mode the key pressed is the
+/// bind's alone. The hook names the vanilla mapping, not the key: the key is the one that mapping is bound to now.
+/// Only presses are taken; the release always reaches the game, and a press it never saw leaves nothing held. The
+/// typewriter itself still hears the key through `input_key` (`key` above), which comes after.
+pub fn key_mapping_pre(host: &mut dyn mod_api::ClientHost, event: &mut mod_api::KeyMappingPreEvent) -> mod_api::Flow {
+    // Cheapest first: a release, or no session on this client.
+    if !event.pressed || lock(&CLIENT).mode == Mode::Idle {
+        return mod_api::Flow::Continue;
+    }
+    let mapping: &str = &event.mapping;
+    let Some(key) = host.all_keybinds().into_iter().find(|bind| bind.owner.is_empty() && bind.id == mapping).map(|bind| bind.key)
+    else {
+        return mod_api::Flow::Continue;
+    };
+    if lock(&CLIENT).consumes(&key) { mod_api::Flow::Cancel } else { mod_api::Flow::Continue }
 }
 
 fn playing(host: &dyn Host) -> bool {

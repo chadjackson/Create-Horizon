@@ -9,7 +9,8 @@
 //!   breaking the block and the vanilla menu use them;
 //! * `container_accepts` has no declaration to hang on, so a `before_game` `ITEMS` provider answers for the block
 //!   entity type with a handler (`CreateItems`) that reads and writes the entity's slots itself and asks the old hook
-//!   before each insertion;
+//!   before each insertion, and `container_gives` (its twin, the port's own) before each extraction: a slot refused
+//!   by face, or by the block's state, as NeoForge's side-aware `IItemHandler.extractItem` refuses it;
 //! * a block that serves fluids from code gets a `FLUIDS` provider (`CustomFluids`) whose handler calls the old hooks.
 use super::events::stack_old;
 use super::*;
@@ -120,6 +121,16 @@ impl CreateItems {
 
     /// The old `container_accepts`: may `stack` go into `slot`?
     fn accepts(&self, host: &dyn mod_api::Host, slot: usize, stack: &mod_api::ItemStack) -> bool {
+        self.ask(host, slot, stack, false)
+    }
+
+    /// The old `container_gives`: may `stack` be taken out of `slot`?
+    fn gives(&self, host: &dyn mod_api::Host, slot: usize, stack: &mod_api::ItemStack) -> bool {
+        self.ask(host, slot, stack, true)
+    }
+
+    /// `container_accepts` (`take` false) or `container_gives` (`take` true) for `stack` at `slot` through this side.
+    fn ask(&self, host: &dyn mod_api::Host, slot: usize, stack: &mod_api::ItemStack, take: bool) -> bool {
         let Some(old_stack) = stack_old(host, stack) else { return false };
         let Some(entity) = self.entity(host) else { return false };
         let items: Vec<Option<ItemStack>> =
@@ -138,10 +149,12 @@ impl CreateItems {
             face: self.at.side,
         };
         let mut adapter = Adapter::Base(host);
-        !matches!(
-            guarded("container_accepts", usize::MAX, Flow::Continue, || create().container_accepts(&mut adapter, &mut event)),
-            Flow::Cancel
-        )
+        let answer = if take {
+            guarded("container_gives", usize::MAX, Flow::Continue, || create().container_gives(&mut adapter, &mut event))
+        } else {
+            guarded("container_accepts", usize::MAX, Flow::Continue, || create().container_accepts(&mut adapter, &mut event))
+        };
+        !matches!(answer, Flow::Cancel)
     }
 }
 
@@ -208,6 +221,10 @@ impl ResourceHandler<ItemResource> for CreateItems {
             return 0;
         }
         let moved = amount.min(current.count());
+        let Some(asked) = resource.to_stack(moved) else { return 0 };
+        if !self.gives(&*host, slot, &asked) {
+            return 0;
+        }
         let left = current.count() - moved;
         let Some(entity) = self.entity(&*host) else { return 0 };
         let new = if left == 0 { None } else { resource.to_stack(left) };

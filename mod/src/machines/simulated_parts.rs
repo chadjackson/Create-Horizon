@@ -6,8 +6,9 @@
 //!   way its spin says, and puts them into the block past its far end. Hoppers and funnels put items into the shafts
 //!   in the middle of the line, never into a cog or either end ("Items cannot be inserted or extracted from the Auger
 //!   Cog... or either end of the Auger"). A wrench swaps a shaft for a cog and back; an Industrial Iron Block encases a
-//!   shaft. `assumed`: the speed of the items, which way a spin carries them, and that nothing is taken out of the
-//!   middle either (the mod says it can be: no hook here tells an extraction from a side).
+//!   shaft. Hoppers, funnels and chutes take items out of the middle shafts too, never out of a cog or an end (the
+//!   port's `container_gives`, asked per face and slot by the container's `ITEMS` handler). `assumed`: the speed of
+//!   the items and which way a spin carries them.
 //! - **Navigation Table** (`docs`): it holds one Navigation Item (`#simulated:rotate_with_nav_arrow`, a click puts it in
 //!   and an empty-handed click takes it out; hoppers too) and gives a redstone signal out of the face towards the item's
 //!   target, weaker the further a face turns away. A compass points at its lodestone, or at the world spawn in the
@@ -489,8 +490,9 @@ impl Hooks for Parts {
 
     fn block_entity_container(&self, _: &dyn Host, event: &mut BlockEntityContainerEvent<'_>) -> Option<ModContainer> {
         match event.block {
-            // One stack in transit; only the shaft's sides take one in (and `container_accepts` only in the middle).
-            AUGER_SHAFT => Some(ModContainer { slots: 1, faces: [(); 6].map(|()| vec![0]), inputs: vec![0], outputs: Vec::new(), menu: None }),
+            // One stack in transit, reached from every face; `container_accepts` and `container_gives` let it in and out
+            // only in the middle of a line (the section is the block's state, so it is asked per position).
+            AUGER_SHAFT => Some(ModContainer { slots: 1, faces: [(); 6].map(|()| vec![0]), inputs: vec![0], outputs: vec![0], menu: None }),
             AUGER_COG => Some(ModContainer { slots: 1, faces: [(); 6].map(|()| Vec::new()), inputs: Vec::new(), outputs: Vec::new(), menu: None }),
             NAVIGATION_TABLE => Some(ModContainer { slots: 1, faces: [(); 6].map(|()| vec![0]), inputs: vec![0], outputs: vec![0], menu: None }),
             _ => None,
@@ -516,6 +518,18 @@ impl Hooks for Parts {
                 } else {
                     Flow::Cancel
                 }
+            }
+            _ => Flow::Continue,
+        }
+    }
+
+    /// `docs` ("Items cannot be inserted or extracted from the Auger Cog... or either end of the Auger"): hoppers,
+    /// funnels and chutes take the stack in transit out of a shaft in the middle of a line only.
+    fn container_gives(&self, host: &dyn Host, event: &mut ContainerAcceptsEvent<'_>) -> Flow {
+        match event.entity.id.as_str() {
+            AUGER_SHAFT | AUGER_COG => {
+                let section = host.block_property(event.pos, "section").unwrap_or_default();
+                if rules::gives_items(&event.entity.id, &section) { Flow::Continue } else { Flow::Cancel }
             }
             _ => Flow::Continue,
         }

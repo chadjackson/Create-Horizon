@@ -78,6 +78,14 @@ pub trait Hooks: Send + Sync {
         let _ = event;
         Flow::Continue
     }
+    /// The twin of `container_accepts` for taking out: may `event.stack` (what is asked for) leave `event.slot`
+    /// through `event.face`? Asked by the `ITEMS` handler (`compat::containers`) before each extraction from a slot
+    /// the container lists as an output, so a hopper, a funnel or a chute is refused per face and slot.
+    fn container_gives(&self, host: &dyn Host, event: &mut ContainerAcceptsEvent<'_>) -> Flow {
+        let _ = host;
+        let _ = event;
+        Flow::Continue
+    }
     fn destroy_block(&self, host: &mut dyn Host, event: &mut DestroyBlockEvent) -> Flow {
         let _ = host;
         let _ = event;

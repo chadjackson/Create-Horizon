@@ -41,6 +41,14 @@ of every auger can be emptied from any side.
 **NeoForge:** `IItemHandler.extractItem(slot, amount, simulate)` from a side-aware capability
 (`Capabilities.ItemHandler.BLOCK` with a `Direction` context).
 
+**Covered by the pinned SDK; not to post.** The SDK's `ITEMS` capability is NeoForge's: a mod's provider
+(`Registrar::block_entity_capability_before_game`) answers with a `ResourceHandler` whose `extract` gets the side
+(`BlockSide.side`) and the slot, and hoppers, funnels and pipes reach mod blocks through it. The port already answered
+`ITEMS` for its block entities (`compat/containers.rs`, to enforce `container_accepts`); its handler now also asks the
+port's own `container_gives` before each extraction, and the Auger Shaft refuses it at a cog and either end. (A
+`ModContainer`'s `outputs` and its `facing` property cover the static cases: slots fixed per face, turning with a
+direction property; the auger's ends follow its line, so it needs the handler.)
+
 ## 4. `mod API: consume a key press`
 
 **What:** a way for a client mod to take a key press so the game doesn't act on it: a cancellable `input_key`, or a
@@ -52,6 +60,15 @@ inventory, which ends the typing session.
 
 **NeoForge:** `InputEvent.Key` is not cancellable either, but `InputEvent.InteractionKeyMappingTriggered` is, and mods
 consume a `KeyMapping` with `consumeClick()`.
+
+**Covered by the pinned SDK; not to post.** `key_mapping_pre` (client, cancellable) is told of each press of a physical
+key bound to a vanilla mapping before the game acts on it; cancelling it drops the press for every mapping on that key
+and the game holds nothing, while the release always goes through. It names the mapping, not the key, so the port
+looks the key up in `ClientHost::all_keybinds()`. The Linked Typewriter cancels presses of its bound keys while a
+player types (and the bind key in bind mode). Two things it doesn't cover, worth a comment if they matter: another
+mod's own key mappings aren't asked (they hear the key through `input_key`, which can't be cancelled), and the
+control socket's `key` command doesn't seem to go through `key_mapping_pre` (only the window's key path calls it in
+the pinned client), so a scripted press can't be taken; the hook's doc says agent control is included.
 
 ## 5. `mod API: register a custom entity type`
 

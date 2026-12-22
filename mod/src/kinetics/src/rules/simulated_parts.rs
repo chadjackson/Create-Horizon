@@ -56,6 +56,12 @@ pub fn takes_items(block: &str, section: &str) -> bool {
     block == AUGER_SHAFT && section == "middle"
 }
 
+/// The same text for taking out: only an Auger Shaft in the middle of a line gives its stack to a hopper, funnel or
+/// chute; a cog and either end (and a lone shaft, which is both ends) keep theirs for the line.
+pub fn gives_items(block: &str, section: &str) -> bool {
+    takes_items(block, section)
+}
+
 /// Which way along its axis an auger turning at `rpm` moves items: `assumed`, +1 (towards the positive side) for a
 /// positive speed, -1 for a negative one, 0 at rest.
 pub fn flow(rpm: f32) -> i32 {
@@ -274,6 +280,12 @@ mod tests {
         assert!(!takes_items(AUGER_SHAFT, "front"));
         assert!(!takes_items(AUGER_SHAFT, "single"));
         assert!(!takes_items(AUGER_COG, "middle"));
+        // Taking out: the middle of a line only, never an end, a lone shaft or a cog.
+        assert!(gives_items(AUGER_SHAFT, "middle"));
+        for end in ["front", "end", "single"] {
+            assert!(!gives_items(AUGER_SHAFT, end), "{end}");
+        }
+        assert!(!gives_items(AUGER_COG, "middle"));
     }
 
     #[test]

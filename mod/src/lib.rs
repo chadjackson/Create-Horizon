@@ -896,6 +896,10 @@ impl mod_api::Hooks for Mod {
         compat::client::input_key(host, event)
     }
 
+    fn key_mapping_pre(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::KeyMappingPreEvent) -> mod_api::Flow {
+        machines::linked_typewriter::key_mapping_pre(host, event)
+    }
+
     fn mouse_button_post(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::MouseButtonPostEvent) {
         compat::client::mouse_button_post(host, event)
     }

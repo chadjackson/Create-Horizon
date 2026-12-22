@@ -382,6 +382,18 @@ impl Client {
         Vec::new()
     }
 
+    /// Whether a press of `key` (`key.keyboard.e`) is the typewriter's alone, so the game must not act on it: while
+    /// typing, a key the typewriter has bound (`docs`: "any _assigned keys_ are taken over"); in bind mode, the key
+    /// that will be bound (`assumed`: the original's bind mode is described only as "press _any key_"). Escape is
+    /// never bindable, so it still opens the pause screen, which ends either.
+    pub fn consumes(&self, key: &str) -> bool {
+        match self.mode {
+            Mode::Active(_) => self.bound.contains(key),
+            Mode::Bind(_) => bindable(key),
+            Mode::Idle => false,
+        }
+    }
+
     /// Whether the movement keys are the typewriter's now.
     pub fn captures_movement(&self) -> bool {
         matches!(self.mode, Mode::Active(_))
@@ -567,6 +579,22 @@ mod tests {
         c.toggle_bind([0; 3]);
         c.toggle_bind([0; 3]);
         assert_eq!(c.mode, Mode::Idle, "a second use leaves it too");
+    }
+
+    #[test]
+    fn only_the_typewriters_keys_are_taken_from_the_game() {
+        let mut c = Client::default();
+        assert!(!c.consumes("key.keyboard.e"), "idle: the game keeps every key");
+        c.start([1, 2, 3], vec!["key.keyboard.e".into()]);
+        assert!(c.consumes("key.keyboard.e"), "a bound key is the typewriter's while typing");
+        assert!(!c.consumes("key.keyboard.q"), "an unbound key still acts");
+        assert!(!c.consumes("key.keyboard.escape"), "Escape still pauses, which ends typing");
+        c.end();
+        assert!(!c.consumes("key.keyboard.e"), "after the session E is the game's again");
+        c.toggle_bind([0; 3]);
+        assert!(c.consumes("key.keyboard.e"), "bind mode: the key pressed is the bind");
+        assert!(!c.consumes("key.keyboard.escape"));
+        assert!(!c.consumes("key.mouse.left"));
     }
 
     #[test]
