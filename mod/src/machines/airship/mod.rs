@@ -944,7 +944,7 @@ fn assemble(host: &mut dyn Host, assembler: Pos, who: u128) -> bool {
     };
     let mut ships = lock(&SHIPS);
     let mut ship = ship;
-    ship.plot = new_plot(&ships, dimension, &ship, assembler[1]);
+    ship.plot = new_plot(host, &ships, &ship, assembler[1]);
     ships.insert(id, ship);
     drop(ships);
     // The world's colliders round it are read again: they held its blocks, and a ship next to it stood on them.
@@ -1213,7 +1213,7 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
     // Parts that broke off: ships of their own, each with a plot.
     for mut ship in born {
         let y = ship.plot.as_ref().map_or(64, |p| p.origin[1]);
-        ship.plot = new_plot(&ships, dimension, &ship, y);
+        ship.plot = new_plot(host, &ships, &ship, y);
         let id = (util::random() as u64) << 32 | u64::from(util::random() as u32) | 1;
         ships.insert(id, ship);
     }
@@ -1446,7 +1446,7 @@ fn revive(host: &mut dyn Host, pos: Pos, entity: &ModBlockEntity) {
         l.hot_air = if a.is_finite() { a.max(0.0) } else { 0.0 };
     }
     engine::set_live(dimension, pos, moving.clone());
-    ships.insert(id, Ship {
+    let mut ship = Ship {
         dimension: dimension.to_owned(),
         body,
         moving,
@@ -1465,7 +1465,17 @@ fn revive(host: &mut dyn Host, pos: Pos, entity: &ModBlockEntity) {
         plot: saved_plot(&entity.nbt),
         held: plot::Held::new(),
         tally: None,
-    });
+    };
+    // Two ships never share a plot. One whose plot another was given (worlds saved before `plot::taken`, or a save cut
+    // short) gets a plot of its own, filled from the anchor's copy.
+    if let Some(p) = &ship.plot
+        && ships.values().any(|s| s.dimension == ship.dimension && s.plot.as_ref().is_some_and(|q| q.index == p.index))
+    {
+        eprintln!("create: the ship at {pos:?} had its plot {} taken by another ship: it gets a new one", p.index);
+        let y = p.origin[1];
+        ship.plot = new_plot(host, &ships, &ship, y);
+    }
+    ships.insert(id, ship);
 }
 
 /// The plot an anchor's data names: a live one is held by the world's saved tickets and read again; one that never
@@ -1487,13 +1497,18 @@ fn saved_plot(nbt: &Compound) -> Option<plot::Plot> {
     Some(plot::Plot { index, origin, live, read_back: true, requests: Vec::new(), forced })
 }
 
-/// A plot for a new ship, at the height it was built at; `None` when the ship is too wide for one.
-fn new_plot(ships: &HashMap<u64, Ship>, dimension: &str, ship: &Ship, y: i32) -> Option<plot::Plot> {
+/// A plot for a new ship, at the height it was built at, that no ship of its dimension holds, loaded or not; `None` when
+/// the ship is too wide for one, or the game doesn't say which are taken (another ship's blocks would be overwritten).
+fn new_plot(host: &mut dyn Host, ships: &HashMap<u64, Ship>, ship: &Ship, y: i32) -> Option<plot::Plot> {
     if !plots::fits(ship.min, ship.max) {
         return None;
     }
-    let used: HashSet<u32> =
-        ships.values().filter(|s| s.dimension == dimension).filter_map(|s| s.plot.as_ref().map(|p| p.index)).collect();
+    let Some(mut used) = plot::taken(host) else {
+        eprintln!("create: a ship gets no plot: the chunks held for ships can't be read");
+        return None;
+    };
+    // A ship just made holds no chunks until its plot has loaded.
+    used.extend(ships.values().filter(|s| s.dimension == ship.dimension).filter_map(|s| s.plot.as_ref().map(|p| p.index)));
     let index = plots::free_plot(&used);
     Some(plot::Plot { index, origin: plots::plot_origin(index, y), live: false, read_back: false, requests: Vec::new(), forced: Vec::new() })
 }
@@ -1786,9 +1801,7 @@ fn clear_plot(host: &mut dyn Host, ship: &mut Ship) {
     if p.live {
         engine::remove_from_world(host, &ship.moving, &|l| plots::to_plot(p.origin, l), &mut |_, _, _| false);
     }
-    for c in plots::plot_chunks(p.origin, ship.min, ship.max) {
-        plot::force(host, c, p.origin, false);
-    }
+    plot::let_go(host, p.index);
 }
 
 /// The id of the ship an anchor holds.

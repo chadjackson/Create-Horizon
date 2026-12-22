@@ -74,6 +74,12 @@ pub fn plot_chunks(origin: Pos, min: Pos, max: Pos) -> Vec<(i32, i32)> {
     out
 }
 
+/// The plots the held chunks `chunks` (x, z) lie in. A plot's chunks are held, and the hold saved with the world, for as
+/// long as its ship is in it: they tell which plots are taken by ships that aren't loaded.
+pub fn plots_held(chunks: impl IntoIterator<Item = [i32; 2]>) -> HashSet<u32> {
+    chunks.into_iter().filter_map(|c| plot_of([c[0].checked_mul(16)?, 0, c[1].checked_mul(16)?])).collect()
+}
+
 /// The first plot index no ship in `used` holds.
 pub fn free_plot(used: &HashSet<u32>) -> u32 {
     (0..).find(|i| !used.contains(i)).unwrap_or(0)
@@ -167,6 +173,18 @@ mod tests {
         assert!(chunks.contains(&((o[0] - 1).div_euclid(16), (o[2] - 1).div_euclid(16))));
         let used: HashSet<u32> = [0, 1, 3].into_iter().collect();
         assert_eq!(free_plot(&used), 2);
+    }
+
+    #[test]
+    fn a_plots_held_chunks_name_it_and_no_other_however_wide_its_ship() {
+        // After a restart a new ship was given the plot of one whose anchor hadn't loaded, and overwrote its blocks.
+        for index in [0, 1, 7, PLOTS_PER_ROW - 1, PLOTS_PER_ROW + 5] {
+            let widest = plot_chunks(plot_origin(index, 64), [-PLOT_REACH, 0, -PLOT_REACH], [PLOT_REACH, 0, PLOT_REACH]);
+            assert_eq!(plots_held(widest.into_iter().map(|(x, z)| [x, z])), HashSet::from([index]));
+        }
+        assert!(plots_held([[0, 0], [i32::MAX, i32::MIN]]).is_empty());
+        let both = [plot_origin(0, 64), plot_origin(1, 90)].map(|o| [o[0].div_euclid(16), o[2].div_euclid(16)]);
+        assert_eq!(free_plot(&plots_held(both)), 2);
     }
 
     #[test]

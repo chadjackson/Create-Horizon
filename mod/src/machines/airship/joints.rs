@@ -597,7 +597,7 @@ fn assemble(host: &mut dyn Host, pos: Pos, facing: Dir, parent: Parent, now: i64
             Some(mut ship) => {
                 ship.honey = honey;
                 ship.born_from = now;
-                ship.plot = super::new_plot(&ships, &dimension, &ship, pos[1]);
+                ship.plot = super::new_plot(host, &ships, &ship, pos[1]);
                 let id = new_id();
                 ships.insert(id, ship);
                 Some(id)
@@ -801,7 +801,7 @@ fn merge(host: &mut dyn Host, first: &Pick, second: u64, local: Pos, face: Dir) 
     let parted = super::resync(host, ship, world);
     let y = ship.plot.as_ref().map_or(64, |p| p.origin[1]);
     for mut part in parted {
-        part.plot = super::new_plot(&ships, &dimension, &part, y);
+        part.plot = super::new_plot(host, &ships, &part, y);
         ships.insert(new_id(), part);
     }
     Ok(())

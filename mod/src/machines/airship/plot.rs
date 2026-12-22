@@ -71,6 +71,36 @@ pub fn force(host: &mut dyn Host, chunk: (i32, i32), origin: Pos, on: bool) -> b
     handle.set_mod_forced(server, controller, TicketOwner::Block(origin), on, false)
 }
 
+/// The chunks this mod holds for plots in the host's dimension, with whom each is held for: saved with the world, so
+/// ships whose anchors aren't loaded count. `None` when the game doesn't say.
+fn held_chunks(host: &mut dyn Host) -> Option<Vec<(TicketOwner, [i32; 2])>> {
+    if host.window() {
+        return None;
+    }
+    let controller = controller()?;
+    let dimension = host.dimension();
+    let server = host.new_server();
+    let level = server.level(dimension)?;
+    Some(level.mod_forced_chunks(server, controller)?.into_iter().map(|(owner, chunk, _)| (owner, chunk)).collect())
+}
+
+/// The plots of the host's dimension that hold a ship, loaded or not.
+pub fn taken(host: &mut dyn Host) -> Option<HashSet<u32>> {
+    Some(rules::plots_held(held_chunks(host)?.into_iter().map(|(_, chunk)| chunk)))
+}
+
+/// Lets go of every chunk held for the plot `index`: also those its ship reached before it shrank, which would keep
+/// the plot taken for good.
+pub fn let_go(host: &mut dyn Host, index: u32) {
+    for (owner, chunk) in held_chunks(host).unwrap_or_default() {
+        if rules::plots_held([chunk]).contains(&index)
+            && let TicketOwner::Block(origin) = owner
+        {
+            force(host, (chunk[0], chunk[1]), origin, false);
+        }
+    }
+}
+
 /// A ship's plot.
 #[derive(Clone, Debug, Default)]
 pub struct Plot {
