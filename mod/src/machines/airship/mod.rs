@@ -457,6 +457,14 @@ pub fn ship_frame(dimension: &str, plot_pos: Pos) -> Option<ShipFrame> {
     Some(ShipFrame { position: at.to_array(), rotation: pose.rotation, velocity: velocity.to_array(), spin: pose.spin, local })
 }
 
+/// Breaks the block at `pos`, which drops where it is seen: on a flying ship that is where the ship is, not its plot.
+pub fn break_dropping(host: &mut dyn Host, pos: Pos) {
+    let at = ship_frame(host.dimension(), pos).map_or(util::centre(pos), |f| f.position);
+    for stack in host.destroy_block(pos, None, true).unwrap_or_default() {
+        let _ = util::spawn_item(host, at, &stack, [0.0; 3], 10);
+    }
+}
+
 fn lock<T>(m: &'static LazyLock<Mutex<T>>) -> MutexGuard<'static, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }

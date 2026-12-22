@@ -219,7 +219,7 @@ impl Edit for Editor<'_> {
                 // `replaceBlock`: what stood there drops what it drops.
                 let existing = self.host.block(pos);
                 if existing != "minecraft:air" && !liquid(&existing) && !wet(&existing) {
-                    self.host.destroy_block(pos, None, true);
+                    self.host.destroy_block(pos, None, false);
                 }
                 if let Some(state) = self.host.default_state(&fluid) {
                     self.host.set_block(self.dimension, pos, state, FLAGS);

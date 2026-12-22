@@ -259,7 +259,7 @@ impl Hooks for Handles {
             if host.chunk_is_loaded(&dimension, [behind[0] >> 4, behind[2] >> 4])
                 && host.block_collision(behind).is_empty()
             {
-                host.destroy_block(pos, None, true);
+                super::airship::break_dropping(host, pos);
             }
         }
     }
