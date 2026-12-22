@@ -159,9 +159,12 @@ fn new_id() -> u64 {
 
 /// A ship was set down, lost or cleared: its hinge goes, and its bearing lets go on its next tick.
 pub fn forget(ship: u64) {
-    let mut table = lock(&TABLE);
-    table.swivels.remove(&ship);
-    table.gone.insert(ship);
+    {
+        let mut table = lock(&TABLE);
+        table.swivels.remove(&ship);
+        table.gone.insert(ship);
+    }
+    plungers::forget(ship);
 }
 
 /// A block a ship is set down without: the link block (its cell is the bearing's).
@@ -916,6 +919,20 @@ impl Hooks for Joints {
 
     fn inventory_tick(&self, host: &mut dyn Host, event: &mut crate::compat::InventoryTickEvent) {
         plungers::inventory_tick(host, event);
+    }
+
+    /// The plungers in flight, the blocks under the stuck ones, and their saving.
+    fn level_tick_post(&self, host: &mut dyn Host, event: &mut crate::compat::LevelTickPostEvent<'_>) {
+        plungers::level_tick(host, event.dimension);
+    }
+
+    fn hears_projectile_impacts(&self, _: &dyn Host, event: &mut crate::compat::HearsProjectileImpactsEvent) {
+        plungers::hears(event);
+    }
+
+    /// A plunger lands.
+    fn projectile_impact(&self, host: &mut dyn Host, event: &mut crate::compat::ProjectileImpactEvent<'_>) -> Flow {
+        plungers::impact(host, event)
     }
 
     fn block_entity(&self, _: &mut dyn Host, event: &mut BlockEntityEvent<'_>) -> Option<(String, Compound)> {

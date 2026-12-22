@@ -1,0 +1,5 @@
+{
+  "template": "minecraft:snowball",
+  "item": "simulated:launched_plunger",
+  "damage": 0
+}
