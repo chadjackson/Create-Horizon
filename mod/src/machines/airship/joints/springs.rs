@@ -182,7 +182,11 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         };
         if i64::from(missing) > rules::SPRING_PATIENCE {
             lock(&SPRINGS).remove(&id);
-            host.destroy_block(pos, None, true);
+            // Dropped where the block is seen: on a ship that is where the ship is, not its plot.
+            let at = crate::machines::airship::ship_frame(host.dimension(), pos).map_or(util::centre(pos), |f| f.position);
+            for stack in host.destroy_block(pos, None, true).unwrap_or_default() {
+                let _ = util::spawn_item(host, at, &stack, [0.0; 3], 10);
+            }
         } else {
             event.entity.nbt.insert("Lonely".into(), Tag::Int(missing));
         }

@@ -49,7 +49,7 @@ use simulated_core::{ConstraintId, ConstraintSolver, ConstraintSpec, signed_twis
 
 use crate::compat::{
     BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack,
-    LevelHost, PerformCommandEvent, RegisterCommandsEvent, RightClickBlockEvent, StateForPlacementEvent, Tag, Text,
+    LevelHost, NativeInventoryKind, PerformCommandEvent, RegisterCommandsEvent, RightClickBlockEvent, StateForPlacementEvent, Tag, Text,
 };
 use crate::machines::contraption::{self as engine, MovedBlock};
 use crate::{kinetic, util};
@@ -671,22 +671,62 @@ pub fn clicked(host: &mut dyn Host, anchor: Pos, local: Pos, face: Dir, held: Op
         }
         return true;
     }
-    match merge(host, &first, id, local, face) {
-        Ok(()) => {
-            consume_slime(host, who);
-            util::create_sound_at(host, "contraption_assemble", anchor, 1.0, 1.2);
-        }
-        Err(Some(r)) => say(host, who, r.key(), r.english()),
-        Err(None) => say(host, who, "simulated.merging_glue.connection_terminated", "Selection discarded"),
-    }
+    try_merge(host, Waiting { who, first, second: id, local, face, anchor, until: now + MERGE_WAIT });
     true
 }
 
-fn consume_slime(host: &mut dyn Host, who: u128) {
-    let creative = host.server_players().iter().any(|p| p.uuid == who && p.game_mode == util::CREATIVE);
-    if !creative {
-        host.take_items(rules::SLIME_BALL, 1);
+/// How long a merge waits for the plot's chunks its joined ship reaches into (`assumed`; they take a few ticks).
+const MERGE_WAIT: i64 = 200;
+
+/// A merge both of whose faces are chosen, waiting for the chunks its joined ship needs in the plot.
+struct Waiting {
+    who: u128,
+    first: Pick,
+    second: u64,
+    local: Pos,
+    face: Dir,
+    anchor: Pos,
+    until: i64,
+}
+
+static WAITING: LazyLock<Mutex<Vec<Waiting>>> = LazyLock::new(Mutex::default);
+
+fn try_merge(host: &mut dyn Host, w: Waiting) {
+    match merge(host, &w.first, w.second, w.local, w.face) {
+        Ok(true) => {
+            consume_slime(host, w.who);
+            util::create_sound_at(host, "contraption_assemble", w.anchor, 1.0, 1.2);
+        }
+        Ok(false) if util::game_time(&*host) < w.until => lock(&WAITING).push(w),
+        Err(Some(r)) => say(host, w.who, r.key(), r.english()),
+        Ok(false) | Err(None) => say(host, w.who, "simulated.merging_glue.connection_terminated", "Selection discarded"),
     }
+}
+
+/// The level tick: the merges waiting for their chunks go on.
+pub(super) fn waiting_merges(host: &mut dyn Host, dimension: &str) {
+    let mine: Vec<Waiting> = {
+        let mut waiting = lock(&WAITING);
+        if waiting.is_empty() {
+            return;
+        }
+        let (mine, rest) = waiting.drain(..).partition(|w| w.first.dimension == dimension);
+        *waiting = rest;
+        mine
+    };
+    for w in mine {
+        try_merge(host, w);
+    }
+}
+
+/// Takes the slime ball out of the player's hand (a merge that waited ends in the level's tick, not in a click).
+fn consume_slime(host: &mut dyn Host, who: u128) {
+    let Some(player) = host.server_players().into_iter().find(|p| p.uuid == who && p.game_mode != util::CREATIVE) else { return };
+    let Some(held) = host.held_stack(who).filter(|s| s.count > 0 && &*s.item == rules::SLIME_BALL) else { return };
+    let mut used = held.clone();
+    used.count -= 1;
+    let new = (used.count > 0).then_some(used);
+    let _ = host.set_inventory_slot_typed(who, NativeInventoryKind::Player, usize::from(player.selected_slot), Some(&held), new);
 }
 
 /// What a merge does, worked out under the locks.
@@ -761,10 +801,25 @@ fn plan_merge(first: &Pick, second: u64, local: Pos, face: Dir, dimension: &str)
 }
 
 /// Two ships become one: the smaller one's blocks join the larger one's plot, turned and moved so the glued faces
-/// touch, and the larger one's body is made again with them.
-fn merge(host: &mut dyn Host, first: &Pick, second: u64, local: Pos, face: Dir) -> Result<(), Option<MergeRefusal>> {
+/// touch, and the larger one's body is made again with them. `Ok(false)`: not yet, a chunk of either plot that the
+/// joined ship needs isn't loaded (blocks put there would be lost).
+fn merge(host: &mut dyn Host, first: &Pick, second: u64, local: Pos, face: Dir) -> Result<bool, Option<MergeRefusal>> {
     let dimension = host.dimension().to_owned();
     let plan = plan_merge(first, second, local, face, &dimension)?;
+    {
+        let mut ships = lock(&SHIPS);
+        let mut there = true;
+        if let Some(plot) = ships.get_mut(&plan.keep).and_then(|s| s.plot.as_mut()) {
+            there &= plot.cover(host, plan.min, plan.max);
+        }
+        if let Some(join) = ships.get_mut(&plan.join) {
+            let (min, max) = (join.min, join.max);
+            there &= join.plot.as_mut().is_some_and(|p| p.cover(host, min, max));
+        }
+        if !there {
+            return Ok(false);
+        }
+    }
     // What ran in the joining ship's plot is what joins.
     {
         let mut levels = lock(&LEVELS);
@@ -778,6 +833,12 @@ fn merge(host: &mut dyn Host, first: &Pick, second: u64, local: Pos, face: Dir) 
         world.despawn(joined.body);
     }
     forget(plan.join);
+    // The land in the staying ship's plot makes way for it (before its blocks are there: these mustn't go with it).
+    if let Some(ship) = lock(&SHIPS).get(&plan.keep)
+        && let Some(plot) = &ship.plot
+    {
+        super::make_room(host, plot, (ship.min, ship.max), (plan.min, plan.max));
+    }
     // Its blocks (and their glue) into the staying ship's plot, then its own copy goes.
     let into_plot = Transform { offset: add(plan.keep_origin, plan.offset), axis: Axis::Y, quarters: plan.quarters };
     engine::place_in_world(host, &joined.moving, &into_plot, &mut |_, _, _| false);
@@ -792,7 +853,7 @@ fn merge(host: &mut dyn Host, first: &Pick, second: u64, local: Pos, face: Dir) 
     let mut levels = lock(&LEVELS);
     let mut ships = lock(&SHIPS);
     let (Some(ship), Some(world)) = (ships.get_mut(&plan.keep), levels.get_mut(&dimension).and_then(|l| l.world.as_mut())) else {
-        return Ok(());
+        return Ok(true);
     };
     ship.min = plan.min;
     ship.max = plan.max;
@@ -804,7 +865,7 @@ fn merge(host: &mut dyn Host, first: &Pick, second: u64, local: Pos, face: Dir) 
         part.plot = super::new_plot(host, &ships, &part, y);
         ships.insert(new_id(), part);
     }
-    Ok(())
+    Ok(true)
 }
 
 // --- `/shipjoints` (operators: what the hinges are doing, for tests) ------------------------------------------------
@@ -1111,31 +1172,26 @@ mod tests {
         assert!(s.angular_velocity.y.abs() > 0.05, "it stopped: {:?}", s.angular_velocity);
     }
 
-    /// A raft asleep on a block whose block is taken away: woken weakly it stays asleep in mid-air (Rapier puts a body
-    /// that could sleep for long enough back to sleep before gravity moves it), woken strongly it falls. Why a ship
-    /// on a removed platform floated, and why the level wakes its ships strongly when it reads its colliders again.
+    /// A raft asleep on a block whose block is taken away falls once woken, strongly or weakly. (A weak wake used to be
+    /// lost: the raft was put back to sleep before gravity moved it, and floated.)
     #[test]
-    fn a_ship_asleep_on_a_removed_block_falls_only_when_woken_strongly() {
-        let mut w = world();
-        w.add_static_blocks((-2..=2).flat_map(|x| (-2..=2).map(move |z| IVec3::new(x, 63, z))));
-        let raft = slab(&mut w, DVec3::new(0.0, 64.0, 0.0), &[[0, 0, 0], [1, 0, 0], [0, 0, 1], [1, 0, 1]]);
-        for _ in 0..200 {
-            w.advance(rules_tick());
+    fn a_ship_asleep_on_a_removed_block_falls_when_woken() {
+        for strong in [false, true] {
+            let mut w = world();
+            w.add_static_blocks((-2..=2).flat_map(|x| (-2..=2).map(move |z| IVec3::new(x, 63, z))));
+            let raft = slab(&mut w, DVec3::new(0.0, 64.0, 0.0), &[[0, 0, 0], [1, 0, 0], [0, 0, 1], [1, 0, 1]]);
+            for _ in 0..200 {
+                w.advance(rules_tick());
+            }
+            assert_eq!(w.is_sleeping(raft), Some(true), "the raft should be asleep on its platform");
+            let rest = w.state(raft).unwrap().translation.y;
+            w.clear_terrain();
+            w.wake_body(raft, strong);
+            for _ in 0..10 {
+                w.advance(rules_tick());
+            }
+            let fallen = w.state(raft).unwrap().translation.y;
+            assert!(fallen < rest - 1.0, "woken (strongly: {strong}) it should fall: {rest} -> {fallen}");
         }
-        assert_eq!(w.is_sleeping(raft), Some(true), "the raft should be asleep on its platform");
-        let rest = w.state(raft).unwrap().translation.y;
-        w.clear_terrain();
-        w.wake_body(raft, false);
-        for _ in 0..10 {
-            w.advance(rules_tick());
-        }
-        let weak = w.state(raft).unwrap().translation.y;
-        w.wake_body(raft, true);
-        for _ in 0..10 {
-            w.advance(rules_tick());
-        }
-        let strong = w.state(raft).unwrap().translation.y;
-        assert!((weak - rest).abs() < 1e-6, "woken weakly it moved: {rest} -> {weak}");
-        assert!(strong < rest - 1.0, "woken strongly it should fall: {rest} -> {strong}");
     }
 }

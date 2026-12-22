@@ -1087,6 +1087,7 @@ fn take_terrain_news(key: u8) -> (Vec<Pos>, bool) {
 
 fn level_tick(host: &mut dyn Host, dimension: &str) {
     let now = util::game_time(&*host);
+    joints::waiting_merges(host, dimension);
     let ids: Vec<u64> = {
         let ships = lock(&SHIPS);
         FLYING.store(!ships.is_empty(), Ordering::Relaxed);
@@ -1142,7 +1143,7 @@ fn level_tick(host: &mut dyn Host, dimension: &str) {
         let wanted = plot::chunks_of_box(world_box(ship.min, ship.max, position, rotation, 16), HELD_CHUNKS);
         plot::hold(host, &mut ship.held, &wanted);
         plot_step(host, ship, now);
-        if ship.plot.as_ref().is_some_and(|p| p.live) {
+        if ship.plot.as_ref().is_some_and(|p| p.live && p.covers(ship.min, ship.max)) {
             if now % ADOPT_EVERY == 0 {
                 adopt_clicks(host, ship);
             }
@@ -1490,14 +1491,13 @@ fn saved_plot(nbt: &Compound) -> Option<plot::Plot> {
         return None;
     }
     let live = util::boolean(nbt, PLOT_LIVE);
-    let forced = if live { Vec::new() } else { Vec::new() };
     if live {
         plot::changed_index(index);
     }
-    Some(plot::Plot { index, origin, live, read_back: true, requests: Vec::new(), forced })
+    Some(plot::Plot { index, origin, live, read_back: true, ..plot::Plot::default() })
 }
 
-/// A plot for a new ship, at the height it was built at, that no ship of its dimension holds, loaded or not; `None` when
+/// A plot for a new ship built at height `y`, over the land ([`plots::plot_height`]), that no ship of its dimension holds, loaded or not; `None` when
 /// the ship is too wide for one, or the game doesn't say which are taken (another ship's blocks would be overwritten).
 fn new_plot(host: &mut dyn Host, ships: &HashMap<u64, Ship>, ship: &Ship, y: i32) -> Option<plot::Plot> {
     if !plots::fits(ship.min, ship.max) {
@@ -1510,7 +1510,24 @@ fn new_plot(host: &mut dyn Host, ships: &HashMap<u64, Ship>, ship: &Ship, y: i32
     // A ship just made holds no chunks until its plot has loaded.
     used.extend(ships.values().filter(|s| s.dimension == ship.dimension).filter_map(|s| s.plot.as_ref().map(|p| p.index)));
     let index = plots::free_plot(&used);
-    Some(plot::Plot { index, origin: plots::plot_origin(index, y), live: false, read_back: false, requests: Vec::new(), forced: Vec::new() })
+    let y = plots::plot_height(y, ship.min[1], ship.max[1], plots::top_of(&ship.dimension));
+    Some(plot::Plot { index, origin: plots::plot_origin(index, y), ..plot::Plot::default() })
+}
+
+/// A ship's box grew from `old` to `new` in its live plot: the room round it is cleared of the land's blocks, which it
+/// would take for its own the next time it reads its plot. What somebody put there stays, for the ship to grow into.
+fn make_room(host: &mut dyn Host, p: &plot::Plot, old: (Pos, Pos), new: (Pos, Pos)) {
+    let dimension = host.dimension();
+    let room: Vec<Pos> = plots::new_room(old, new).into_iter().map(|c| plots::to_plot(p.origin, c)).collect();
+    if let Some(air) = air_state(&*host) {
+        for w in plot::untouched(dimension, p.index, room) {
+            if !is_air(&host.block(w)) {
+                host.set_block(dimension, w, air, ANCHOR_FLAGS);
+            }
+        }
+    }
+    let near = |w: Pos| plots::from_plot(p.origin, w).is_some_and(|c| (0..3).all(|i| new.0[i] - 1 <= c[i] && c[i] <= new.1[i] + 1));
+    plot::forget_touched(dimension, p.index, &near);
 }
 
 fn air_state(host: &dyn Host) -> Option<crate::compat::BlockStateId> {
@@ -1525,30 +1542,13 @@ fn plot_step(host: &mut dyn Host, ship: &mut Ship, now: i64) {
     let Some(p) = ship.plot.as_mut() else { return };
     let origin = p.origin;
     if !p.live {
-        let chunks = plots::plot_chunks(origin, min, max);
-        if p.requests.is_empty() {
-            for c in &chunks {
-                if let Some(t) = plot::request(host, *c, true) {
-                    p.requests.push(t);
-                }
-            }
+        if !p.cover(host, min, max) {
             return;
-        }
-        if !p.requests.iter().all(|t| plot::ready(host, *t)) {
-            return;
-        }
-        for c in &chunks {
-            if plot::force(host, *c, origin, true) {
-                p.forced.push(*c);
-            }
         }
         // A ship read back whose plot still holds its blocks goes on with them: they are newer than the anchor's copy
         // (worlds saved before `data_due` kept the copy taken at assembly, and "not live", for a ship standing still).
         let held = ship.moving.blocks.iter().filter(|b| host.block(plots::to_plot(origin, b.local)) == b.state.name).count();
         if p.read_back && plots::holds_its_ship(held, ship.moving.blocks.len()) {
-            for t in p.requests.drain(..) {
-                plot::release(host, t);
-            }
             plot::changed_index(p.index);
             p.live = true;
             ship.data_at = i64::MIN;
@@ -1567,13 +1567,17 @@ fn plot_step(host: &mut dyn Host, ship: &mut Ship, now: i64) {
             }
         }
         engine::place_in_world(host, &ship.moving, &Transform::from_angle(origin, Axis::Y, 0.0), &mut |_, _, _| false);
-        for t in p.requests.drain(..) {
-            plot::release(host, t);
-        }
         p.live = true;
         ship.data_at = i64::MIN;
         let _ = now;
         return;
+    }
+    // A ship that grew, or was read back: until all its plot is loaded and held, it goes on as it was.
+    if !p.cover(host, min, max) {
+        return;
+    }
+    if let Some(old) = p.room.take() {
+        make_room(host, p, old, (min, max));
     }
     // Live: the burners follow their redstone (and their own `powered`), the propellers their drive.
     let Some(level) = host.level(dimension) else { return };
@@ -1610,9 +1614,10 @@ fn plot_step(host: &mut dyn Host, ship: &mut Ship, now: i64) {
 /// apart keeps its largest part; the others come back as new ships (with plots of their own).
 fn resync(host: &mut dyn Host, ship: &mut Ship, world: &mut SableWorld) -> Vec<Ship> {
     let dimension = host.dimension();
-    let Some(origin) = ship.plot.as_ref().filter(|p| p.live).map(|p| p.origin) else { return Vec::new() };
-    let Some(level) = host.level(dimension) else { return Vec::new() };
     let (min, max) = (ship.min, ship.max);
+    // Blocks in a chunk that isn't loaded read as gone: a plot is read only once all of it is there.
+    let Some(origin) = ship.plot.as_ref().filter(|p| p.live && p.covers(min, max)).map(|p| p.origin) else { return Vec::new() };
+    let Some(level) = host.level(dimension) else { return Vec::new() };
     let mut found: Vec<(Pos, State)> = Vec::new();
     for x in min[0] - 1..=max[0] + 1 {
         for y in min[1] - 1..=max[1] + 1 {
@@ -1681,8 +1686,13 @@ fn resync(host: &mut dyn Host, ship: &mut Ship, world: &mut SableWorld) -> Vec<S
     ship.cells = cells;
     ship.tally = None;
     if before != after {
+        let old = (ship.min, ship.max);
         ship.min = min;
         ship.max = max;
+        // The chunks it grew into may still be loading: the room is made once they are there (`plot_step`).
+        if let Some(p) = ship.plot.as_mut() {
+            p.room.get_or_insert(old);
+        }
     }
     ship.moving = moving;
     ship.data_at = i64::MIN;
@@ -1802,6 +1812,7 @@ fn clear_plot(host: &mut dyn Host, ship: &mut Ship) {
         engine::remove_from_world(host, &ship.moving, &|l| plots::to_plot(p.origin, l), &mut |_, _, _| false);
     }
     plot::let_go(host, p.index);
+    plot::forget_touched(host.dimension(), p.index, &|_| true);
 }
 
 /// The id of the ship an anchor holds.
@@ -1925,6 +1936,10 @@ fn set_down(host: &mut dyn Host, id: u64, who: u128) {
         return;
     }
     let Some((origin, quarters)) = plan else { return };
+    // Its plot is still loading (the first moments after a world opens): blocks there can't be taken out yet.
+    if lock(&SHIPS).get(&id).is_some_and(|s| s.plot.as_ref().is_some_and(|p| p.live && !p.covers(s.min, s.max))) {
+        return;
+    }
     // A live ship's blocks are read from its plot once more, so what ran there is what lands.
     {
         let mut levels = lock(&LEVELS);
@@ -2340,11 +2355,30 @@ impl Hooks for Airships {
     }
 
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
-        if host.window() || host.block(event.pos).split('[').next() != Some(rules::ASSEMBLER) {
+        if host.window() {
+            return Flow::Continue;
+        }
+        let block = host.block(event.pos);
+        let name = block.split('[').next().unwrap_or_default();
+        if name != rules::ASSEMBLER && !rules::is_propeller(name) {
             return Flow::Continue;
         }
         let Some(player) = host.acting_player() else { return Flow::Continue };
         let held = host.held_stack(player.uuid);
+        if name != rules::ASSEMBLER {
+            // `docs`: "The Thrust can also be reversed using a wrench": in the world as on a ship ([`clicked`]); the bearings have no such state. A
+            // sneaking one picks it up.
+            if held.is_none_or(|s| &*s.item != util::WRENCH) || host.block_property(event.pos, "reversed").is_none() {
+                return Flow::Continue;
+            }
+            if !util::first_click(&*host, player.uuid, event.pos) {
+                return Flow::Cancel;
+            }
+            return util::wrench(host, event.pos, |host| {
+                let reversed = host.block_property(event.pos, "reversed").as_deref() == Some("true");
+                host.set_block_property(event.pos, "reversed", if reversed { "false" } else { "true" });
+            });
+        }
         if held.as_ref().is_some_and(|s| &*s.item == util::WRENCH || &*s.item == "create:super_glue") {
             return Flow::Continue;
         }
@@ -2548,6 +2582,53 @@ mod tests {
         assert!((pa - pb).length() < 0.02, "{pa} {pb}");
         assert!(qa.angle_between(qb) < 0.01, "{qa} {qb}");
         assert!(va.length() < 0.05 && vb.length() < 0.05, "{va} {vb}");
+    }
+
+    /// As `level_tick` does when a block under a ship goes: the terrain cleared, the ship woken, what is left read
+    /// again. The floor read then used to drop the wake, and a ship that had been asleep hung in the air.
+    #[test]
+    fn a_ship_asleep_falls_onto_a_floor_read_again_when_its_platform_goes() {
+        let layer = |y: i32| (-4..10).flat_map(move |x| (-4..9).map(move |z| IVec3::new(x, y, z)));
+        let mut world = new_world();
+        world.add_static_blocks(layer(60).chain(layer(63)));
+        let body = world.spawn_body(body_desc(&hull(), DVec3::new(0.0, 64.0, 0.0), DQuat::IDENTITY)).unwrap();
+        for _ in 0..200 {
+            world.advance(rules::TICK);
+        }
+        assert_eq!(world.is_sleeping(body), Some(true));
+        world.clear_terrain();
+        world.wake_body(body, true);
+        world.add_static_blocks(layer(60));
+        for _ in 0..60 {
+            world.advance(rules::TICK);
+        }
+        let y = world.body_world_transform(body).unwrap().0.y;
+        assert!((y - 61.0).abs() < 0.05, "{y}");
+    }
+
+    /// Every ship starts on the block grid: its hull's edges lie on the floor's seams, where the next block's hidden side
+    /// used to hold it (`TerrainSeams` in the vendored `sable-core`). A wall still stops it where it touches.
+    #[test]
+    fn a_pushed_ship_slides_over_the_floors_seams_and_stops_at_a_wall() {
+        let mut world = new_world();
+        let floor = (-4..30).flat_map(|x| (-4..9).flat_map(move |z| (61..64).map(move |y| IVec3::new(x, y, z))));
+        let wall = (64..68).flat_map(|y| (-4..9).map(move |z| IVec3::new(12, y, z)));
+        world.add_static_blocks(floor.chain(wall));
+        let body = world.spawn_body(body_desc(&hull(), DVec3::new(0.0, 64.0, 0.0), DQuat::IDENTITY)).unwrap();
+        let mass = world.state(body).unwrap().mass;
+        let mut x = Vec::new();
+        for _ in 0..2 {
+            for _ in 0..60 {
+                let centre = world.centre_of_mass(body).unwrap();
+                world.apply_force_at(body, DVec3::new(9.0 * mass, 0.0, 0.0), centre - DVec3::Y);
+                world.wake_body(body, false);
+                world.advance(rules::TICK);
+            }
+            x.push(world.body_world_transform(body).unwrap().0);
+        }
+        assert!(x[0].x > 3.0, "held: {:?}", x[0]);
+        // The hull is six blocks long.
+        assert!((x[1].x - 6.0).abs() < 0.05 && (x[1].y - 64.0).abs() < 0.05, "{:?}", x[1]);
     }
 
     #[test]

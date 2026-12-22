@@ -52,7 +52,10 @@ use cogtopia_physics_api::{
     SubworldId, WorldSnapshot,
 };
 use glam::{DQuat, DVec3, IVec3};
-use rapier3d::pipeline::PhysicsWorld as RapierWorld;
+use rapier3d::pipeline::{
+    ActiveHooks, ContactModificationContext, ModifiableContacts, PhysicsHooks,
+    PhysicsWorld as RapierWorld,
+};
 use rapier3d::prelude::{
     ColliderBuilder, ColliderHandle, InteractionGroups, InteractionTestMode, QueryFilter,
     QueryFilterFlags, Ray, RigidBodyBuilder, RigidBodyHandle,
@@ -97,6 +100,66 @@ fn pack_user_data(body: BodyId, block: IVec3) -> u128 {
         | (u128::from(block.x as u32) << 32)
         | (u128::from(block.y as u32) << 64)
         | (u128::from(block.z as u32) << 96)
+}
+
+/// Changed from upstream: the seams of the terrain. Each terrain block is a cuboid of its own, so a hull resting a
+/// hair inside a floor also meets the side of the next block, which its neighbour hides, and stops there as at a wall.
+/// Contacts are kept out of the sides another terrain block covers.
+struct TerrainSeams<'a>(&'a BTreeSet<(i32, i32, i32)>);
+
+/// A contact deeper than this keeps its normal: pushing out of the terrain any way at all beats sinking in.
+const SEAM_DEPTH: f64 = 0.5;
+/// How much of a contact's normal must be left once the covered sides are taken out of it.
+const SEAM_KEEP: f64 = 0.5;
+
+impl PhysicsHooks for TerrainSeams<'_> {
+    fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
+        let tag = |handle| {
+            context
+                .colliders
+                .get(handle)
+                .map(|c| unpack_user_data(c.user_data))
+        };
+        // The normal points from the first collider to the second; `out` points out of the terrain.
+        let (block, sign) = match (tag(context.collider1), tag(context.collider2)) {
+            (Some((TERRAIN_USER_DATA, block)), _) => (block, 1.0),
+            (_, Some((TERRAIN_USER_DATA, block))) => (block, -1.0),
+            _ => return,
+        };
+        let ModifiableContacts::Rigid(contact) = &mut context.contacts else {
+            return;
+        };
+        let deepest = contact
+            .solver_contacts
+            .iter()
+            .map(|c| from_backend_f64(c.dist))
+            .fold(f64::INFINITY, f64::min);
+        if deepest < -SEAM_DEPTH {
+            return;
+        }
+        let normal = from_backend(*contact.normal);
+        let mut out = normal * sign;
+        let mut covered = false;
+        for axis in 0..3 {
+            if out[axis].abs() < 1.0e-4 {
+                continue;
+            }
+            let mut beside = block;
+            beside[axis] += if out[axis] > 0.0 { 1 } else { -1 };
+            if self.0.contains(&(beside.x, beside.y, beside.z)) {
+                out[axis] = 0.0;
+                covered = true;
+            }
+        }
+        if !covered {
+            return;
+        }
+        if out.length() < SEAM_KEEP {
+            contact.solver_contacts.clear();
+        } else {
+            *contact.normal = to_backend(out.normalize() * sign);
+        }
+    }
 }
 
 fn unpack_user_data(data: u128) -> (u32, IVec3) {
@@ -446,6 +509,7 @@ impl SableWorld {
                     .friction(to_backend_f64(friction))
                     .restitution(0.0)
                     .density(0.0)
+                    .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
                     .user_data(pack_user_data(BodyId(TERRAIN_USER_DATA), block));
                 self.world
                     .colliders
@@ -602,7 +666,8 @@ impl SableWorld {
         }
 
         for _ in 0..substeps {
-            self.world.step_with_events(&(), &());
+            self.world
+                .step_with_events(&TerrainSeams(&self.terrain_blocks), &());
         }
         self.time += dt;
     }
@@ -790,9 +855,11 @@ impl SableWorld {
     /// several steps instead of allowing an immediate sleep check.
     pub fn wake_body(&mut self, body: BodyId, strong: bool) {
         if let Some(record) = self.bodies.get(&body)
-            && let Some(rigid_body) = self.world.bodies.get_mut(record.handle)
         {
-            rigid_body.wake_up(strong);
+            // Changed from upstream: through the island manager, at once. `RigidBody::wake_up` only flags the change for
+            // the next step, and a `refresh_queries` before it (terrain added, a body spawned) drops the flag: the body
+            // was then awake in a sleeping island, so it was never simulated and hung in the air.
+            self.world.islands.wake_up(&mut self.world.bodies, record.handle, strong);
         }
     }
 
@@ -809,7 +876,8 @@ impl SableWorld {
     /// Updates both broad and narrow phases without advancing time, so that
     /// scene queries immediately see insertions/removals.
     fn refresh_queries(&mut self) {
-        self.world.detect_collisions(&(), &());
+        self.world
+            .detect_collisions(&TerrainSeams(&self.terrain_blocks), &());
     }
 
     fn allocate_id(&mut self) -> Result<BodyId, PhysicsError> {

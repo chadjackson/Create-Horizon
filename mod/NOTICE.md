@@ -88,7 +88,8 @@ Physics is not Sable's: Sable is PolyForm Shield and none of its code is used. I
 
 - **sable-core** and **cogtopia-physics-api** (`src/vendor/`), from https://github.com/a11q1/cogtopia-horizon at
   505102e, MIT License, Copyright (c) 2026 Cogtopia Horizon contributors. Changed: explicit dependency versions, and
-  sable-core uses the vendored Rapier below. The MIT terms are those of this package's LICENSE, with that copyright line.
+  sable-core uses the vendored Rapier below, wakes a body at once (`wake_body`), and lets hulls slide over the seams
+  between terrain blocks (`TerrainSeams`). The MIT terms are those of this package's LICENSE, with that copyright line.
 - **simulated-core** (`src/vendor/simulated-core`), from the same repository and commit, under the same licence and
   copyright line: the soft constraint solver that joins ships (the Swivel Bearing's hinge). Changed: explicit dependency
   versions, and its JSON round-trip tests and `tests/` folder are left out (they need crates the package doesn't pin).

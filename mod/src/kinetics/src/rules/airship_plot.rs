@@ -22,8 +22,49 @@ pub const PLOT_REACH: i32 = PLOT_SIZE / 2 - 8;
 /// Plots in one row along +Z before the next row starts one plot further along +X.
 pub const PLOTS_PER_ROW: u32 = 200_000;
 
-/// The world cell a plot's origin is at: the middle of plot `index`, at height `y` (a ship keeps the height it was
-/// built at, so height-dependent blocks behave as before).
+/// `assumed`: a ship's lowest block is kept at least this high in its plot. The strip is ordinary land with hills and
+/// seas, and a ship kept among them took their blocks for its own as it grew.
+pub const PLOT_SKY: i32 = 200;
+/// The room left over a ship in its plot, for what is built on top of it.
+const PLOT_HEADROOM: i32 = 16;
+
+/// The height of a plot's origin for a ship built at height `built` whose local cells reach from `min_y` to `max_y`,
+/// in a dimension whose highest block is `top`: over the land where the ship fits there, never lower than it was built.
+pub fn plot_height(built: i32, min_y: i32, max_y: i32, top: i32) -> i32 {
+    built.max((PLOT_SKY - min_y).min(top - PLOT_HEADROOM - max_y))
+}
+
+/// The highest block a dimension takes: the Overworld's 319, the other dimensions' 255.
+pub fn top_of(dimension: &str) -> i32 {
+    if dimension == "minecraft:overworld" { 319 } else { 255 }
+}
+
+/// Whether a block that forms is the weather's doing: snow that settles, water that freezes.
+pub fn of_the_weather(block: &str) -> bool {
+    matches!(block, "minecraft:snow" | "minecraft:ice")
+}
+
+/// The cells that come into the room kept clear round a ship (one block each way) when its box grows from `old` to
+/// `new` (local cells, lowest and highest): those within one block of `new` that weren't within one of `old`.
+pub fn new_room(old: (Pos, Pos), new: (Pos, Pos)) -> Vec<Pos> {
+    let near = |b: (Pos, Pos), c: Pos| (0..3).all(|i| b.0[i] - 1 <= c[i] && c[i] <= b.1[i] + 1);
+    let mut out = Vec::new();
+    if (0..3).all(|i| old.0[i] <= new.0[i] && new.1[i] <= old.1[i]) {
+        return out;
+    }
+    for x in new.0[0] - 1..=new.1[0] + 1 {
+        for y in new.0[1] - 1..=new.1[1] + 1 {
+            for z in new.0[2] - 1..=new.1[2] + 1 {
+                if !near(old, [x, y, z]) {
+                    out.push([x, y, z]);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The world cell a plot's origin is at: the middle of plot `index`, at height `y` ([`plot_height`]).
 pub fn plot_origin(index: u32, y: i32) -> Pos {
     let row = (index / PLOTS_PER_ROW) as i32;
     let column = (index % PLOTS_PER_ROW) as i32;
@@ -138,6 +179,31 @@ mod tests {
         // `now - i64::MIN` wrapped round to a negative number, and a ship standing still was never saved again.
         assert!(data_due(24_680, i64::MIN, 40) && data_due(0, i64::MIN, 40));
         assert!(data_due(140, 100, 40) && !data_due(139, 100, 40));
+    }
+
+    #[test]
+    fn a_ship_is_kept_over_the_land_where_it_fits() {
+        // Built at sea level, reaching 3 down and 10 up: its lowest block at 200.
+        assert_eq!(plot_height(64, -3, 10, 319), 203);
+        // Built higher than that: as built.
+        assert_eq!(plot_height(250, 0, 10, 319), 250);
+        // Too tall for the sky over 200: as high as leaves it its headroom, and never lower than it was built.
+        assert_eq!(plot_height(64, 0, 150, 319), 153);
+        assert_eq!(plot_height(64, 0, 250, 319), 64);
+        assert_eq!(top_of("minecraft:the_nether"), 255);
+        // Up there it snows in cool biomes; lava and water still make stone.
+        assert!(of_the_weather("minecraft:snow") && of_the_weather("minecraft:ice") && !of_the_weather("minecraft:cobblestone"));
+    }
+
+    #[test]
+    fn the_room_new_to_a_grown_ship_is_what_its_old_room_didnt_reach() {
+        let old = ([0, 0, 0], [2, 0, 2]);
+        assert!(new_room(old, old).is_empty());
+        assert!(new_room(old, ([0, 0, 0], [1, 0, 2])).is_empty());
+        // One block longer: one slab of 3 x 5 cells, two out from the old end.
+        let grown = new_room(old, ([0, 0, 0], [3, 0, 2]));
+        assert_eq!(grown.len(), 15);
+        assert!(grown.iter().all(|c| c[0] == 4));
     }
 
     #[test]

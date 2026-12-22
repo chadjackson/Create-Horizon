@@ -137,7 +137,7 @@ pub const KEYS: &[Key] = &[
       "The most a Docking Connector turns a ship faster, in radians a second squared."),
     k(S, "physics", "swivel_stiffness", F(1600.0), true,
       "Stiffness of a Swivel Bearing's and a docked pair's hold (per second squared); read when the joint is made."),
-    k(S, "physics", "swivel_friction", F(0.3), false, "Not used yet: an unlocked Swivel Bearing turns freely."),
+    k(S, "physics", "swivel_friction", F(0.3), false, "Not used yet: an unlocked Swivel Bearing is always braked by 0.3 of its spin a second."),
     k(S, "physics", "swivel_damping", F(40.0), true,
       "Damping of a Swivel Bearing's and a docked pair's hold (per second); read when the joint is made."),
     k(S, "physics", "docking_connector_angle", F(20.0), true, "Within this angle (degrees), two Docking Connectors lock."),
@@ -184,12 +184,12 @@ pub const KEYS: &[Key] = &[
     k(A, IMPACT, "andesite_propeller", F(4.0), true, "Stress impact of the Andesite Propeller, per RPM."),
     k(A, IMPACT, "wooden_propeller", F(4.0), true, "Stress impact of the Wooden Propeller, per RPM."),
     // --- offroad-server.toml ---
-    k(O, "blocks", "borehead_bearing_search_radius", F(1.5), false, "Not used yet: the Borehead Bearing isn't ported."),
-    k(O, "blocks", "borehead_bearing_stall_recovery_ticks", I(10), false, "Not used yet: the Borehead Bearing isn't ported."),
-    k(O, "blocks", "borehead_bearing_stalling_enabled", B(true), false, "Not used yet: the Borehead Bearing isn't ported."),
-    k(O, "blocks", "borehead_bearing_rotation_divisor", F(4.0), false, "Not used yet: the Borehead Bearing isn't ported."),
+    k(O, "blocks", "borehead_bearing_search_radius", F(1.5), false, "Not used yet: the Borehead Bearing keeps its default."),
+    k(O, "blocks", "borehead_bearing_stall_recovery_ticks", I(10), false, "Not used yet: the Borehead Bearing keeps its default."),
+    k(O, "blocks", "borehead_bearing_stalling_enabled", B(true), false, "Not used yet: the Borehead Bearing keeps its default."),
+    k(O, "blocks", "borehead_bearing_rotation_divisor", F(4.0), false, "Not used yet: the Borehead Bearing keeps its default."),
     k(O, IMPACT, "wheel_mount", F(16.0), true, "Stress impact of the Wheel Mount, per RPM."),
-    k(O, IMPACT, "borehead_bearing", F(8.0), false, "Not used yet: the Borehead Bearing isn't ported."),
+    k(O, IMPACT, "borehead_bearing", F(8.0), false, "Not used yet: the Borehead Bearing keeps its default."),
 ];
 
 /// The values this port uses. `DEFAULT` holds the mods' defaults.

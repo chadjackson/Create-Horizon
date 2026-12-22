@@ -756,6 +756,17 @@ impl mod_api::Hooks for Mod {
         }
     }
 
+    /// The weather over a live ship's plot isn't the ship's: no snow settles on it there and none of its water freezes.
+    fn block_form(&self, level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockFormEvent) -> mod_api::Flow {
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        if create_kinetics::rules::airship_plot::in_plot_strip(pos)
+            && level.state_block(event.to).is_some_and(create_kinetics::rules::airship_plot::of_the_weather)
+        {
+            return mod_api::Flow::Cancel;
+        }
+        mod_api::Flow::Continue
+    }
+
     /// A player with a menu of a flying ship's block open stays within reach of it while near the ship
     /// (`machines/airship/use_block.rs`).
     fn block_interaction_range(&self, _: &dyn mod_api::LoopContext, event: &mut mod_api::BlockInteractionRangeEvent) {
