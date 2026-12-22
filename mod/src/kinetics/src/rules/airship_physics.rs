@@ -222,18 +222,40 @@ pub const WATER_DRAG_COEFF: f64 = 1.0;
 /// `assumed`: also a little drag linear in speed (per second, times the displaced water's mass), so a floating ship
 /// settles instead of bobbing for ever at the speeds where the quadratic drag is nothing.
 pub const WATER_LINEAR_DRAG: f64 = 0.5;
-/// Vanilla: the surface of a water source with air above it is 8/9 of the way up its block.
+/// Vanilla: the surface of a water source with air above it is 8/9 of the way up its block (`FluidState.getOwnHeight`
+/// of a full amount).
 pub const WATER_TOP: f64 = 8.0 / 9.0;
 
-/// Whether a block is (or holds) water: water, the plants that only grow in it, a bubble column, or a waterlogged block.
-pub fn holds_water(block: &str, waterlogged: bool) -> bool {
-    super::fan::holds_water(block, waterlogged)
+/// A cell's fluid as the world reports it (`Level.getFluidState`), reduced to what the water rules read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CellFluid {
+    /// The fluid is in `#minecraft:water`: still or flowing water, a waterlogged block, kelp, seagrass, a bubble
+    /// column, a mod's fluid tagged as water. Lava and other fluids are not (`assumed`: they don't buoy a ship).
+    pub water: bool,
+    /// `FluidState.getAmount`: 0 for no fluid, 8 for a source or falling fluid, 1 to 7 for flowing.
+    pub amount: u8,
+    /// `FluidState.getHeight(level, pos)` when the world gave it: a full block under the same fluid, else
+    /// [`own_height`].
+    pub height: Option<f32>,
 }
 
-/// Where the water surface in a water cell at height `cell_y` is: the top of the cell when there is water above it,
-/// else [`WATER_TOP`] of the way up.
-pub fn water_top(cell_y: i32, water_above: bool) -> f64 {
-    f64::from(cell_y) + if water_above { 1.0 } else { WATER_TOP }
+/// `FluidState.getOwnHeight`: a fluid's amount over 9, so a source stands [`WATER_TOP`] high and flowing water of
+/// amount 4 four ninths.
+pub fn own_height(amount: u8) -> f64 {
+    f64::from(amount.min(8)) / 9.0
+}
+
+/// The water surface in a cell at height `cell_y`: its bottom plus the fluid's height in it; `None` when the cell
+/// holds no water.
+pub fn water_surface(cell_y: i32, fluid: CellFluid) -> Option<f64> {
+    if !fluid.water || fluid.amount == 0 {
+        return None;
+    }
+    let height = match fluid.height.map(f64::from) {
+        Some(h) if h.is_finite() => h.clamp(0.0, 1.0),
+        _ => own_height(fluid.amount),
+    };
+    (height > 0.0).then(|| f64::from(cell_y) + height)
 }
 
 /// How much of a block whose centre is at height `centre_y` is under a water surface at `top` (`None`: no water there):
@@ -409,7 +431,7 @@ mod tests {
         let stone = physics_of_name("minecraft:stone");
         assert_eq!(floating_depth(stone.mass, stone.volume), None);
         // At half depth the push holds the plank's weight.
-        let top = water_top(62, false);
+        let top = water_surface(62, still(None)).unwrap();
         let centre = top - 0.5 + 0.5; // its bottom half under the surface
         let f = submerged(centre, Some(top));
         assert!((f - 0.5).abs() < 1e-12);
@@ -419,8 +441,49 @@ mod tests {
         assert_eq!(submerged(70.0, None), 0.0);
         assert_eq!(submerged(60.0, Some(top)), 1.0);
         assert_eq!(submerged(70.0, Some(top)), 0.0);
-        assert!(holds_water("minecraft:water", false) && holds_water("minecraft:oak_stairs", true));
-        assert!(!holds_water("minecraft:stone", false));
+    }
+
+    fn still(height: Option<f32>) -> CellFluid {
+        CellFluid { water: true, amount: 8, height }
+    }
+
+    fn flowing(amount: u8) -> CellFluid {
+        CellFluid { water: true, amount, height: None }
+    }
+
+    #[test]
+    fn the_water_surface_is_the_fluids_own_height_in_its_cell() {
+        // A source with air above: 8/9 up its block; under more water: the whole block.
+        assert_eq!(water_surface(62, still(None)), Some(62.0 + WATER_TOP));
+        assert_eq!(water_surface(62, still(Some(1.0))), Some(63.0));
+        // Flowing water stands lower the further it has run: amount 4 is 4/9 of a block.
+        assert_eq!(water_surface(62, flowing(4)), Some(62.0 + 4.0 / 9.0));
+        assert_eq!(water_surface(62, flowing(1)), Some(62.0 + 1.0 / 9.0));
+        // The world's height wins over the amount when it gave one.
+        assert_eq!(water_surface(62, CellFluid { water: true, amount: 4, height: Some(1.0) }), Some(63.0));
+        // No fluid, lava (not in `#minecraft:water`) and a nonsense height.
+        assert_eq!(water_surface(62, CellFluid { water: true, amount: 0, height: None }), None);
+        assert_eq!(water_surface(62, CellFluid { water: false, amount: 8, height: Some(8.0 / 9.0) }), None);
+        assert_eq!(water_surface(62, CellFluid { water: true, amount: 8, height: Some(f32::NAN) }), Some(62.0 + WATER_TOP));
+        assert_eq!(own_height(8), WATER_TOP);
+    }
+
+    #[test]
+    fn a_plank_floats_lower_in_flowing_water_than_in_still_water() {
+        // The floor of a plank raft floats half under the surface (its weight is half its volume's water), so it sits
+        // where the surface is, less half a block: in a source cell at 62 and in flowing water of amount 4 there.
+        let plank = physics_of_name("minecraft:oak_planks");
+        let depth = floating_depth(plank.mass, plank.volume).unwrap();
+        let floor = |surface: f64| surface - depth;
+        let still_top = water_surface(62, still(None)).unwrap();
+        let flowing_top = water_surface(62, flowing(4)).unwrap();
+        assert!(floor(still_top) > floor(flowing_top));
+        assert!((floor(still_top) - floor(flowing_top) - 4.0 / 9.0).abs() < 1e-12);
+        // At those floors the push holds the plank's weight in both.
+        for top in [still_top, flowing_top] {
+            let centre = floor(top) + 0.5;
+            assert!((buoyancy(plank.volume, submerged(centre, Some(top))) - plank.mass * GRAVITY).abs() < 1e-9);
+        }
     }
 
     #[test]

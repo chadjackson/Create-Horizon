@@ -826,6 +826,14 @@ impl mod_api::Hooks for Mod {
         if let mod_api::Flow::Cancel = machines::structure_click::right_click_block(&mut host, event) {
             return mod_api::Flow::Cancel;
         }
+        // A catalyst item used on Levitite Blend (`machines/levitite_blend.rs`).
+        if let mod_api::HostSide::Server(server) = &mut host
+            && let Some(stack) = event.click.stack
+            && machines::levitite_blend::click(&mut **server, event.click.player, event.click.hand, stack)
+        {
+            *event.cancellation_result = mod_api::InteractionResult::SuccessServer;
+            return mod_api::Flow::Cancel;
+        }
         let flow = compat::events::right_click_block(host, event);
         if let mod_api::Flow::Cancel = flow
             && matches!(*event.cancellation_result, mod_api::InteractionResult::Pass)
@@ -842,7 +850,17 @@ impl mod_api::Hooks for Mod {
         if let mod_api::Flow::Cancel = machines::train_overlay::right_click_item(&mut host, event) {
             return mod_api::Flow::Cancel;
         }
-        machines::structure_click::right_click_item(&mut host, event)
+        if let mod_api::Flow::Cancel = machines::structure_click::right_click_item(&mut host, event) {
+            return mod_api::Flow::Cancel;
+        }
+        // A catalyst item used on Levitite Blend with nothing behind it in reach (`machines/levitite_blend.rs`).
+        if let mod_api::HostSide::Server(server) = &mut host
+            && machines::levitite_blend::click(&mut **server, event.click.player, event.click.hand, event.click.stack)
+        {
+            *event.cancellation_result = mod_api::InteractionResult::SuccessServer;
+            return mod_api::Flow::Cancel;
+        }
+        mod_api::Flow::Continue
     }
 
     fn right_click_empty(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::RightClickEmptyEvent) {

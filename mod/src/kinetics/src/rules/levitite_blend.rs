@@ -10,12 +10,17 @@
 //! (clay, mud, packed mud, coarse dirt) and the item catalysts (`#aeronautics:levitite_catalyzer`, the ones not used
 //! up: `#aeronautics:levitite_catalyzer_no_consume`).
 //!
+//! The blend is read as the game holds the fluid (`Level.getFluidState`): its source and its flowing form
+//! (`aeronautics:flowing_levitite_blend`), told apart by the fluid's own source flag.
+//!
 //! `assumed`, for the README: a heat source starts it within [`NEARBY`] blocks (any direction, a cube), an "adjacent"
 //! one only touching a face; the crystal spreads one block a step, a step every [`STEP_TICKS`] ticks, through face
 //! neighbours, at most [`MAX_CELLS`] blocks; a source block becomes a crystal and flowing blend vanishes; a mould block
 //! touching a new crystal breaks without drops; the catalyst that starts a reaction decides its crystal for the whole body.
 
 pub const BLEND: &str = "aeronautics:levitite_blend";
+/// The blend's flowing form (Horizon names a world fluid's flowing form `<namespace>:flowing_<path>`).
+pub const FLOWING_BLEND: &str = "aeronautics:flowing_levitite_blend";
 pub const LEVITITE: &str = "aeronautics:levitite";
 pub const PEARLESCENT: &str = "aeronautics:pearlescent_levitite";
 /// How far a heat source reaches the blend (a cube of this radius round it).
@@ -85,15 +90,38 @@ pub fn breakable(name: &str) -> bool {
     matches!(name, "minecraft:clay" | "minecraft:mud" | "minecraft:packed_mud" | "minecraft:coarse_dirt")
 }
 
-/// `#aeronautics:levitite_catalyzer` items, and whether a click uses one up (flint and steel wears, a fire charge goes;
-/// `#aeronautics:levitite_catalyzer_no_consume` stays).
-pub fn catalyst_item(item: &str) -> Option<(Crystal, bool)> {
+/// What starting a reaction does to the catalyst item used on the blend.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spend {
+    /// `#aeronautics:levitite_catalyzer_no_consume`: torches and campfires stay.
+    Keep,
+    /// Flint and steel wears by one use, as lighting a fire wears it (`assumed`: how its use is consumed).
+    Wear,
+    /// A fire charge is used up, one from the stack (`assumed`: likewise).
+    UseUp,
+}
+
+/// `#aeronautics:levitite_catalyzer` items (and `#aeronautics:levitite_soul_catalyzer`, for Pearlescent Levitite), and
+/// what a click spends of them.
+pub fn catalyst_item(item: &str) -> Option<(Crystal, Spend)> {
     match item {
-        "minecraft:flint_and_steel" | "minecraft:fire_charge" => Some((Crystal::Levitite, true)),
-        "minecraft:torch" | "minecraft:campfire" => Some((Crystal::Levitite, false)),
-        "minecraft:soul_torch" | "minecraft:soul_campfire" => Some((Crystal::Pearlescent, false)),
+        "minecraft:flint_and_steel" => Some((Crystal::Levitite, Spend::Wear)),
+        "minecraft:fire_charge" => Some((Crystal::Levitite, Spend::UseUp)),
+        "minecraft:torch" | "minecraft:campfire" => Some((Crystal::Levitite, Spend::Keep)),
+        "minecraft:soul_torch" | "minecraft:soul_campfire" => Some((Crystal::Pearlescent, Spend::Keep)),
         _ => None,
     }
+}
+
+/// Whether a fluid (its registry id, as `Level.getFluidState` names it) is Levitite Blend, still or flowing.
+pub fn is_blend_fluid(fluid: &str) -> bool {
+    fluid == BLEND || fluid == FLOWING_BLEND
+}
+
+/// What a fluid cell is to a reaction: `Some(true)` a blend source, `Some(false)` flowing (or falling) blend, `None`
+/// not blend. `fluid` is the fluid's id, `source` the game's `FluidState.isSource`.
+pub fn blend_cell(fluid: &str, source: bool) -> Option<bool> {
+    is_blend_fluid(fluid).then_some(source)
 }
 
 pub type Pos = [i32; 3];
@@ -190,9 +218,22 @@ mod tests {
         assert_eq!(turns_into(false, Crystal::Levitite), None);
         assert!(breakable("minecraft:clay") && breakable("minecraft:coarse_dirt"));
         assert!(!breakable("minecraft:dirt"));
-        assert_eq!(catalyst_item("minecraft:flint_and_steel"), Some((Crystal::Levitite, true)));
-        assert_eq!(catalyst_item("minecraft:soul_torch"), Some((Crystal::Pearlescent, false)));
+        assert_eq!(catalyst_item("minecraft:flint_and_steel"), Some((Crystal::Levitite, Spend::Wear)));
+        assert_eq!(catalyst_item("minecraft:fire_charge"), Some((Crystal::Levitite, Spend::UseUp)));
+        assert_eq!(catalyst_item("minecraft:campfire"), Some((Crystal::Levitite, Spend::Keep)));
+        assert_eq!(catalyst_item("minecraft:soul_torch"), Some((Crystal::Pearlescent, Spend::Keep)));
         assert_eq!(catalyst_item("minecraft:stick"), None);
+    }
+
+    #[test]
+    fn the_blend_is_read_from_its_fluid_state_source_or_flowing() {
+        assert_eq!(blend_cell(BLEND, true), Some(true));
+        assert_eq!(blend_cell(FLOWING_BLEND, false), Some(false), "flowing blend vanishes when the crystal reaches it");
+        assert_eq!(blend_cell("minecraft:water", true), None);
+        assert_eq!(blend_cell("minecraft:empty", false), None);
+        // What each becomes.
+        assert_eq!(blend_cell(BLEND, true).and_then(|source| turns_into(source, Crystal::Levitite)), Some(LEVITITE));
+        assert_eq!(blend_cell(FLOWING_BLEND, false).and_then(|source| turns_into(source, Crystal::Levitite)), None);
     }
 
     #[test]

@@ -78,7 +78,7 @@ const CREATIVE: i32 = 1;
 const REACH_ATTRIBUTE: &str = "minecraft:block_interaction_range";
 
 /// `player.blockInteractionRange()`: the attribute's value (the Extendo Grip raises it), else the default for the mode.
-fn reach_of(host: &dyn mod_api::ServerHost, who: u128, game_mode: i32) -> f64 {
+pub(crate) fn reach_of(host: &dyn mod_api::ServerHost, who: u128, game_mode: i32) -> f64 {
     host.player(who)
         .and_then(|player| host.living(player.entity()))
         .and_then(|living| living.attribute_value(host, REACH_ATTRIBUTE))
