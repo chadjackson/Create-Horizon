@@ -3,18 +3,33 @@
 //! Durability will be used. Instead, Air pressure is drained from the Tank" while wearing a Backtank (`docs`, its
 //! tooltip). No game types: the glue is `machines/airship/joints/plungers.rs`.
 //!
-//! `adapted`: the original fires a plunger entity (`simulated:launched_plunger`); this port has no entity of its own,
-//! so a shot is a ray from the eye up to the range, and the plunger sticks where it hits at once, on a world block or
-//! a flying ship's block.
+//! A shot is a plunger entity, `simulated:launched_plunger` (the mod's own id, `entity.simulated.launched_plunger`
+//! "Launched Plunger" in its lang), a thrown type of this port's (a copy of the snowball: gravity 0.03 and drag 0.99 a
+//! tick, as vanilla's thrown items fly). It sticks where it first hits a block, in the world or on a flying ship, and
+//! can miss: past the range from where it was fired, or on hitting a mob, it is lost.
 //!
 //! `config` (Simulated's `equipment`, as the Cogtopia lab captured it): `maxPlungerLauncherShots` 100 (its durability),
-//! `maxPlungerLauncherRange` 64. `assumed`: how fast two connected plungers reel together (2 blocks a second, never more
-//! than a quarter block ahead of where the ends are), that they stop a block apart, and that a full backtank's air
-//! is worth as many shots as the durability.
+//! `maxPlungerLauncherRange` 64. `assumed`: the launch speed (3 blocks a tick, a full bow's arrow, with no spread), that
+//! a plunger flying farther than the range from where it was fired (or longer than 10 s) is lost, that one hitting a
+//! mob is lost, how fast two connected plungers reel together (2 blocks a second, never more than a quarter block ahead
+//! of where the ends are), that they stop a block apart, and that a full backtank's air is worth as many shots as the
+//! durability.
 
 use crate::rules::airship_joints::ROPE_MIN;
 
 pub const PLUNGER_LAUNCHER: &str = "simulated:plunger_launcher";
+/// The plunger in flight: the entity type (`data/simulated/horizon/entity_type/launched_plunger.json`), and the
+/// placeholder item it is drawn as (the item would throw it too; the glue refuses that use).
+pub const LAUNCHED_PLUNGER: &str = "simulated:launched_plunger";
+/// `assumed`: how fast a plunger leaves the launcher, blocks a tick (a full bow's arrow), and its spread (none).
+pub const LAUNCH_SPEED: f32 = 3.0;
+pub const SPREAD: f32 = 0.0;
+/// `assumed`: a plunger still flying after this many ticks is lost (10 s).
+pub const MAX_FLIGHT_TICKS: i64 = 200;
+/// The thrown type's flight, as vanilla's snowball (`ThrowableProjectile`): its speed is kept this much a tick, then
+/// gravity takes this off its upward speed.
+pub const DRAG: f64 = 0.99;
+pub const GRAVITY: f64 = 0.03;
 /// `equipment.maxPlungerLauncherShots` (config): the launcher's durability.
 pub const MAX_SHOTS: u32 = 100;
 /// `equipment.maxPlungerLauncherRange` (config), blocks.
@@ -36,6 +51,35 @@ pub fn reel(length: f64, distance: f64) -> f64 {
     if next.is_finite() { next } else { length }
 }
 
+/// Whether a plunger fired at `from` and now at `at`, `ticks` after it was fired, is lost: the rope runs out past the
+/// range, or it flew too long.
+pub fn lost(from: [f64; 3], at: [f64; 3], ticks: i64) -> bool {
+    let d = [0, 1, 2].map(|i| at[i] - from[i]);
+    let far = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    !(far <= RANGE) || ticks > MAX_FLIGHT_TICKS
+}
+
+/// Whether the world block named `block` (`minecraft:stone`, properties allowed) still holds a plunger: not once it is
+/// broken (air, or water or lava flowing in) or is something a block can be put in place of.
+pub fn holds(block: &str) -> bool {
+    let name = block.split('[').next().unwrap_or(block);
+    !crate::rules::contraption::replaceable(&crate::rules::contraption::State::new(name))
+}
+
+/// A plunger's flight with no wind and nothing in its way: where it is after each tick, from `start` at `velocity`
+/// (blocks a tick), as the thrown type moves it (the move, then drag, then gravity). For the tests and the scene's
+/// expectations.
+pub fn flight(start: [f64; 3], velocity: [f64; 3], ticks: usize) -> Vec<[f64; 3]> {
+    let (mut p, mut v) = (start, velocity);
+    let mut out = Vec::with_capacity(ticks);
+    for _ in 0..ticks {
+        p = [0, 1, 2].map(|i| p[i] + v[i]);
+        v = [v[0] * DRAG, v[1] * DRAG - GRAVITY, v[2] * DRAG];
+        out.push(p);
+    }
+    out
+}
+
 /// What a shot does with the plunger it fires.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shot<A> {
@@ -53,7 +97,8 @@ pub fn shoot<A>(waiting: Option<A>, new: A) -> Shot<A> {
     }
 }
 
-/// Which hit a shot takes: the nearer of the world's and a ship's (distances along the ray), each within range.
+/// Which hit a plunger takes in one tick's move: the nearer of the world's and a ship's (distances along the move),
+/// each within range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     World,
@@ -169,6 +214,38 @@ mod tests {
         let (cell, t) = first_cell([-7.5, 1.62, 0.5], [9.0, -1.12, 6e-17], RANGE, &raft).unwrap();
         assert_eq!(cell, [0, 0, 0]);
         assert!((t - 7.5 / (9.0f64 / 9.0f64.hypot(1.12))).abs() < 1e-6, "{t}");
+    }
+
+    #[test]
+    fn a_level_shot_takes_ticks_to_cross_ten_blocks_and_drops_a_little() {
+        // The scene's first shot: a block 10 blocks off, fired level. The earlier ray stuck at once; a plunger at 3
+        // blocks a tick is there in the fourth tick, having dropped under half a block.
+        let path = flight([0.0, 0.0, 0.0], [f64::from(LAUNCH_SPEED), 0.0, 0.0], 10);
+        let tick = path.iter().position(|p| p[0] >= 10.0).expect("it gets there") + 1;
+        assert_eq!(tick, 4);
+        assert!(path[tick - 1][1] < 0.0 && path[tick - 1][1] > -0.5, "{:?}", path[tick - 1]);
+        // Fired level from a 1.5-block height into open air, it comes down within the range: it lands, it doesn't
+        // stick in the air.
+        let path = flight([0.0, 1.5, 0.0], [f64::from(LAUNCH_SPEED), 0.0, 0.0], 40);
+        let lands = path.iter().position(|p| p[1] <= 0.0).expect("it falls") + 1;
+        assert!(lands > 5 && !lost([0.0, 1.5, 0.0], path[lands - 1], lands as i64), "{lands} {:?}", path[lands - 1]);
+    }
+
+    #[test]
+    fn a_plunger_is_lost_past_the_range_or_after_ten_seconds() {
+        assert!(!lost([0.0; 3], [63.9, 0.0, 0.0], 30));
+        assert!(lost([0.0; 3], [0.0, 64.1, 0.0], 30));
+        assert!(lost([0.0; 3], [1.0, 0.0, 0.0], MAX_FLIGHT_TICKS + 1));
+        assert!(lost([0.0; 3], [f64::NAN, 0.0, 0.0], 1));
+    }
+
+    #[test]
+    fn a_broken_block_holds_no_plunger() {
+        assert!(holds("minecraft:stone"));
+        assert!(holds("minecraft:oak_planks[waterlogged=false]"));
+        assert!(!holds("minecraft:air"));
+        assert!(!holds("minecraft:water[level=0]"));
+        assert!(!holds("minecraft:cave_air"));
     }
 
     #[test]

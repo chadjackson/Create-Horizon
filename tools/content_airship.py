@@ -759,6 +759,20 @@ write(ROOT / "assets" / "simulated" / "items" / "plunger_launcher.json",
       {"model": {"type": "minecraft:model", "model": "simulated:item/plunger_launcher"}})
 names["simulated"]["item.simulated.plunger_launcher"] = "Plunger Launcher"
 tab["simulated"].append("simulated:plunger_launcher")
+# The plunger it fires: the mod's entity id (`simulated:launched_plunger`, "Launched Plunger" in its lang), a thrown
+# type copying the snowball (gravity and drag as vanilla's thrown items), no damage (`assumed`). A thrown type is drawn
+# as the item that throws it: a placeholder item of the same id, kept out of the creative tab (the port's own; the
+# glue refuses its use, so only the launcher fires plungers).
+write(ROOT / "data" / "simulated" / "horizon" / "entity_type" / "launched_plunger.json",
+      {"template": "minecraft:snowball", "item": "simulated:launched_plunger", "damage": 0})
+write(ROOT / "data" / "simulated" / "horizon" / "item" / "launched_plunger.json",
+      {"template": "minecraft:stick", "max_stack_size": 1})
+write(ROOT / "assets" / "simulated" / "models" / "item" / "launched_plunger.json",
+      {"parent": "minecraft:item/generated", "textures": {"layer0": "minecraft:item/lead"}})
+write(ROOT / "assets" / "simulated" / "items" / "launched_plunger.json",
+      {"model": {"type": "minecraft:model", "model": "simulated:item/launched_plunger"}})
+names["simulated"]["entity.simulated.launched_plunger"] = "Launched Plunger"
+names["simulated"]["item.simulated.launched_plunger"] = "Launched Plunger"
 # Portable Engines (`machines/portable_engine.rs`): the mod's states (`facing`, the front to the player, and `lit`
 # while it burns), one per dye colour; a kinetic source with its shaft out of its back. Placeholders: a furnace-like
 # cube of the colour's terracotta (`assumed`).

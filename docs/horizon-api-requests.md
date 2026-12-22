@@ -79,16 +79,30 @@ mod's own key mappings aren't asked (they hear the key through `input_key`, whic
 control socket's `key` command doesn't seem to go through `key_mapping_pre` (only the window's key path calls it in
 the pinned client), so a scripted press can't be taken; the hook's doc says agent control is included.
 
-## 5. `mod API: register a custom entity type`
+## 5. `mod API: register a custom entity type` (mostly covered by the pinned SDK; the port uses it)
 
-**What:** a mod-declared entity type (a projectile at least: position, motion, collision with blocks and entities,
-synced to clients and drawn by a renderer the mod registers; `register_entity_renderers` exists, but there is no
-type to draw).
+**Covered:** a content mod declares an entity type as data, `data/<ns>/horizon/entity_type/<id>.json`, copying one of
+the SDK's templates (`ENTITY_TEMPLATES`: `minecraft:snowball` for a thrown projectile, or a living mob). A thrown
+type names the mod's own item that throws it and is drawn as that item (or by a renderer registered with
+`register_entity_renderers`), with its `damage`. A native mod fires one with an owner from a living entity's eyes
+(`spawn_projectile_from_rotation(owner, type, stack, offset, power, inaccuracy)`), hears where it lands
+(`projectile_impact`, gated by `hears_projectile_impacts`) and cancels the impact. Code-declared general entities
+(`declare_general_entity`, ticked by `general_entity_tick`, spawned by `level_spawn_entity`) are there too. The Plunger
+Launcher now fires a real plunger, `simulated:launched_plunger`, a copy of the snowball (`content_airship.py`,
+`machines/airship/joints/plungers.rs`): it flies, falls and can miss, and sticks where it lands.
 
-**Why:** Simulated's Plunger Launcher fires a plunger that flies and sticks. The port casts a ray and sticks it at once
-(`machines/airship/joints/plungers.rs`), so a plunger can't be seen in flight or miss a moving target.
+**Still missing** (small, and only for faithfulness):
 
-**NeoForge:** `DeferredRegister<EntityType<?>>`, `EntityRenderersEvent.RegisterRenderers`.
+- A thrown type flies as the snowball does: its gravity, drag and box can't be set in its file, and there is no
+  arrow-like template that stays stuck in a block (`AbstractArrow`'s `inGround`). So the stuck plunger can't stay as
+  an entity: the port removes it and keeps the plunger in its own table, undrawn.
+- A projectile can't hit a moving structure: a ship's real blocks are in its plot, so the port casts its own ray along
+  each tick's move against the drawn ship (part of request 6).
+- `level_spawn_entity`'s `Thrown` family is not backed yet, and no spawned family keeps an owner, so a thrown type is
+  fired only from a living entity's eyes along its look (not from a block, or at a velocity of the mod's choosing).
+
+**NeoForge:** `DeferredRegister<EntityType<?>>`, `EntityRenderersEvent.RegisterRenderers`,
+`ThrowableItemProjectile.getDefaultGravity`, `AbstractArrow`.
 
 ## 6. Moving structures (existing: issues #5313 and #25236)
 
