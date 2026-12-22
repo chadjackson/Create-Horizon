@@ -756,6 +756,12 @@ impl mod_api::Hooks for Mod {
         }
     }
 
+    /// A player with a menu of a flying ship's block open stays within reach of it while near the ship
+    /// (`machines/airship/use_block.rs`).
+    fn block_interaction_range(&self, _: &dyn mod_api::LoopContext, event: &mut mod_api::BlockInteractionRangeEvent) {
+        machines::airship::use_block::within_reach(event);
+    }
+
     /// Worlds saved with beta1 or beta2 list this mod under its old id, `create`: they are this mod's, and their
     /// `create:` blocks are still registered, so the world opens without asking about a missing mod.
     fn mod_mismatch(&self, _: mod_api::HostSide, event: &mut mod_api::ModMismatchEvent<'_>) {
@@ -803,6 +809,7 @@ impl mod_api::Hooks for Mod {
         if let mod_api::HostSide::Server(server) = &mut host {
             solid::server::level_tick(&mut **server, event.level);
             machines::structure_click::level_tick(&mut **server);
+            machines::airship::use_block::level_tick(&mut **server);
         }
         compat::events::level_tick_post(host)
     }

@@ -78,6 +78,8 @@ pub fn open(
     items: Vec<Option<ItemStack>>,
     input: Range<usize>,
 ) -> Option<i32> {
+    // A view asked for the stand-in that uses a flying ship's block opens for the player it acts for.
+    let uuid = crate::machines::airship::use_block::menu_player(uuid);
     let size = usize::from(rows.clamp(1, 6)) * 9;
     let mut view = items_new(&*host, &items);
     view.resize(size, None);
