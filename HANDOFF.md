@@ -13,6 +13,29 @@ port. Every value, recipe and rule is ported from Create's own source, never fro
 
 ## Where it stands
 
+**Released and in the registry (2026-12-20).** `v0.1.0-beta4` (mod 0.1.7, tag on `main`'s merge commit `7bb3073`) is
+the latest GitHub release: `create_rs.hmod` (4.3 MB, SHA-256 `12640c12…c076`), `install.ps1` and `install.sh`.
+The same file is `create_rs` 0.1.7 in Horizon's mod registry (horizon-rust/horizon-mods#1934, merged 2026-12-20 after
+the licence block on 0.1.6 was resolved). The registry's own index
+(`https://horizon-rust.github.io/horizon-mods/index.json`) lists it, but the launcher doesn't take that file as it is:
+it accepts only the index whose SHA-256 is in Horizon's signed record, `https://dl.playhorizon.dev/dist/registry.json`.
+On 2026-12-20 that record was still the one issued 2026-12-14, so launcher 0.2.111 didn't show the mod, and
+playhorizon.dev/mods showed its own copy from the same day. Only Horizon can sign a new record; clearing the
+launcher's cache (`%APPDATA%\horizon\mod-browser\`) doesn't help. To see whether a version is out to launchers, compare
+the record's `issued_at` with the merge date. A registry update is a PR to
+horizon-mods changing `mods/create_rs.toml` (new `[[versions]]` entry: version, file, SHA-256, changelog), with the
+GitHub release link and build proof in its description; reviewers check `MOD-POLICY.md` (licence item 3 is the one
+that blocked 0.1.6).
+
+**The package carries none of Create's All Rights Reserved files** (since #15 and #16). Textures, models, sounds,
+language text and Ponder's `.nbt` structures come from the player's Create jar through `[[jar]]`; the mod reads
+Create's words by key (`ClientHost::translate`, `goggles::lang`) and Ponder structures by path at run time
+(`mod/src/ponder/structure.rs`, `rules/ponder_structure.rs`). `build_content.prune_jar_copies` drops every staged file
+whose JSON equals the jar's and every language entry whose text is the jar's. Left under `assets/create/`: generated
+item definitions, 106 block states refitted for Horizon, the Water Wheels' wood models (Create's model as `parent`),
+Ponder storyboards with language keys, 27 language entries of the port's own, Ponder's two MIT interface sheets. Don't
+add a copy of a Create asset back: the registry will refuse the version.
+
 **Mod id `create_rs` since 0.1.6 (2026-12-08).** Horizon's registry keeps `create` for Delete228's archived port. The
 manifest owns `namespaces = ["create"]`, so content stays `create:`. Block entity types register qualified ids,
 `create:<name>`: a bare name would get `create_rs:`. `Hooks::mod_mismatch` resolves the old id. Played: the
@@ -418,6 +441,35 @@ Type-checked and unit-tested only; re-check in game:
 
 ## Next steps
 
+0. Known since beta4:
+   - In Ponder scenes, shafts, cogwheels, gearboxes, belts and the Hose Pulley didn't draw. Fixed; shafts, cogwheels, gearboxes
+     and motors seen right in game on 2026-12-22 (`native-11cd443-a31c989d7a7f`). Two causes. A block the scene draws itself stood in the scene as `minecraft:barrier`, and Horizon
+     asks only the parts of a scene block's own state to draw its block entity; the stand-in is now a belt state (empty
+     model) marked in its data (`ponder/render.rs`, `PROXY`, `is_stand_in`). And scene states were looked up in
+     `Host::block_states()`, which the compatibility layer answers with nothing, so every block had its default state;
+     they are now named as `/setblock` does (`create:shaft[axis=x]`). A machine in a moving section also draws its own
+     parts. That build then showed belts and tank fluids as noise: Horizon's terrain models and fluid boxes name a layer of
+     the world's textures, and a scene is drawn with the GUI's atlas. In a scene (`BlockEntityDraw::in_scene`) a belt is
+     now its plain model (it doesn't scroll, isn't dyed, and an andesite casing looks brass) and a fluid a box of its still
+     sprite. Pipes also had no arms (`fluid_pipe_attachments::scene_rims` works them out from the scene's blocks) and the
+     Hose Pulley's hose never moved (`hose_pulley::scene_offset`). These four were seen right
+     in game (`native-11cd443-899fa57d18c8`). Turning parts of a block that slides or turns with its section circled the place
+     it came from: the game spins finished geometry about a pivot in the block's own cell, so the pivot now follows the
+     section (`rules/ponder_pose.rs`); seen right in game (`native-11cd443-0ac8b34aed1b`).
+   - The schematic hologram drew grey cubes for the same reason (`Host::block_states()` is empty): fixed in #20, seen right in game.
+   - Planks clicked on a Water Wheel, small or large, change its wood (`large_water_wheel::apply_material`), and the small one
+     now sends its `Material` to clients. Seen in game on 2026-12-22 (`native-11cd443-21f50a5d8c65`): both wheels, the large
+     one through a structure block; the wood is kept over a restart.
+   - A block that takes a click with a block item (planks, casings) showed one fewer in a survival player's hand until the
+     inventory was next sent: the client predicted the item placed. `machines/click_client.rs` answers the click on the
+     client (`rules::click::block_takes`). Seen right with planks and with casings on a shaft, cogwheel, pipe and belt.
+     A new block that takes a block item needs a line in that rule. The Bracket and Creative Crate still have
+     the gap.
+   - The Hand Crank's wind-up and run-down and the Sand Paper's first-person pose (#14) were seen right in game on the beta5 build
+     (`native-11cd443-29c5e6ee75b9`).
+   - The `create-new` test instance had a leftover resource pack, `resourcepacks/create_rs-assets`, from the old
+     first-start-download experiment, turned on in `options.txt`; it shadows the package and the jar. Keep it off.
+     The local branch `feat/first-start-download` is superseded by `[[jar]]`.
 1. A native build of `main`, then a broad smoke test: launch, `latest.log` free of panics, frame time.
 2. Play-test the overnight work: the Clipboard, the Toolbox menu, fluids (pump, basin, tank), the fan and mixer with
    vanilla recipes, a Stock Ticker order end to end, seat riders, the Roller, redstone on gearshifts and funnels.
@@ -834,3 +886,65 @@ Differences and what to check in game:
 - Check: a fuelled burner smokes and throws flames, a soul-flame ring when seething; clicking fuel on it bursts; a basin above raises the head smoothly over ~1 s,
   and the flame texture scrolls under the basin (faster when hotter); lit burners smoke, crackle and spit lava (soul ones souls); crackle every few seconds
   near a burner.
+
+## Connected textures 2026-12-03: Item Vault
+
+Seen in game on 2026-12-22 (`native-11cd443-0ac8b34aed1b`, daylight): a single vault, 1x1x3, 2x2x4 and 3x3x5 along z and 3x3x5 along x join and are lit.
+Breaking the front centre block of a 3x3x5 splits it into smaller vaults that draw as such; two side by side keep their borders; at night
+they are dim, not black. Not tried: the Wrench, and a comparison with Create in Java. A play-test found that a merged 3x3 Item Vault looked like nine separate
+blocks: the port drew no connected textures anywhere. The vault now draws Create's (`ItemVaultCTBehaviour`); casings, chassis and the
+Mechanical Crafter still don't (next steps below).
+
+- **Rules:** `rules/connected_textures.rs` ports `ConnectedTextureBehaviour.buildContext` (up/right directions, UV reversal), every
+  `AllCTTypes` type (sheet size, requirement, `getTextureIndex`), `CTSpriteShiftEntry.getTargetU/V`, and what `CTModel` does to a quad
+  (vanilla's `FaceInfo` corners, `BlockFaceUV` rotation, a blockstate's `x`/`y` turn). `vault_faces` gives a vault block's outer
+  faces, each as a quad on the right sheet (`VAULT_TOP/FRONT/SIDE/BOTTOM`: `_medium` for a vault that isn't `large`, `_large` for one
+  that is) plus the plain `_small` quad as a fallback. `rules/item_vault.rs` gained `contains` (same vault = same controller). 11 tests, plus one for `contains`.
+- **Glue:** `machines/item_vault.rs` sends `Controller`, `Size` and `Length` in an update tag, syncs a block whenever they change, and
+  draws in `block_entity_submit` with `draw_quad` (6 quads at most, inner faces left out), then `keep()`.
+- **Sheets:** Create's art, read from the player's own jar by the `[[jar]]` layer; the package carries none of it. The blocks atlas
+  lists every `textures/block/**` file, so a sheet in the jar should be a sprite `draw_quad` finds (`create:block/vault/vault_top_medium`).
+- **Ponder:** a scene draws a block's own model as well as its block entity, so there the vault shows its plain model only.
+
+**Why the block entity draws it, not the chunk mesh.** Horizon has no hook into section meshing (`docs/design/mod-api/section-meshing.md`
+is a proposal), and its OptiFine CTM support joins by block, not by Create's "same vault" rule. An overlay on the chunk-mesh model
+would z-fight and be lit by the block's own cell, which is dark inside an opaque block. So the vault leaves the chunk mesh
+(`render_shape: ENTITYBLOCK_ANIMATED`, `tools/content/item_vault.py`) and its block entity draws each face. Everything a face needs is
+the block's own `Controller`/`Size`/`Length` and state (a vault's blocks all hold the same), not its neighbours, so the geometry is kept
+and rebuilt only when those change. The block also says `occludes: false`. Without it, its cell would get no light (a block entity's draw is lit by its own cell)
+and the quads would be black.
+
+Costs of that choice (also at the top of `machines/item_vault.rs`):
+- Light passes a vault block as it passes leaves (one level less), so a vault wall doesn't fully darken the room behind it.
+- The faces are lit flat by the block's own cell: no smooth lighting or ambient occlusion, a little darker than the stone beside them.
+- Blocks beside a vault draw their faces against it, hidden but drawn.
+
+**What to check in game** (build, then `create-new`):
+1. One vault block: it looks like Create's single vault (the `_medium` sheet's lone tile), all six faces, the right way round.
+2. A 1x1x3 line along x and another along z: the sides run as one long vault with no seams; the two ends show the front; top and bottom
+   join along the length.
+3. A 2x2 and a 3x3 vault (`large`): the 3x3 uses the `_large` sheets; the front shows one picture across nine blocks, and the sides,
+   top and bottom run together. Compare with Create in Java if you can: a face that is mirrored or turned 90 degrees means a frame or
+   UV-rotation mistake (`vault_frame`, `VAULT_MODEL`), so note which face and axis.
+4. Two separate vaults side by side, which Create keeps apart (different axes, or past the maximum length): a seam between them.
+5. Break a block of a 3x3: the vault splits and every block shows its lone texture again within a second. Wrench a top face: the block
+   turns and stands alone.
+6. Lighting: a vault in daylight and in a dark room with a torch. Faces should be lit, not black. Check whether the flat lighting
+   bothers you.
+7. `latest.log`: no panics; frame time with a few large vaults on screen.
+
+If a vault is invisible, no sprite was found at all: check that Create's jar is layered (`[[jar]]`).
+If it shows the plain small texture on every block, the `_small` fallback is being drawn, so the sheets didn't load.
+
+**Next steps (not done):**
+- **Casings** (`andesite/brass/copper/shadow_steel/refined_radiance/railway_casing`, OMNIDIRECTIONAL via `EncasedCTBehaviour`): they are
+  plain blocks with no block entity, and they connect by their neighbours' blocks (`CasingConnectivity`: same casing, side valid, not
+  blocked), not by saved data. Doing them the vault's way needs a block entity per casing, plus a server tick that saves which
+  neighbours connect (a mask, as `Rims` does for pipes) so the drawing can be kept. Encased shafts and cogs already have block
+  entities (`machines/encased.rs`) and join the same casing walls. The rule side is ready: `CtType::Omnidirectional`, `default_frame`,
+  `build_context`.
+- **Linear chassis** (`LinearChassisBlock.ChassisCTBehaviour`: OMNIDIRECTIONAL `linear_chassis_side`/`_end`/`_end_sticky`, its own up,
+  right and horizontal reversal): it has a block entity; it needs its frame ported and the connected-neighbour mask.
+- **Mechanical Crafter** (`CrafterCTBehaviour`: front `BRASS_CASING`, sides VERTICAL/HORIZONTAL `crafter_side`, `reverseUVs` by
+  facing; connects to crafters with the same facing that `CrafterHelper.areCraftersConnected`). It is drawn by `machines/crafter.rs`
+  already, and the crafter world knows its connected groups.

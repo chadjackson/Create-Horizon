@@ -38,10 +38,65 @@ const ITEM_POS: [&str; 3] = [
     "CreatePonderItemY",
     "CreatePonderItemZ",
 ];
-pub(super) const PROXY: &str = "minecraft:barrier";
+/// The block that stands in for one a scene draws itself. Its baked model has to be empty (every state of the belt is
+/// `belt/particle`), and it has to be one of ours: the game asks only the parts attached to a scene block's own state to
+/// draw its block entity (`block_entity_submit`), and it refuses a mod's part on a vanilla block such as the barrier.
+pub(super) const PROXY: &str = crate::belt::ID;
+/// Marks the block entity of a stand-in, which a belt in the world never has.
+const STAND_IN: &str = "CreatePonderStandIn";
 const BASE: State = ("minecraft:polished_andesite", &[]);
 
 pub type Resolved = BTreeMap<State, BlockStateId>;
+
+/// Whether this block entity belongs to a scene's stand-in: only `submit` below draws it.
+pub(crate) fn is_stand_in(nbt: &crate::Compound) -> bool {
+    nbt.contains_key(&STAND_IN.into())
+}
+
+pub(super) fn mark_stand_in(entity: &mut ModBlockEntity) {
+    entity.nbt.insert(STAND_IN.into(), Tag::Byte(1));
+}
+
+/// The block entity of a stand-in with nothing under it: an item in the air, a minecart.
+pub(super) fn stand_in() -> ModBlockEntity {
+    let mut entity = ModBlockEntity::default();
+    // The game takes a scene's block entity only with an id.
+    entity.id = PROXY.to_owned();
+    mark_stand_in(&mut entity);
+    entity
+}
+
+/// The block entity a stand-in stands for, without what `submit` draws for the stand-in itself.
+fn without_stand_in(entity: &ModBlockEntity) -> ModBlockEntity {
+    let mut own = entity.clone();
+    for key in [STAND_IN, POSE, GEOMETRY, ITEM, CRACK] {
+        own.nbt.remove(&key.into());
+    }
+    own
+}
+
+/// A state as `/setblock` writes it (`create:shaft[axis=x]`), which `Host::default_state` reads back.
+pub(super) fn state_text<'a>(id: &str, properties: impl IntoIterator<Item = (&'a str, &'a str)>) -> String {
+    let properties: Vec<_> = properties.into_iter().map(|(key, value)| format!("{key}={value}")).collect();
+    if properties.is_empty() { id.to_owned() } else { format!("{id}[{}]", properties.join(",")) }
+}
+
+/// The properties `accepts` takes, in order: a structure saved by Create can hold a value the port's block doesn't have,
+/// and one of those must not lose the block's other properties.
+pub(super) fn accepted<'a>(
+    id: &str,
+    properties: impl IntoIterator<Item = (&'a str, &'a str)>,
+    accepts: impl Fn(&str) -> bool,
+) -> Vec<(&'a str, &'a str)> {
+    let mut kept = Vec::new();
+    for property in properties {
+        kept.push(property);
+        if !accepts(&state_text(id, kept.iter().copied())) {
+            kept.pop();
+        }
+    }
+    kept
+}
 
 pub(super) fn store_models<'a>(
     entity: &mut ModBlockEntity,
@@ -127,7 +182,6 @@ pub(super) fn store_pose(entity: &mut ModBlockEntity, translation: [f32; 3], rot
 
 pub fn resolve(host: &dyn Host, scene: &Scene) -> Resolved {
     let mut resolved = BTreeMap::new();
-    let mut variants: BTreeMap<&str, Vec<State>> = BTreeMap::new();
     let states: BTreeSet<_> = scene
         .steps
         .iter()
@@ -139,34 +193,8 @@ pub fn resolve(host: &dyn Host, scene: &Scene) -> Resolved {
         if id == "minecraft:air" {
             continue;
         }
-        if let Some(default) = host.default_state(id) {
-            if props
-                .iter()
-                .all(|&(key, value)| host.block_state_property(default, key) == Some(value))
-            {
-                resolved.insert(spec, default);
-            } else {
-                variants.entry(id).or_default().push(spec);
-            }
-        }
-    }
-    // Host exposes state properties by id and a snapshot of the registry. Only
-    // take the snapshot when the storyboard needs non-default states.
-    if !variants.is_empty() {
-        for (id, facts) in host.block_states().iter() {
-            let Some(specs) = variants.get(facts.name.as_ref()) else {
-                continue;
-            };
-            for &spec in specs {
-                if !resolved.contains_key(&spec)
-                    && spec
-                        .1
-                        .iter()
-                        .all(|&(key, value)| host.block_state_property(id, key) == Some(value))
-                {
-                    resolved.insert(spec, id);
-                }
-            }
+        if let Some(state) = host.default_state(&state_text(id, props.iter().copied())) {
+            resolved.insert(spec, state);
         }
     }
     resolved
@@ -228,7 +256,7 @@ pub fn draw(
 
         // Horizon submits a block's baked model before its block entity, even
         // for ENTITYBLOCK_ANIMATED. These Create renderers already draw the
-        // whole block. Use the barrier's empty baked model for those positions
+        // whole block. Use a stand-in with an empty baked model for those positions
         // to avoid a second, static copy in the scene.
         let mut scene_state = state;
         let draws_whole_block = id == crate::belt::ID
@@ -237,6 +265,7 @@ pub fn draw(
             && let (Some(entity), Some(proxy)) = (entity.as_mut(), resolved.get(&(PROXY, &[][..])))
         {
             scene_state = *proxy;
+            mark_stand_in(entity);
             entity
                 .nbt
                 .insert(DRAW_STATE.into(), Tag::Int(state.0 as i32));
@@ -270,11 +299,13 @@ pub fn draw(
 
 pub fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let nbt = &event.entity.nbt;
-    let posed = event.block == PROXY && matches!(nbt.get(&POSE.into()), Some(Tag::Compound(_)));
+    let stand_in = is_stand_in(nbt);
+    let posed = stand_in && matches!(nbt.get(&POSE.into()), Some(Tag::Compound(_)));
     if posed && let Some(Tag::Compound(pose)) = nbt.get(&POSE.into()) {
         let [x, y, z, pitch, yaw, roll] =
             POSE_KEYS.map(|key| crate::float(pose, key).unwrap_or(0.0));
         let draw = &mut *event.draw;
+        draw.scene_pose = Some(create_kinetics::rules::ponder_pose::Pose { shift: [x, y, z], pitch, yaw, roll });
         draw.push();
         draw.translate([x, y, z]);
         for (axis, angle) in [
@@ -285,7 +316,7 @@ pub fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
             draw.rotate_about(axis, angle, [0.5; 3]);
         }
     }
-    if event.block == PROXY
+    if stand_in
         && let Some(geometry) = nbt.get(&GEOMETRY.into())
         && let (Some(Tag::String(name)), Some(Tag::Compound(properties))) =
             (geometry.get("Name"), geometry.get("Properties"))
@@ -301,9 +332,28 @@ pub fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
             .iter()
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect();
-        host.draw_block(event.draw, name.to_string_lossy().as_str(), &properties);
+        let name = name.to_string_lossy();
+        host.draw_block(event.draw, name.as_str(), &properties);
+        // One of our machines in a section that moves draws its own parts too (a Hose Pulley's shaft, coil and hose), as
+        // it does where the scene leaves it in its place.
+        if event.entity.id == name.as_str()
+            && name.starts_with("create:")
+            && let Some(state) = host.default_state(&state_text(&name, properties.iter().copied()))
+        {
+            let entity = without_stand_in(event.entity);
+            crate::create().block_entity_submit(
+                host,
+                &mut BlockEntitySubmitEvent {
+                    pos: event.pos,
+                    block: name.as_str(),
+                    state,
+                    entity: &entity,
+                    draw: &mut *event.draw,
+                },
+            );
+        }
     }
-    if event.block == PROXY
+    if stand_in
         && let Some(Tag::List(models)) = nbt.get(&MODELS.into())
     {
         let draw = &mut *event.draw;
@@ -327,7 +377,7 @@ pub fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
             }
         }
     }
-    if event.block == PROXY
+    if stand_in
         && let Some(Tag::Int(state)) = nbt.get(&DRAW_STATE.into())
     {
         crate::Core::draw_entity(
@@ -372,6 +422,7 @@ pub fn submit(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
         );
     }
     if posed {
+        event.draw.scene_pose = None;
         event.draw.pop();
     }
 }
@@ -393,4 +444,60 @@ fn draw_cart(host: &dyn Host, draw: &mut crate::compat::BlockEntityDraw, cart: &
         host.draw_cube(draw, part.from, part.to, [face(), face(), face(), face(), face(), face()], part.tint);
     }
     draw.pop();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_stand_in_is_a_block_the_game_asks_us_to_draw() {
+        // Only blocks with a `CreateEntity` part reach `submit`.
+        let name = PROXY.strip_prefix("create:").expect("one of our own blocks");
+        assert!(crate::parts_gen::BLOCK_ENTITIES.contains(&name));
+    }
+
+    #[test]
+    fn only_a_scene_marks_a_stand_in() {
+        assert!(is_stand_in(&stand_in().nbt));
+        assert!(!stand_in().id.is_empty());
+        assert!(!is_stand_in(&ModBlockEntity::default().nbt));
+        let (_, belt) = crate::belt::new_entity();
+        assert!(!is_stand_in(&belt));
+    }
+
+    #[test]
+    fn a_moved_machine_draws_itself_once_and_keeps_its_data() {
+        let mut moved = stand_in();
+        moved.id = "create:hose_pulley".to_owned();
+        crate::set_float(&mut moved.nbt, crate::SPEED, 32.0);
+        store_pose(&mut moved, [0.0, -1.0, 0.0], [0.0; 3]);
+        store_geometry(&mut moved, "create:hose_pulley", &[]);
+        moved.nbt.insert(CRACK.into(), Tag::Int(3));
+        let own = without_stand_in(&moved);
+        // Marked, it would come back to `submit`'s stand-in drawing without end.
+        assert!(!is_stand_in(&own.nbt));
+        assert!(own.nbt.get(&POSE.into()).is_none() && own.nbt.get(&CRACK.into()).is_none());
+        assert_eq!(crate::float(&own.nbt, crate::SPEED), Some(32.0));
+        assert_eq!(own.id, "create:hose_pulley");
+    }
+
+    #[test]
+    fn a_state_is_written_as_setblock_reads_it() {
+        assert_eq!(state_text("create:shaft", []), "create:shaft");
+        assert_eq!(
+            state_text("create:belt", [("facing", "east"), ("slope", "upward")]),
+            "create:belt[facing=east,slope=upward]"
+        );
+    }
+
+    #[test]
+    fn a_property_the_block_lacks_does_not_lose_the_others() {
+        let accepts = |text: &str| !text.contains("waterlogged") && !text.contains("axis=w");
+        assert_eq!(
+            accepted("create:shaft", [("waterlogged", "false"), ("axis", "x")], accepts),
+            [("axis", "x")]
+        );
+        assert!(accepted("create:shaft", [("axis", "w")], accepts).is_empty());
+    }
 }

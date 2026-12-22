@@ -7,6 +7,8 @@
 # The pin is read from mod/horizon-mod.toml and the Rust toolchain from that build's sdk.json, so moving the pin changes
 # nothing here. rustfmt and clippy aren't checked yet: they come after the whole-tree format commit (AGENTS.md).
 # A commit is checked once: a push to a branch with an open pull request is left to the pull request's run.
+# The release workflow (release.yml) runs all of this on a tag with `release: true`, which also refuses a package that
+# carries Create's art and keeps the package for the release.
 name: ci
 
 on:
@@ -14,6 +16,12 @@ on:
     branches: [develop, main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        description: Check the package for Create's art and keep it as an artifact for the release
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -145,6 +153,17 @@ jobs:
           cargo horizon-mod check
           cargo horizon-mod build
           ls -l target/horizon-mod/
+      - name: No file of Create's art in the package (releases)
+        if: inputs.release
+        run: python tools/check_provenance.py target/package/target/horizon-mod/create_rs.hmod "$RUNNER_TEMP/create.jar"
+      - name: Keep the package for the release
+        if: inputs.release
+        uses: actions/upload-artifact@v4
+        with:
+          name: create_rs.hmod
+          path: target/package/target/horizon-mod/create_rs.hmod
+          if-no-files-found: error
+          retention-days: 7
 
   tools:
     name: tools' tests and generated files

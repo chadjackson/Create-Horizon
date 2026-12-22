@@ -10,8 +10,9 @@
 //!   same as the small wheel here does every tick. Its structure blocks and the `extension` state
 //!   are checked every 10 ticks, and a structure block checks its wheel every 20, where Create does it
 //!   on updates: a broken wheel's blocks can stand up to a second.
-//! - No materials: a plank in the hand doesn't change the wheel's look (`applyMaterialIfValid`,
-//!   `Material`), it is always spruce, as the small wheel here is. No waterlogging. No advancement.
+//! - Planks clicked on a wheel, this one (or its structure blocks) or the small one, change its wood
+//!   (`applyMaterialIfValid`), for vanilla's woods only; `Material` is saved as the plank block's id,
+//!   not as a block state. No waterlogging. No advancement.
 //! - Placing it needs all eight blocks round it free (`canBeReplaced`, from the baked table of
 //!   `contraption_facts`); the click that fails says so on the action bar and places nothing.
 //!   Create's second try one block further out along the clicked face
@@ -29,7 +30,7 @@ use create_kinetics::{Axis, Dir, Kind, Node, looking};
 use crate::compat::{
     BlockEntityEvent, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent, BlockEntityTickEvent,
     BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow,
-    Hooks, Host, LevelHost, PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, Text,
+    Hooks, Host, LevelHost, ParticleOptions, ParticleType, PlaceBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, Text,
     UseItemOnEvent,
 };
 
@@ -37,12 +38,16 @@ use crate::{kinetic, util};
 
 pub const WHEEL: &str = "create:large_water_wheel";
 pub const STRUCTURE: &str = "create:water_wheel_structure";
+/// The small wheel, whose block entity is `Core`'s.
+const SMALL: &str = "create:water_wheel";
 const FLOW_SCORE: &str = "FlowScore";
-/// `WaterWheelBlockEntity.material`: the plank block the wheel is made of (a scene sets it; the wheel is spruce without it).
-const MATERIAL: &str = "Material";
+/// `WaterWheelBlockEntity.material`: the plank block the wheel is made of (the wheel is spruce without it).
+pub const MATERIAL: &str = "Material";
 const BLOCK_MODEL: &str = "create:block/large_water_wheel/block";
 const EXTENSION_MODEL: &str = "create:block/large_water_wheel/block_extension";
 const CENTRE: [f32; 3] = [0.5; 3];
+/// The block sounds' category.
+const BLOCKS: usize = 4;
 /// Ticks between two looks at the water.
 const FLOW_EVERY: i64 = 4;
 /// Ticks between two checks of the structure blocks round the wheel.
@@ -316,6 +321,9 @@ impl Hooks for Wheel {
         if &*event.stack.item == util::WRENCH {
             return wrench(host, pos);
         }
+        if let Flow::Cancel = apply_material(host, pos, &event.stack.item) {
+            return Flow::Cancel;
+        }
         if &*event.stack.item != WHEEL {
             return Flow::Continue;
         }
@@ -362,6 +370,42 @@ impl Hooks for Wheel {
         }
         Flow::Cancel
     }
+}
+
+/// `WaterWheelBlockEntity.applyMaterialIfValid`, from a click on either wheel or on a block of the large one
+/// (`WaterWheelStructuralBlock.useItemOn`): the wheel is made of the planks `item` from now on. They aren't used up, as in Create.
+fn apply_material(host: &mut dyn Host, pos: Pos, item: &str) -> Flow {
+    if wheel_material::wood_of(item).is_none() {
+        return Flow::Continue;
+    }
+    let wheel = match host.block(pos).as_str() {
+        SMALL | WHEEL => pos,
+        STRUCTURE => match master_of(&*host, pos) {
+            Some(master) => master,
+            None => return Flow::Cancel,
+        },
+        _ => return Flow::Continue,
+    };
+    let Some(entity) = host.mod_block_entity(wheel) else {
+        return Flow::Continue;
+    };
+    let now = match util::get(&entity.nbt, MATERIAL) {
+        Some(Tag::String(id)) => Some(id.to_string_lossy()),
+        _ => None,
+    };
+    let Some(material) = wheel_material::applied(now.as_deref(), item) else {
+        return Flow::Continue;
+    };
+    host.change_mod_block_entity(wheel, &mut |entity| {
+        entity.nbt.insert(MATERIAL.into(), Tag::String(material.as_str().into()));
+    });
+    host.block_entity_sync(wheel);
+    // `LevelEvent.PARTICLES_DESTROY_BLOCK`: the planks' break particles and sound, at the wheel.
+    let centre = wheel.map(|v| f64::from(v) + 0.5);
+    let state = host.default_state(&material);
+    host.send_particles(&ParticleOptions::simple(ParticleType::Block), state, centre, [0.25; 3], 0.05, 40);
+    host.play_sound(wheel_material::break_sound(&material), centre, BLOCKS, 1.0, 0.8);
+    Flow::Cancel
 }
 
 /// The Wrench: sneaking on any block of the wheel picks the whole wheel up; a plain click does

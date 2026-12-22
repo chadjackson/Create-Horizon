@@ -22,6 +22,7 @@ mod parts_gen;
 mod ponder;
 mod press;
 pub(crate) mod recipes;
+mod sand_paper_hand;
 pub(crate) mod signals;
 pub mod solid;
 pub(crate) mod util;
@@ -420,10 +421,20 @@ impl Hooks for Core {
         if matches!(block, Block::Shaft | Block::Cogwheel | Block::LargeCogwheel) {
             util::copy_bracket(&mut tag, &event.entity.nbt);
         }
+        // The wood a Water Wheel is made of (`WaterWheelBlockEntity.write`).
+        if block == Block::WaterWheel
+            && let Some(material) = util::get(&event.entity.nbt, machines::large_water_wheel::MATERIAL)
+        {
+            tag.insert(machines::large_water_wheel::MATERIAL.into(), material.clone());
+        }
         Some(tag)
     }
 
     fn block_entity_submit(&self, host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
+        // A Ponder scene's stand-in is a belt by its state only: `ponder` draws what it stands for.
+        if ponder::is_stand_in(&event.entity.nbt) {
+            return;
+        }
         Self::draw_entity(host, event.draw, event.block, event.pos, event.state, event.entity);
     }
 
@@ -723,6 +734,7 @@ impl mod_api::Hooks for Mod {
         machines::soundscape::client_tick(&*host);
         machines::train_sounds::client_tick(&*host);
         machines::minecart_view::client_tick(&*host);
+        machines::schematic_view::client_tick(&*host);
         compat::events::client_tick_post(host)
     }
 
@@ -734,6 +746,9 @@ impl mod_api::Hooks for Mod {
             return mod_api::Flow::Cancel;
         }
         if let mod_api::Flow::Cancel = machines::structure_click::right_click_block(&mut host, event) {
+            return mod_api::Flow::Cancel;
+        }
+        if let mod_api::Flow::Cancel = machines::click_client::right_click_block(&host, event) {
             return mod_api::Flow::Cancel;
         }
         let flow = compat::events::right_click_block(host, event);
@@ -959,12 +974,31 @@ impl mod_api::Hooks for Mod {
         compat::client::render_level_stage(host, event)
     }
 
+    fn living_entity_use_item_start(
+        &self,
+        host: mod_api::HostSide<'_>,
+        event: &mut mod_api::LivingEntityUseItemStartEvent<'_>,
+    ) -> mod_api::Flow {
+        sand_paper_hand::use_start(&host, event);
+        mod_api::Flow::Continue
+    }
+
     fn living_entity_use_item_tick(
         &self,
         host: mod_api::HostSide<'_>,
         event: &mut mod_api::LivingEntityUseItemTickEvent<'_>,
     ) -> mod_api::Flow {
+        sand_paper_hand::use_tick(&host, event);
         compat::items::living_entity_use_item_tick(host, event)
+    }
+
+    fn living_entity_use_item_stop(
+        &self,
+        host: mod_api::HostSide<'_>,
+        event: &mut mod_api::LivingEntityUseItemStopEvent<'_>,
+    ) -> mod_api::Flow {
+        sand_paper_hand::use_over(&host, event.entity);
+        mod_api::Flow::Continue
     }
 
     fn living_entity_use_item_finish(
@@ -972,7 +1006,12 @@ impl mod_api::Hooks for Mod {
         host: mod_api::HostSide<'_>,
         event: &mut mod_api::LivingEntityUseItemFinishEvent<'_>,
     ) {
+        sand_paper_hand::use_over(&host, event.entity);
         compat::items::living_entity_use_item_finish(host, event)
+    }
+
+    fn render_hand(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::RenderHandEvent<'_, '_>) -> mod_api::Flow {
+        sand_paper_hand::render_hand(host, event)
     }
 }
 

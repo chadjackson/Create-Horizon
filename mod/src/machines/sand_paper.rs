@@ -4,6 +4,7 @@
 //! (Rose Quartz into Polished Rose Quartz) and wears by one of its 8. A Deployer holding the
 //! paper polishes the items on a belt or depot below it (`deployer_apply.rs`). The rules are
 //! `create_kinetics::rules::sandpaper`; this is the glue.
+//! The paper's first-person pose while it is used (`SandPaperItemRenderer`) is `sand_paper_hand.rs`.
 //!
 //! Known differences from Create:
 //! - Create takes the item out of the world when the use starts, keeps it in the paper

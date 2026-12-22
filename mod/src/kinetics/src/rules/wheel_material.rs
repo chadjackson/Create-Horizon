@@ -18,6 +18,25 @@ pub fn wood_of(planks: &str) -> Option<&'static str> {
     WOODS.into_iter().find(|known| *known == wood)
 }
 
+/// `applyMaterialIfValid`: the material a wheel made of `now` (none: spruce) takes from the item `held` clicked on it. `None`
+/// when the click isn't one: the wheel is that wood already, or the item is no plank block. Create takes any block tagged
+/// `create:water_wheel_planks`; here a wood without a wheel model of its own would show no change, so it isn't taken.
+pub fn applied(now: Option<&str>, held: &str) -> Option<String> {
+    let wood = wood_of(held)?;
+    (now.and_then(wood_of).unwrap_or("spruce") != wood).then(|| format!("minecraft:{wood}_planks"))
+}
+
+/// The break sound of a wood's planks (`SoundType` of the plank block), which the click plays with its break particles
+/// (`LevelEvent.PARTICLES_DESTROY_BLOCK`).
+pub fn break_sound(planks: &str) -> &'static str {
+    match wood_of(planks) {
+        Some("bamboo") => "minecraft:block.bamboo_wood.break",
+        Some("cherry") => "minecraft:block.cherry_wood.break",
+        Some("crimson" | "warped") => "minecraft:block.nether_wood.break",
+        _ => "minecraft:block.wood.break",
+    }
+}
+
 /// The model to draw: `<base>_<wood>`, spruce for no material or an unknown one (`create:block/water_wheel/wheel` becomes
 /// `create:block/water_wheel/wheel_crimson`, or `..._spruce`).
 pub fn model(base: &str, material: Option<&str>) -> String {
@@ -48,6 +67,25 @@ mod tests {
         assert_eq!(model("create:block/water_wheel/wheel", None), "create:block/water_wheel/wheel_spruce");
         assert_eq!(model("create:block/water_wheel/wheel", Some("minecraft:spruce_planks")), "create:block/water_wheel/wheel_spruce");
         assert_eq!(model("create:block/water_wheel/wheel", Some("minecraft:stone")), "create:block/water_wheel/wheel_spruce");
+    }
+
+    #[test]
+    fn planks_change_the_wheel_once() {
+        assert_eq!(applied(None, "minecraft:oak_planks").as_deref(), Some("minecraft:oak_planks"));
+        assert_eq!(applied(Some("minecraft:oak_planks"), "minecraft:oak_planks"), None);
+        assert_eq!(applied(Some("minecraft:oak_planks"), "minecraft:spruce_planks").as_deref(), Some("minecraft:spruce_planks"));
+        // A new wheel is spruce.
+        assert_eq!(applied(None, "minecraft:spruce_planks"), None);
+        for other in ["minecraft:oak_log", "minecraft:air", "create:wrench", "other:fancy_planks"] {
+            assert_eq!(applied(None, other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn woods_break_with_their_own_sound() {
+        assert_eq!(break_sound("minecraft:oak_planks"), "minecraft:block.wood.break");
+        assert_eq!(break_sound("minecraft:warped_planks"), "minecraft:block.nether_wood.break");
+        assert_eq!(break_sound("minecraft:bamboo_planks"), "minecraft:block.bamboo_wood.break");
     }
 
     #[test]
