@@ -456,15 +456,17 @@ Type-checked and unit-tested only; re-check in game:
      in game (`native-11cd443-899fa57d18c8`). Turning parts of a block that slides or turns with its section circled the place
      it came from: the game spins finished geometry about a pivot in the block's own cell, so the pivot now follows the
      section (`rules/ponder_pose.rs`); seen right in game (`native-11cd443-0ac8b34aed1b`).
-   - `machines/schematic_view.rs` reads `Host::block_states()` too, which is empty: fixed on `fix/schematic-preview-colours`.
+   - The schematic hologram drew grey cubes for the same reason (`Host::block_states()` is empty): fixed in #20, seen right in game.
    - Planks clicked on a Water Wheel, small or large, change its wood (`large_water_wheel::apply_material`), and the small one
      now sends its `Material` to clients. Seen in game on 2026-12-22 (`native-11cd443-21f50a5d8c65`): both wheels, the large
      one through a structure block; the wood is kept over a restart.
    - A block that takes a click with a block item (planks, casings) showed one fewer in a survival player's hand until the
      inventory was next sent: the client predicted the item placed. `machines/click_client.rs` answers the click on the
-     client (`rules::click::block_takes`). Seen right with planks and with casings on a shaft, cogwheel and pipe; the belt
-     wasn't tried. A new block that takes a block item needs a line in that rule. The Bracket and Creative Crate still have
+     client (`rules::click::block_takes`). Seen right with planks and with casings on a shaft, cogwheel, pipe and belt.
+     A new block that takes a block item needs a line in that rule. The Bracket and Creative Crate still have
      the gap.
+   - The Hand Crank's wind-up and run-down and the Sand Paper's first-person pose (#14) were seen right in game on the beta5 build
+     (`native-11cd443-29c5e6ee75b9`).
    - The `create-new` test instance had a leftover resource pack, `resourcepacks/create_rs-assets`, from the old
      first-start-download experiment, turned on in `options.txt`; it shadows the package and the jar. Keep it off.
      The local branch `feat/first-start-download` is superseded by `[[jar]]`.
