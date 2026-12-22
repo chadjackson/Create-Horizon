@@ -125,6 +125,17 @@ pub fn members(origin: Pos, axis: Axis, width: i32, length: i32) -> Vec<Pos> {
     out
 }
 
+/// Whether `pos` is one of [`members`] (`ConnectivityHandler.isConnected`: one controller).
+pub fn contains(origin: Pos, axis: Axis, width: i32, length: i32, pos: Pos) -> bool {
+    let d = [pos[0] - origin[0], pos[1] - origin[1], pos[2] - origin[2]];
+    let (along, a, b) = match axis {
+        Axis::X => (d[0], d[1], d[2]),
+        Axis::Z => (d[2], d[0], d[1]),
+    };
+    let (width, length) = (width.max(1), length.max(1));
+    (0..length).contains(&along) && (0..width).contains(&a) && (0..width).contains(&b)
+}
+
 /// The vault blocks around a position, loaded on demand and kept with their changes.
 pub struct Region<L: FnMut(Pos) -> Option<Part>> {
     load: L,
@@ -491,6 +502,22 @@ mod tests {
     use std::rc::Rc;
 
     type World = Rc<RefCell<BTreeMap<Pos, Part>>>;
+
+    #[test]
+    fn contains_answers_for_exactly_the_members() {
+        for axis in [Axis::X, Axis::Z] {
+            let origin = [4, 60, -7];
+            let members = members(origin, axis, 2, 5);
+            for x in -1..8 {
+                for y in 58..64 {
+                    for z in -9..0 {
+                        let pos = [x, y, z];
+                        assert_eq!(contains(origin, axis, 2, 5, pos), members.contains(&pos), "{pos:?} {axis:?}");
+                    }
+                }
+            }
+        }
+    }
 
     fn world(positions: &[Pos], axis: Axis) -> World {
         Rc::new(RefCell::new(

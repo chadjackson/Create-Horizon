@@ -5,8 +5,10 @@ Create `mc1.21.1/dev` at 4148fd8: `AllBlocks.ITEM_VAULT` (`SharedProperties.soft
 `explosionResistance(1200)`, `pickaxeOnly`), `ItemVaultBlock` (`HORIZONTAL_AXIS`, named `axis`, and
 `LARGE`), the blockstate Create's datagen writes (the one model turned about y by the axis), and
 `data/create/recipe/crafting/kinetics/item_vault.json`. The model is the vault's single-block one,
-imported from Create's jar; its connected textures (`ItemVaultCTBehaviour`) are not drawn. The
-behaviour is `native/api/src/machines/item_vault.rs` (known differences at its top).
+imported from Create's jar, and only the item draws it: the block entity draws each face with its
+piece of Create's connected sheets (`ItemVaultCTBehaviour`; the `_medium` and `_large` sheets come
+from the player's jar), so the block leaves the chunk mesh (`ENTITYBLOCK_ANIMATED`) and
+occludes nothing. The behaviour is `mod/src/machines/item_vault.rs` (known differences at its top).
 """
 
 # `MapColor.TERRACOTTA_BLUE`.
@@ -19,6 +21,8 @@ BLOCKS = {
         "properties": {
             "hardness": 3.0, "explosion_resistance": 1200.0, "requires_tool": True,
             "map_color": TERRACOTTA_BLUE, "sounds": "minecraft:netherite_block",
+            # Drawn by its block entity (connected textures), and lit inside so that it isn't black.
+            "render_shape": "ENTITYBLOCK_ANIMATED", "occludes": False,
         },
         # `ItemVaultBlock`: `HORIZONTAL_AXIS` (`axis`: x, z) and `LARGE`; the constructor's
         # `registerDefaultState` gives `large=false`, the axis its first value.

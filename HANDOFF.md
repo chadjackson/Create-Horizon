@@ -880,3 +880,64 @@ Differences and what to check in game:
 - Check: a fuelled burner smokes and throws flames, a soul-flame ring when seething; clicking fuel on it bursts; a basin above raises the head smoothly over ~1 s,
   and the flame texture scrolls under the basin (faster when hotter); lit burners smoke, crackle and spit lava (soul ones souls); crackle every few seconds
   near a burner.
+
+## Connected textures 2026-12-03: Item Vault
+
+Seen in game on 2026-12-22 (`native-11cd443-0ac8b34aed1b`, daylight): a single vault, 1x1x3, 2x2x4 and 3x3x5 along z and 3x3x5 along x join and are lit.
+Not tried: breaking a block of one, the Wrench, two vaults side by side, a dark room, and a comparison with Create in Java. A play-test found that a merged 3x3 Item Vault looked like nine separate
+blocks: the port drew no connected textures anywhere. The vault now draws Create's (`ItemVaultCTBehaviour`); casings, chassis and the
+Mechanical Crafter still don't (next steps below).
+
+- **Rules:** `rules/connected_textures.rs` ports `ConnectedTextureBehaviour.buildContext` (up/right directions, UV reversal), every
+  `AllCTTypes` type (sheet size, requirement, `getTextureIndex`), `CTSpriteShiftEntry.getTargetU/V`, and what `CTModel` does to a quad
+  (vanilla's `FaceInfo` corners, `BlockFaceUV` rotation, a blockstate's `x`/`y` turn). `vault_faces` gives a vault block's outer
+  faces, each as a quad on the right sheet (`VAULT_TOP/FRONT/SIDE/BOTTOM`: `_medium` for a vault that isn't `large`, `_large` for one
+  that is) plus the plain `_small` quad as a fallback. `rules/item_vault.rs` gained `contains` (same vault = same controller). 11 tests, plus one for `contains`.
+- **Glue:** `machines/item_vault.rs` sends `Controller`, `Size` and `Length` in an update tag, syncs a block whenever they change, and
+  draws in `block_entity_submit` with `draw_quad` (6 quads at most, inner faces left out), then `keep()`.
+- **Sheets:** Create's art, read from the player's own jar by the `[[jar]]` layer; the package carries none of it. The blocks atlas
+  lists every `textures/block/**` file, so a sheet in the jar should be a sprite `draw_quad` finds (`create:block/vault/vault_top_medium`).
+- **Ponder:** a scene draws a block's own model as well as its block entity, so there the vault shows its plain model only.
+
+**Why the block entity draws it, not the chunk mesh.** Horizon has no hook into section meshing (`docs/design/mod-api/section-meshing.md`
+is a proposal), and its OptiFine CTM support joins by block, not by Create's "same vault" rule. An overlay on the chunk-mesh model
+would z-fight and be lit by the block's own cell, which is dark inside an opaque block. So the vault leaves the chunk mesh
+(`render_shape: ENTITYBLOCK_ANIMATED`, `tools/content/item_vault.py`) and its block entity draws each face. Everything a face needs is
+the block's own `Controller`/`Size`/`Length` and state (a vault's blocks all hold the same), not its neighbours, so the geometry is kept
+and rebuilt only when those change. The block also says `occludes: false`. Without it, its cell would get no light (a block entity's draw is lit by its own cell)
+and the quads would be black.
+
+Costs of that choice (also at the top of `machines/item_vault.rs`):
+- Light passes a vault block as it passes leaves (one level less), so a vault wall doesn't fully darken the room behind it.
+- The faces are lit flat by the block's own cell: no smooth lighting or ambient occlusion, a little darker than the stone beside them.
+- Blocks beside a vault draw their faces against it, hidden but drawn.
+
+**What to check in game** (build, then `create-new`):
+1. One vault block: it looks like Create's single vault (the `_medium` sheet's lone tile), all six faces, the right way round.
+2. A 1x1x3 line along x and another along z: the sides run as one long vault with no seams; the two ends show the front; top and bottom
+   join along the length.
+3. A 2x2 and a 3x3 vault (`large`): the 3x3 uses the `_large` sheets; the front shows one picture across nine blocks, and the sides,
+   top and bottom run together. Compare with Create in Java if you can: a face that is mirrored or turned 90 degrees means a frame or
+   UV-rotation mistake (`vault_frame`, `VAULT_MODEL`), so note which face and axis.
+4. Two separate vaults side by side, which Create keeps apart (different axes, or past the maximum length): a seam between them.
+5. Break a block of a 3x3: the vault splits and every block shows its lone texture again within a second. Wrench a top face: the block
+   turns and stands alone.
+6. Lighting: a vault in daylight and in a dark room with a torch. Faces should be lit, not black. Check whether the flat lighting
+   bothers you.
+7. `latest.log`: no panics; frame time with a few large vaults on screen.
+
+If a vault is invisible, no sprite was found at all: check that Create's jar is layered (`[[jar]]`).
+If it shows the plain small texture on every block, the `_small` fallback is being drawn, so the sheets didn't load.
+
+**Next steps (not done):**
+- **Casings** (`andesite/brass/copper/shadow_steel/refined_radiance/railway_casing`, OMNIDIRECTIONAL via `EncasedCTBehaviour`): they are
+  plain blocks with no block entity, and they connect by their neighbours' blocks (`CasingConnectivity`: same casing, side valid, not
+  blocked), not by saved data. Doing them the vault's way needs a block entity per casing, plus a server tick that saves which
+  neighbours connect (a mask, as `Rims` does for pipes) so the drawing can be kept. Encased shafts and cogs already have block
+  entities (`machines/encased.rs`) and join the same casing walls. The rule side is ready: `CtType::Omnidirectional`, `default_frame`,
+  `build_context`.
+- **Linear chassis** (`LinearChassisBlock.ChassisCTBehaviour`: OMNIDIRECTIONAL `linear_chassis_side`/`_end`/`_end_sticky`, its own up,
+  right and horizontal reversal): it has a block entity; it needs its frame ported and the connected-neighbour mask.
+- **Mechanical Crafter** (`CrafterCTBehaviour`: front `BRASS_CASING`, sides VERTICAL/HORIZONTAL `crafter_side`, `reverseUVs` by
+  facing; connects to crafters with the same facing that `CrafterHelper.areCraftersConnected`). It is drawn by `machines/crafter.rs`
+  already, and the crafter world knows its connected groups.

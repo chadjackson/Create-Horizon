@@ -17,9 +17,13 @@
 //!   stack to or from the rest of the vault every few ticks (`rules::serve`): a full block makes
 //!   room, an empty one is given stock. A hopper under a block that holds nothing waits up to a
 //!   fifth of a second for its first stack.
-//! - The blocks are drawn from Create's blockstate (`axis`, `large`) and its single-block model:
-//!   Create's connected textures (`ItemVaultCTBehaviour`, the larger texture sheets that run
-//!   across a vault) are not drawn, so a large vault looks like its blocks side by side.
+//! - The blocks are drawn by their block entity, not the chunk mesh (`render_shape`
+//!   `ENTITYBLOCK_ANIMATED`), so that a face can show its piece of Create's connected sheets
+//!   (`ItemVaultCTBehaviour`, `rules::connected_textures::vault_faces`): one quad per outer face,
+//!   from the block's own `Controller`, `Size` and `Length`, kept until they change. The block
+//!   is declared `occludes: false` so that it isn't black inside: light passes a vault block as
+//!   it passes leaves (one level less), the faces are lit flat by the block's own cell (no
+//!   smooth lighting), and the blocks beside a vault draw their faces against it.
 //! - A block saves `Items` (Horizon's container) rather than Create's `Inventory`, and no
 //!   `LastKnownPos` (a vault moved by a contraption); nothing here moves a vault.
 //! - `ItemVaultItem.tryMultiPlace` (a whole layer of a wide vault placed at once) is not done.
@@ -35,11 +39,12 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
+use create_kinetics::rules::connected_textures as ct;
 use create_kinetics::rules::item_vault::{self as rules, Axis, Need, Part, Region, SLOTS};
 use create_kinetics::{Dir, Pos, looking};
 use crate::compat::{
     AnalogOutputEvent, BlockEntityContainerEvent, BlockEntityEvent, BlockEntityTickEvent,
-    BlockEntityTicksEvent, BlockStateId, Compound, DestroyBlockEvent, Flow, HasAnalogOutputEvent,
+    BlockEntitySubmitEvent, BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockStateId, Compound, DestroyBlockEvent, Flow, HasAnalogOutputEvent,
     Hooks, Host, ItemStack, LevelHost, ModBlockEntity, ModContainer, ServerTickEvent,
     ServerTickPhase, StateForPlacementEvent, Tag, UseItemOnEvent,
 };
@@ -191,15 +196,19 @@ fn solve<'a>(
 fn apply(host: &mut dyn Host, mut own: Option<(Pos, &mut ModBlockEntity)>, changes: Vec<Change>) {
     for (pos, part) in changes {
         let tags = part_tags(pos, &part);
-        match &mut own {
-            Some((at, entity)) if *at == pos => {
-                apply_tags(entity, &tags);
-            }
+        let changed = match &mut own {
+            Some((at, entity)) if *at == pos => apply_tags(entity, &tags),
             _ => {
+                let mut changed = false;
                 host.change_mod_block_entity(pos, &mut |entity| {
-                    apply_tags(entity, &tags);
+                    changed = apply_tags(entity, &tags);
                 });
+                changed
             }
+        };
+        // Clients draw the block's face from these (`update_tag`).
+        if changed {
+            host.block_entity_sync(pos);
         }
         // `notifyMultiUpdated` and `removeController`.
         let large = if part.large() { "true" } else { "false" };
@@ -233,8 +242,8 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
         };
         let own_changed = changes.iter().any(|(at, _)| *at == pos);
         apply(host, Some((pos, &mut *event.entity)), changes);
-        if !own_changed {
-            apply_tags(event.entity, &part_tags(pos, &part));
+        if !own_changed && apply_tags(event.entity, &part_tags(pos, &part)) {
+            host.block_entity_sync(pos);
         }
         return;
     }
@@ -548,6 +557,48 @@ impl Hooks for Vaults {
         if event.entity.id == ID {
             tick(host, event);
         }
+    }
+
+    /// What a client draws a block's faces from: the vault it belongs to. Every key is always sent
+    /// (a client merges the tag into what it has).
+    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        if event.entity.id != ID {
+            return None;
+        }
+        let nbt = &event.entity.nbt;
+        let mut tag = Compound::new();
+        let controller = read_pos(nbt).unwrap_or(event.pos);
+        tag.insert(CONTROLLER.into(), Tag::IntArray(controller.to_vec()));
+        tag.insert(SIZE.into(), Tag::Int(util::int(nbt, SIZE).max(1)));
+        tag.insert(LENGTH.into(), Tag::Int(util::int(nbt, LENGTH).max(1)));
+        Some(tag)
+    }
+
+    /// `ItemVaultCTBehaviour` through `CTModel`: each outer face with its piece of the connected
+    /// sheet, or the model's own texture when the jar's sheet isn't found. Nothing here reads
+    /// the time or the neighbours, so the geometry is kept until the block's data or state changes.
+    fn block_entity_submit(&self, host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
+        if event.block != ID {
+            return;
+        }
+        // A Ponder scene draws the block's own model too: these faces would fight with it.
+        if event.entity.nbt.contains_key(&crate::ponder::ANGLE.into()) {
+            return;
+        }
+        let Some(axis) = host.block_state_property(event.state, "axis").and_then(Axis::from_name) else {
+            return;
+        };
+        let large = host.block_state_property(event.state, "large") == Some("true");
+        let part = read_part(&event.entity.nbt, event.pos, axis);
+        let draw = &mut *event.draw;
+        for face in ct::vault_faces(event.pos, part.controller, axis, part.width, part.length, large) {
+            let q = face.quad;
+            if !host.draw_quad(draw, face.sprite, q.corners, q.uv, 0xFF_FFFF) {
+                let p = face.plain;
+                host.draw_quad(draw, face.original, p.corners, p.uv, 0xFF_FFFF);
+            }
+        }
+        draw.keep();
     }
 
     /// Prunes the blocks that stopped ticking (their chunk unloaded, or the block went).
