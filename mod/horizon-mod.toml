@@ -1,8 +1,8 @@
 id = "create_rs"
-name = "Create (Rust)"
+name = "Create"
 version = "0.1.7"
 description = "Create's rotating machines, rewritten in Rust for Horizon."
-authors = ["leanwrldd"]
+authors = ["saint"]
 api = "0.2"
 side = "both"
 capabilities = ["registries"]

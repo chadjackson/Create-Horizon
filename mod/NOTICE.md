@@ -3,7 +3,7 @@
 ## Create
 
 This mod is a Rust rewrite of [Create](https://github.com/Creators-of-Create/Create) for Horizon, by
-leanwrldd. It is not made or endorsed by the Create Team.
+saint (leanwrldd on GitHub). It is not made or endorsed by the Create Team.
 
 Create is by the Create Team / the Creators of Create. Its licence is in two parts:
 
