@@ -87,7 +87,7 @@ static NEAR: LazyLock<Mutex<HashMap<u128, Near>>> = LazyLock::new(Mutex::default
 static ACTING_FOR: Mutex<Option<u128>> = Mutex::new(None);
 
 /// The live plot's origin of the ship drawn by `anchor`.
-fn live_origin(host: &dyn Host, anchor: Pos) -> Option<Pos> {
+pub(crate) fn live_origin(host: &dyn Host, anchor: Pos) -> Option<Pos> {
     let id = super::ship_of_anchor(host, anchor)?;
     let ships = super::lock(&super::SHIPS);
     ships.get(&id)?.plot.as_ref().filter(|p| p.live).map(|p| p.origin)
@@ -169,7 +169,9 @@ enum Done {
 fn perform(host: &mut dyn Host, made: &Use) -> Done {
     let server = host.new_server();
     let Some(level) = server.level(&made.dimension) else { return Done::Refused };
-    let Some(fake) = server.fake_player(level, FAKE, FAKE_NAME) else { return Done::Refused };
+    // No stand-in during a player's own packet turn (the game refuses one while a player's state is swapped in): the
+    // use waits for the level tick.
+    let Some(fake) = server.fake_player(level, FAKE, FAKE_NAME) else { return Done::Busy };
     let stack = match &made.stack {
         Some(stack) => match events::stack_new(&*server, stack) {
             Some(stack) => Some(stack),
@@ -190,14 +192,19 @@ fn perform(host: &mut dyn Host, made: &Use) -> Done {
     let result = match result {
         Ok(result) => result,
         Err(mod_api::ActionRefused::Busy) => return Done::Busy,
-        Err(_) => return Done::Refused,
+        Err(refused) => {
+            eprintln!("simulated: a use on a ship at {:?} (eye {:?}) was refused: {refused:?}", made.cell, made.eye);
+            return Done::Refused;
+        }
     };
     let menu = matches!(result.outcome, mod_api::ActionOutcome::EffectBlocked(mod_api::FakeEffect::Menu));
     let held = result.held.as_ref().and_then(|stack| events::stack_old(&*server, stack));
     let other: Vec<ItemStack> = result.other.iter().filter_map(|stack| events::stack_old(&*server, stack)).collect();
     hand_back(host, made, held, other);
-    if menu {
-        open_menu(host, made);
+    // A menu the game didn't open for the player (a player without a connection) is refused: from the click, the
+    // storage route in `structure_click.rs` opens its own view of the plot's block entity instead.
+    if menu && !open_menu(host, made) {
+        return Done::Refused;
     }
     Done::Made
 }
@@ -257,14 +264,15 @@ fn has_item(host: &mut dyn Host, who: u128, item: &str) -> bool {
         .any(|stack| &*stack.item == item)
 }
 
-/// Opens the menu of the block entity in the plot cell for the player, and keeps them near it.
-fn open_menu(host: &mut dyn Host, made: &Use) {
-    let Some(plot) = plots::plot_of(made.cell) else { return };
+/// Opens the menu of the block entity in the plot cell for the player, and keeps them near it. False when it didn't
+/// open.
+fn open_menu(host: &mut dyn Host, made: &Use) -> bool {
+    let Some(plot) = plots::plot_of(made.cell) else { return false };
     // In the table before the menu opens: its still-valid check may come in the same tick.
     {
         let mut near = NEAR.lock().unwrap_or_else(PoisonError::into_inner);
         if near.len() >= MAX_NEAR && !near.contains_key(&made.who) {
-            return;
+            return false;
         }
         let entry = Near { dimension: made.dimension.clone(), plot, cell: made.cell, reach: made.reach, distance: made.distance };
         near.insert(made.who, entry);
@@ -279,6 +287,7 @@ fn open_menu(host: &mut dyn Host, made: &Use) {
     if !opened {
         NEAR.lock().unwrap_or_else(PoisonError::into_inner).remove(&made.who);
     }
+    opened
 }
 
 /// `Host::open_menu_with_input` for the stand-in, during a use it makes for a player: the player's view instead (a
@@ -321,8 +330,10 @@ pub fn level_tick(host: &mut dyn mod_api::ServerHost) {
     };
     let mut adapter = Adapter::Server(&mut *host);
     for made in waiting {
-        if Host::held_stack(&adapter, made.who) == made.held {
-            let _ = perform(&mut adapter, &made);
+        if Host::held_stack(&adapter, made.who) == made.held
+            && !matches!(perform(&mut adapter, &made), Done::Made)
+        {
+            eprintln!("simulated: a use on a ship at {:?} couldn't be made in the level tick either", made.cell);
         }
     }
     let dimension = Host::dimension(&adapter).to_owned();

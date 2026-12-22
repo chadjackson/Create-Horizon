@@ -67,14 +67,15 @@ pub fn holds(block: &str) -> bool {
 }
 
 /// A plunger's flight with no wind and nothing in its way: where it is after each tick, from `start` at `velocity`
-/// (blocks a tick), as the thrown type moves it (the move, then drag, then gravity). For the tests and the scene's
-/// expectations.
+/// (blocks a tick), as the thrown type moves it (`ThrowableProjectile.tick`: gravity, then drag, then the move; seen in
+/// the game: a level shot from 4.52 blocks up lands after 17 ticks 47.9 blocks out, this says 18 and 49.2). For the
+/// tests and the scene's expectations.
 pub fn flight(start: [f64; 3], velocity: [f64; 3], ticks: usize) -> Vec<[f64; 3]> {
     let (mut p, mut v) = (start, velocity);
     let mut out = Vec::with_capacity(ticks);
     for _ in 0..ticks {
+        v = [v[0] * DRAG, (v[1] - GRAVITY) * DRAG, v[2] * DRAG];
         p = [0, 1, 2].map(|i| p[i] + v[i]);
-        v = [v[0] * DRAG, v[1] * DRAG - GRAVITY, v[2] * DRAG];
         out.push(p);
     }
     out
@@ -229,6 +230,15 @@ mod tests {
         let path = flight([0.0, 1.5, 0.0], [f64::from(LAUNCH_SPEED), 0.0, 0.0], 40);
         let lands = path.iter().position(|p| p[1] <= 0.0).expect("it falls") + 1;
         assert!(lands > 5 && !lost([0.0, 1.5, 0.0], path[lands - 1], lands as i64), "{lands} {:?}", path[lands - 1]);
+    }
+
+    #[test]
+    fn a_level_shot_lands_where_the_game_put_it() {
+        // In the game: fired level from 4.52 blocks over a floor, the plunger landed after 17 ticks, 47.9 blocks out.
+        let path = flight([0.0, 4.52, 0.0], [f64::from(LAUNCH_SPEED), 0.0, 0.0], 60);
+        let lands = path.iter().position(|p| p[1] <= 0.0).expect("it falls") + 1;
+        assert_eq!(lands, 18);
+        assert!((path[lands - 1][0] - 49.15).abs() < 0.05, "{:?}", path[lands - 1]);
     }
 
     #[test]

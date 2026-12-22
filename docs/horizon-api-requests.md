@@ -15,6 +15,11 @@ the ship. The port uses them in `machines/airship/use_block.rs`. Still without a
 crafting table, an anvil, a stonecutter) at a position for a player, and a sign's editor; this is all the draft below
 would still ask for.
 
+**A note for the docs, not a request:** `host.fake_player` answers `None` while a player's own packet is being
+handled (a click's hook, with that player's state swapped in), which its documentation doesn't say; the port makes
+the use in the next level tick instead (`machines/airship/use_block.rs`). Worth a line in `fake_player`'s and
+`level_use_item_on_block`'s docs.
+
 **What:** a server call that does what a player's right click on `pos` (face, hand, hit point) would do, without the
 reach and line-of-sight checks: `Block.useItemOn` / `useWithoutItem`, and the menu it opens staying valid
 (`AbstractContainerMenu.stillValid`) while the player is far from `pos`.

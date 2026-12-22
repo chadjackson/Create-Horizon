@@ -124,6 +124,10 @@ impl Hooks for Shared {
     /// the block is gone, everything left in the slots goes to the player (the compat layer hands the slots back).
     fn menu_input_closed(&self, host: &mut dyn Host, event: &mut MenuInputClosedEvent<'_>) {
         let Some(open) = lock_views().remove(&event.window) else { return };
+        if let Some(cell) = open.plot {
+            close_plot_storage(host, &open, cell, event);
+            return;
+        }
         let Some(entity) = host.mod_block_entity(open.controller) else { return };
         let Some(live) = engine::live(&open.dimension, open.controller, &entity.nbt) else { return };
         let mut moving = live.moving.clone();
@@ -162,6 +166,46 @@ struct OpenStorage {
     local: Pos,
     name: String,
     slots: usize,
+    /// A live ship's block: its block entity in the ship's plot, which holds the items (the carried copy doesn't).
+    plot: Option<Pos>,
+}
+
+/// A live ship's chest view closes: the slots go back into the plot's block entity. What arrived there while the
+/// view was open (a hopper's items) fills the view's empty slots, which the compat layer hands to the player, and the
+/// rest drops at the player's chest on the ship. If the block is gone, the slots stay in the view: the player gets
+/// them.
+fn close_plot_storage(host: &mut dyn Host, open: &OpenStorage, cell: Pos, event: &mut MenuInputClosedEvent<'_>) {
+    let Some(Tag::Compound(mut data)) = host.block_entity_tag(&open.dimension, cell) else { return };
+    if host.block(cell) != open.name.as_str() {
+        return;
+    }
+    let arrived = stored_items(Some(&data), open.slots);
+    let mut entries = Vec::new();
+    for (index, slot) in event.slots.iter().enumerate().take(open.slots) {
+        if let Some(stack) = slot
+            && let Tag::Compound(mut tag) = util::stack_tag(stack)
+        {
+            tag.insert("Slot".into(), Tag::Byte(index as i8));
+            entries.push(Tag::Compound(tag));
+        }
+    }
+    data.insert("Items".into(), Tag::List(entries));
+    if !host.set_block_tag(&open.dimension, cell, Tag::Compound(data)) {
+        return;
+    }
+    for slot in event.slots.iter_mut().take(open.slots) {
+        *slot = None;
+    }
+    let mut back = arrived.into_iter().flatten();
+    for slot in event.slots.iter_mut() {
+        if slot.is_none() {
+            *slot = back.next();
+        }
+    }
+    for rest in back {
+        util::spawn_item(host, util::centre(open.controller), &rest, [0.0; 3], 10);
+    }
+    host.play_sound("minecraft:block.chest.close", util::centre(open.controller), BLOCKS, 0.5, 1.0);
 }
 
 static STORAGE_VIEWS: std::sync::Mutex<BTreeMap<i32, OpenStorage>> = std::sync::Mutex::new(BTreeMap::new());
@@ -821,14 +865,44 @@ fn open_storage(host: &mut dyn mod_api::ServerHost, dimension: &str, found: &Fou
     let Some(slots) = create_kinetics::rules::portable_interface::item_slots(&name).filter(|n| *n <= 54) else {
         return false;
     };
-    let items = stored_items(block.data.as_ref(), slots);
     let rows = slots.div_ceil(9).clamp(1, 6) as u8;
     let title = Text::literal(name.rsplit(':').next().unwrap_or(&name).replace('_', " "));
+    // A live ship's block is a real block in its plot: the view takes that block entity's items, never the carried
+    // copy's (which would give the same items twice).
+    let live = {
+        let adapter = Adapter::Server(&mut *host);
+        super::airship::use_block::live_origin(&adapter, found.controller)
+    };
+    if let Some(origin) = live {
+        let cell = create_kinetics::rules::airship_plot::to_plot(origin, local);
+        let mut adapter = Adapter::Server(&mut *host);
+        if Host::block(&adapter, cell) != name.as_str() {
+            return false;
+        }
+        let Some(Tag::Compound(data)) = Host::block_entity_tag(&mut adapter, dimension, cell) else { return false };
+        let items = stored_items(Some(&data), slots);
+        let mut emptied = data.clone();
+        emptied.insert("Items".into(), Tag::List(Vec::new()));
+        // Taken out first, so a view that opens never shows items the chest still holds.
+        if !Host::set_block_tag(&mut adapter, dimension, cell, Tag::Compound(emptied)) {
+            return false;
+        }
+        let Some(window) = Host::open_menu_with_input(&mut adapter, who, rows, title, items, 0..slots) else {
+            Host::set_block_tag(&mut adapter, dimension, cell, Tag::Compound(data));
+            return false;
+        };
+        let open = OpenStorage { dimension: dimension.to_owned(), controller: found.controller, local, name, slots, plot: Some(cell) };
+        lock_views().insert(window, open);
+        Host::play_sound(&mut adapter, "minecraft:block.chest.open", found.world, BLOCKS, 0.5, 1.0);
+        return true;
+    }
+    let items = stored_items(block.data.as_ref(), slots);
     let window = Host::open_menu_with_input(&mut Adapter::Server(&mut *host), who, rows, title, items, 0..slots);
     let Some(window) = window else { return false };
     block.data.get_or_insert_with(Compound::new).insert("Items".into(), Tag::List(Vec::new()));
     write(host, dimension, found.controller, moving);
-    lock_views().insert(window, OpenStorage { dimension: dimension.to_owned(), controller: found.controller, local, name, slots });
+    let open = OpenStorage { dimension: dimension.to_owned(), controller: found.controller, local, name, slots, plot: None };
+    lock_views().insert(window, open);
     Host::play_sound(&mut Adapter::Server(host), "minecraft:block.chest.open", found.world, BLOCKS, 0.5, 1.0);
     true
 }

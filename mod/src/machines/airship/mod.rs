@@ -1801,7 +1801,14 @@ pub fn clicked(host: &mut dyn Host, anchor: Pos, local: Pos, name: &str, who: u1
     // A live ship's burners and propellers are blocks in its plot: a click changes the block there.
     if let Some(origin) = ship.plot.as_ref().filter(|p| p.live).map(|p| p.origin) {
         let Some(block) = ship.moving.blocks.iter().find(|b| b.local == local) else { return false };
-        let mut state = block.state.clone();
+        // The block as it is now in the plot (a burner switched since assembly), not the carried copy's state.
+        let cell = plots::to_plot(origin, local);
+        let now = host
+            .level(host.dimension())
+            .and_then(|level| crate::compat::state_text(&*host, level, cell))
+            .map(|text| State::parse(&text))
+            .filter(|state| state.name == block.state.name);
+        let mut state = now.unwrap_or_else(|| block.state.clone());
         let line = if name == rules::BURNER && !wrench {
             let on = state.get("powered") != Some("true");
             state.set("powered", if on { "true" } else { "false" });
@@ -1814,7 +1821,7 @@ pub fn clicked(host: &mut dyn Host, anchor: Pos, local: Pos, name: &str, who: u1
             return false;
         };
         drop(ships);
-        engine::place_state(host, plots::to_plot(origin, local), &state);
+        engine::place_state(host, cell, &state);
         if let Some((key, english)) = line {
             say(host, who, key, english);
         }
