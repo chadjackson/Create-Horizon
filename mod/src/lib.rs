@@ -421,6 +421,12 @@ impl Hooks for Core {
         if matches!(block, Block::Shaft | Block::Cogwheel | Block::LargeCogwheel) {
             util::copy_bracket(&mut tag, &event.entity.nbt);
         }
+        // The wood a Water Wheel is made of (`WaterWheelBlockEntity.write`).
+        if block == Block::WaterWheel
+            && let Some(material) = util::get(&event.entity.nbt, machines::large_water_wheel::MATERIAL)
+        {
+            tag.insert(machines::large_water_wheel::MATERIAL.into(), material.clone());
+        }
         Some(tag)
     }
 
@@ -740,6 +746,9 @@ impl mod_api::Hooks for Mod {
             return mod_api::Flow::Cancel;
         }
         if let mod_api::Flow::Cancel = machines::structure_click::right_click_block(&mut host, event) {
+            return mod_api::Flow::Cancel;
+        }
+        if let mod_api::Flow::Cancel = machines::click_client::right_click_block(&host, event) {
             return mod_api::Flow::Cancel;
         }
         let flow = compat::events::right_click_block(host, event);

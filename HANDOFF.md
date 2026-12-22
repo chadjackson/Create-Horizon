@@ -457,7 +457,14 @@ Type-checked and unit-tested only; re-check in game:
      it came from: the game spins finished geometry about a pivot in the block's own cell, so the pivot now follows the
      section (`rules/ponder_pose.rs`); seen right in game (`native-11cd443-0ac8b34aed1b`).
    - `machines/schematic_view.rs` reads `Host::block_states()` too, which is empty: fixed on `fix/schematic-preview-colours`.
-   - A small Water Wheel never sends its `Material` to clients, so it always draws spruce (the Large one does).
+   - Planks clicked on a Water Wheel, small or large, change its wood (`large_water_wheel::apply_material`), and the small one
+     now sends its `Material` to clients. Seen in game on 2026-12-22 (`native-11cd443-21f50a5d8c65`): both wheels, the large
+     one through a structure block; the wood is kept over a restart.
+   - A block that takes a click with a block item (planks, casings) showed one fewer in a survival player's hand until the
+     inventory was next sent: the client predicted the item placed. `machines/click_client.rs` answers the click on the
+     client (`rules::click::block_takes`). Seen right with planks and with casings on a shaft, cogwheel and pipe; the belt
+     wasn't tried. A new block that takes a block item needs a line in that rule. The Bracket and Creative Crate still have
+     the gap.
    - The `create-new` test instance had a leftover resource pack, `resourcepacks/create_rs-assets`, from the old
      first-start-download experiment, turned on in `options.txt`; it shadows the package and the jar. Keep it off.
      The local branch `feat/first-start-download` is superseded by `[[jar]]`.
@@ -881,7 +888,8 @@ Differences and what to check in game:
 ## Connected textures 2026-12-03: Item Vault
 
 Seen in game on 2026-12-22 (`native-11cd443-0ac8b34aed1b`, daylight): a single vault, 1x1x3, 2x2x4 and 3x3x5 along z and 3x3x5 along x join and are lit.
-Not tried: breaking a block of one, the Wrench, two vaults side by side, a dark room, and a comparison with Create in Java. A play-test found that a merged 3x3 Item Vault looked like nine separate
+Breaking the front centre block of a 3x3x5 splits it into smaller vaults that draw as such; two side by side keep their borders; at night
+they are dim, not black. Not tried: the Wrench, and a comparison with Create in Java. A play-test found that a merged 3x3 Item Vault looked like nine separate
 blocks: the port drew no connected textures anywhere. The vault now draws Create's (`ItemVaultCTBehaviour`); casings, chassis and the
 Mechanical Crafter still don't (next steps below).
 
