@@ -6,6 +6,15 @@ works round a gap, the workaround is named, so a request can be dropped if the w
 
 ## 1. `mod API: use a block at a position on a player's behalf, beyond reach`
 
+**Not needed: the pinned SDK has it.** `PlayerRef::perform_action_scoped(host, PlayerAction::UseOn { .. },
+PlayerActionSetup::new(stack, eye, yaw, pitch, sneaking))` on a fake player (`host.fake_player`) makes the use in the
+ship's plot with the player's stack and hands back what it holds (`ScopedActionResult`); a menu it can't open
+(`ActionOutcome::EffectBlocked(FakeEffect::Menu)`) is opened for the player with `PlayerRef::open_menu(host,
+host.block_entity(level, pos))`; and the `block_interaction_range` hook keeps the menu valid while the player is near
+the ship. The port uses them in `machines/airship/use_block.rs`. Still without a call: opening a blockless menu (a
+crafting table, an anvil, a stonecutter) at a position for a player, and a sign's editor; this is all the draft below
+would still ask for.
+
 **What:** a server call that does what a player's right click on `pos` (face, hand, hit point) would do, without the
 reach and line-of-sight checks: `Block.useItemOn` / `useWithoutItem`, and the menu it opens staying valid
 (`AbstractContainerMenu.stillValid`) while the player is far from `pos`.

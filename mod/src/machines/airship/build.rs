@@ -6,8 +6,10 @@
 //! rebuilds the ship's body, and splits it if it comes apart (`resync`). Clicks reach here from `structure_click.rs`,
 //! which rays the player's look against the ships.
 //!
-//! `adapted`, for the README: the block is placed in its default state (no facing from the click), and only when
-//! the item's id is a block's (redstone dust, seeds and the like don't place); breaking ignores the tool's speed: a
+//! On a live ship a right click is first made by a stand-in player in the plot (`use_block.rs`), which places a block
+//! item as vanilla does; [`place`] is the fallback for a click the game refuses. `adapted`, for the README: here the
+//! block is placed in its default state (no facing from the click), and only when the item's id is a block's
+//! (redstone dust, seeds and the like don't place); breaking ignores the tool's speed: a
 //! survival player breaks a block in `hits_for` left clicks (two a unit of hardness), and nothing unbreakable breaks.
 
 use std::collections::HashMap;

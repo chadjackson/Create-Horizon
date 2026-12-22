@@ -125,7 +125,10 @@ dimension and puts nothing back.
 | A propeller is a kinetic block: it turns with the Create network on its shaft, also on a flying ship, and takes a stress impact of 4 | config (the impact) | done: a creative motor in the plot turns it at 128 RPM through a clutch |
 | A ship's blocks keep existing and working while it flies: they live in a storage plot near the world border, kept loaded, where machines, redstone and burners run as usual | docs ("remain completely interactable") | done: the plot goes live with all 160 blocks |
 | Clicking a burner, lever, door or other block on a flying ship uses the real block in the plot | docs | done for the burner and a lever (the lever closes a clutch in the plot) |
-| A right click with a block on a flying ship's block puts that block on the ship, in front of the face clicked (a sneaking click does it on a block that has a use of its own); a left click breaks a ship's block, its drops going to the player, and the ship grows, shrinks or splits with it | docs ("remain completely interactable"), assumed (default state; survival takes two left clicks a unit of hardness, whatever the tool) | done: stone placed on a hovering raft's top makes it 15 blocks; a creative left click breaks it, a survival one needs three for stone |
+| A right click with a block on a flying ship's block puts that block on the ship, in front of the face clicked (a sneaking click does it on a block that has a use of its own; on a live ship the stand-in below places it, with its facing; this port's own placement in the default state is kept for a click the game refuses); a left click breaks a ship's block, its drops going to the player, and the ship grows, shrinks or splits with it | docs ("remain completely interactable"), assumed (default state; survival takes two left clicks a unit of hardness, whatever the tool) | done: stone placed on a hovering raft's top makes it 15 blocks; a creative left click breaks it, a survival one needs three for stone |
+| A right click on any other block of a flying ship is the game's own use of it, made in the plot by a stand-in player that holds the player's stack, stands a block and a half back from the point clicked along the player's look turned into the ship's frame, and sneaks when the player sneaks: the block's use with the item, without it, then the item's own use (a water bucket fills a cauldron, a dye colours a sign, flint and steel lights a candle, a spring or rope is joined); a block item is placed as vanilla places it, with the facing the click gives. What the stand-in holds afterwards goes back into the player's hand and anything else to the player; a creative player's hand stays, and only an item they don't have yet is given (vanilla's `createFilledResult`) | docs ("remain completely interactable"), assumed (the stand-in, the 1.5 blocks; an adventure player uses blocks with an empty hand) | coded (`w4_shipuse.py`: the bucket and the furnace's facing) |
+| A block with a menu on a flying ship (a chest, a barrel, a furnace, a hopper, a brewing stand) opens it for the player, and it stays open while the player is within reach of the block where it is on the ship now (the reach, plus vanilla's 4 for an open container, from the eye to the block's box as the ship is turned); farther, it closes. The port's own views on a ship (a Toolbox's, a Frogport's) open for the player too | docs ("remain completely interactable") | coded (`w4_shipuse.py`: the chest opens, stays open, keeps what was moved, and closes 20 blocks away) |
+| A use the game refuses while a player's own turn runs (a guest's click) waits for the level tick, and is made then if the player still holds the same stack | assumed | coded |
 | A burner on a flying ship follows its redstone and its own state; a propeller follows its live speed | docs | done for the propeller (0 → 128 RPM as its clutch closes, back to 0 as it opens) |
 | A change in the plot rebuilds the drawn ship and its physics body; a ship that comes apart becomes several ships | docs ("Disconnected sections … will split off") | done for a change (a lever set in the plot stops the flying ship's propeller); splitting is coded |
 | The chunks under a flying ship stay loaded | assumed (needed to play) | coded |
@@ -320,14 +323,19 @@ at once, so the game's terrain reads cost more than these.) What changed:
 
 ## Differences from the original
 
-- **Using a block on a flying ship** that opens a menu, or uses the held item on it (a bucket, a dye), doesn't work:
-  Horizon has no call to use a block, or open its menu, at a far position on a player's behalf. Clicks that only
-  change a block's state (burners, levers, doors, a wrench on a propeller) do work, as do placing and breaking
-  (below). A burner's or vent's value panel is set before assembly (or in the plot); on a flying ship it isn't
-  reachable yet.
-- **Placing and breaking on a flying ship** are this port's: a block goes in its default state (no facing from the
-  click), only items whose id is a block's place (not redstone dust or seeds), and breaking ignores the tool: a
-  survival player breaks a block in two left clicks a unit of its hardness.
+- **Using a block on a flying ship** is made where its real block is, in the ship's plot, by a stand-in player (a
+  connectionless fake) on the player's behalf, and a menu it opens is opened for the player. What still differs: a
+  block with a menu but no block entity (a crafting table, an anvil, a stonecutter, a loom, a grindstone, a
+  cartography, smithing or enchanting table) opens nothing on a flying ship, and a sign's editor doesn't open (a dye
+  or glow ink on a sign works); the use's sounds and particles are made in the plot, where nobody hears or sees them;
+  the stand-in's statistics and advancements are its own, not the player's; an adventure player uses a ship's blocks
+  with an empty hand. A ship too wide for a plot (no live plot) keeps the older behaviour: a chest opens a view of its
+  carried slots, and other blocks take the click and do nothing. A burner's or vent's value panel is set before
+  assembly (or in the plot); on a flying ship it isn't reachable yet.
+- **Placing and breaking on a flying ship:** a block is placed by the stand-in as vanilla places it, facing and all;
+  only a click the game refuses falls back to this port's own placement (the default state, block items only).
+  Breaking is this port's and ignores the tool: a survival player breaks a block in two left clicks a unit of its
+  hardness.
 - **A Propeller Bearing's sails turn as drawn only:** on a ship they are drawn turning, but they collide and weigh where
   they were assembled; in the world a bearing doesn't turn them. Symmetric Sails don't yet give the drag they give in
   flight.
@@ -350,8 +358,8 @@ at once, so the game's terrain reads cost more than these.) What changed:
 - **Water:** the push and the drag are this port's model (nothing published measures the original's); a block's
   submersion is read at its centre, so a turned ship is approximate, and flowing water counts as still water. The
   mods' block tooltip of physical properties ("Properties:", the weight class, "Slippery", "Fragile") isn't shown.
-- **Placement:** blocks are placed in their default state. The assembler always stands on the floor facing north, and
-  a propeller points up until set by a command or wrench.
+- **Placement:** the assembler always stands on the floor facing north, and a propeller points up until set by a
+  command or wrench (when set with a command; placed by a player they face as vanilla's placement says).
 - **Offroad:** the Borehead Bearing's structure isn't solid to players and its wheels don't turn on their own (they
   are drawn as their placeholder block); its storage is reached through a one-slot window in the bearing. A tire
   is drawn as a placeholder ring (the mod's model with the player's art pack) and has
@@ -371,8 +379,8 @@ at once, so the game's terrain reads cost more than these.) What changed:
 
 ## Plan
 
-1. **Live ships** (in place; placing and breaking on a flying ship are coded; using a block's menu there waits for a
-   Horizon API).
+1. **Live ships** (in place; placing, breaking and using a block on a flying ship are coded, menus too; a block
+   with a menu but no block entity, such as a crafting table, and a sign's editor are what's left).
 2. **Data and environment.** Done: recipes and tags, drag, burner redstone, real collision shapes for a ship's blocks,
    physics block properties and floating materials as data (mass, volume, friction, restitution, fragile, levitite
    and end stone), water buoyancy and drag, the burner's and the vent's value panels, and the value panels of

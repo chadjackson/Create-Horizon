@@ -27,6 +27,7 @@ pub mod diagram;
 mod fragile;
 pub mod build;
 pub mod plot;
+pub mod use_block;
 mod water;
 #[cfg(test)]
 mod bench;
