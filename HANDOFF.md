@@ -445,8 +445,21 @@ Type-checked and unit-tested only; re-check in game:
    - `mod/NOTICE.md` still calls the refitted block states and Ponder's scene blocks All Rights Reserved. The scenes no
      longer embed blocks, and the registry reviewer reads Create's `src/generated/` block states as MIT: fix the
      wording in the next release.
-   - In Ponder scenes, shafts, cogwheels, gearboxes, belts and the Hose Pulley don't draw (they do in the world;
-     already so in 0.1.7's earlier builds).
+   - In Ponder scenes, shafts, cogwheels, gearboxes, belts and the Hose Pulley didn't draw. Fixed; shafts, cogwheels, gearboxes
+     and motors seen right in game on 2026-12-22 (`native-11cd443-a31c989d7a7f`). Two causes. A block the scene draws itself stood in the scene as `minecraft:barrier`, and Horizon
+     asks only the parts of a scene block's own state to draw its block entity; the stand-in is now a belt state (empty
+     model) marked in its data (`ponder/render.rs`, `PROXY`, `is_stand_in`). And scene states were looked up in
+     `Host::block_states()`, which the compatibility layer answers with nothing, so every block had its default state;
+     they are now named as `/setblock` does (`create:shaft[axis=x]`). A machine in a moving section also draws its own
+     parts. That build then showed belts and tank fluids as noise: Horizon's terrain models and fluid boxes name a layer of
+     the world's textures, and a scene is drawn with the GUI's atlas. In a scene (`BlockEntityDraw::in_scene`) a belt is
+     now its plain model (it doesn't scroll, isn't dyed, and an andesite casing looks brass) and a fluid a box of its still
+     sprite. Pipes also had no arms (`fluid_pipe_attachments::scene_rims` works them out from the scene's blocks) and the
+     Hose Pulley's hose never moved (`hose_pulley::scene_offset`). These four were seen right
+     in game (`native-11cd443-899fa57d18c8`). Turning parts of a block that slides or turns with its section circled the place
+     it came from: the game spins finished geometry about a pivot in the block's own cell, so the pivot now follows the
+     section (`rules/ponder_pose.rs`); seen right in game (`native-11cd443-0ac8b34aed1b`).
+   - `machines/schematic_view.rs` reads `Host::block_states()` too, which is empty: fixed on `fix/schematic-preview-colours`.
    - A small Water Wheel never sends its `Material` to clients, so it always draws spruce (the Large one does).
    - The `create-new` test instance had a leftover resource pack, `resourcepacks/create_rs-assets`, from the old
      first-start-download experiment, turned on in `options.txt`; it shadows the package and the jar. Keep it off.

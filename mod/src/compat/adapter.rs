@@ -763,6 +763,9 @@ impl Host for Adapter<'_> {
         draw.ctx().text(text, at, color, glowing, (outline != 0).then_some(outline)).unwrap_or(0.0)
     }
     fn draw_terrain_model(&self, draw: &mut BlockEntityDraw, model_name: &str, options: NativeModelRenderOptions<'_>) -> bool {
+        if draw.in_scene {
+            return false;
+        }
         let Some(handle) = model(model_name) else { return false };
         let mut new = mod_api::TerrainModelOptions::default();
         new.material = match options.material {
@@ -790,6 +793,9 @@ impl Host for Adapter<'_> {
         bounds: [f32; 6],
         options: NativeFluidRenderOptions,
     ) -> bool {
+        if draw.in_scene {
+            return false;
+        }
         let Some(host) = self.base() else { return false };
         let Some(key) = host.fluid_key(&stack.fluid) else { return false };
         let mut new = mod_api::FluidBoxOptions::new(options.render_bottom, options.uv_shrink_ratio);

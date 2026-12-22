@@ -425,6 +425,10 @@ impl Hooks for Core {
     }
 
     fn block_entity_submit(&self, host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
+        // A Ponder scene's stand-in is a belt by its state only: `ponder` draws what it stands for.
+        if ponder::is_stand_in(&event.entity.nbt) {
+            return;
+        }
         Self::draw_entity(host, event.draw, event.block, event.pos, event.state, event.entity);
     }
 

@@ -126,6 +126,7 @@ pub mod ponder_entities;
 pub mod ponder_fluid;
 pub mod ponder_grind;
 pub mod ponder_particles;
+pub mod ponder_pose;
 pub mod ponder_stabilize;
 pub mod ponder_station;
 pub mod ponder_structure;
