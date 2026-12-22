@@ -442,9 +442,6 @@ Type-checked and unit-tested only; re-check in game:
 ## Next steps
 
 0. Known since beta4:
-   - `mod/NOTICE.md` still calls the refitted block states and Ponder's scene blocks All Rights Reserved. The scenes no
-     longer embed blocks, and the registry reviewer reads Create's `src/generated/` block states as MIT: fix the
-     wording in the next release.
    - In Ponder scenes, shafts, cogwheels, gearboxes, belts and the Hose Pulley didn't draw. Fixed; shafts, cogwheels, gearboxes
      and motors seen right in game on 2026-12-22 (`native-11cd443-a31c989d7a7f`). Two causes. A block the scene draws itself stood in the scene as `minecraft:barrier`, and Horizon
      asks only the parts of a scene block's own state to draw its block entity; the stand-in is now a belt state (empty

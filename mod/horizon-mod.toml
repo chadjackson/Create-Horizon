@@ -10,7 +10,7 @@ capabilities = ["registries"]
 # `create_rs` because the registry keeps `create` for an earlier, archived port (Delete228's).
 namespaces = ["create"]
 
-# Create's own art (models, textures, sounds, block states, language text) is All Rights Reserved, so the package
+# Create's own art (models, textures, sounds, language text) is All Rights Reserved, so the package
 # doesn't carry it: the launcher layers it from the player's own copy of Create's jar, fetched from Modrinth by this
 # exact hash on first use (horizon docs: reference/manifest.md, "Original Java jar layers"). `take` keeps Create's
 # data/ (the package has its own) and other namespaces out; a jar that takes no data/ is needed on clients only.
