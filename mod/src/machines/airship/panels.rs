@@ -20,10 +20,12 @@
 //! - **The click itself** on a ship's panel is taken by the panel (`structure_click.rs` asks [`takes_click`] first), as
 //!   `value_box::right_click` takes it in the world: a burner's panel doesn't light the burner.
 //!
-//! Differences, for the README: only number and option boxes are reachable on a ship; a filter slot on a ship's block
-//! (a Smart Chute's, a Brass Funnel's) is not (its item isn't drawn there either), and a click on it does what a click on
-//! the block does. A box's `fact:` conditions (a chute's or funnel's neighbours, a tunnel's sides) read as unset on a
-//! ship's client copy. The value shown may lag the server's by up to [`READ_EVERY`] ticks when something else changes it.
+//! - **A filter slot** on a ship's block (a Smart Chute's, a Brass Funnel's, a Deployer's) works as in the world: a click
+//!   with an item sets it, an empty hand clears it, holding the button sets its amount where it has one. Its item comes
+//!   with the news, and is drawn on the ship ([`draw_filters`]).
+//!
+//! Differences, for the README: the value and filter shown may lag the server's by up to [`READ_EVERY`] ticks when
+//! something other than a player's setting changes them.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -40,12 +42,12 @@ use create_kinetics::{Dir, Pos};
 use glam::DVec3;
 
 use crate::compat::{
-    Compound, Hooks, Host, HudEvent, NativeScreenKind, NativeServerPlayer, NetFromClientEvent, NetFromServerEvent,
-    PlayerTickEvent, Tag, WorldPrimitivesEvent,
+    BlockEntityDraw, Compound, Hooks, Host, HudEvent, NativeScreenKind, NativeServerPlayer, NetFromClientEvent, NetFromServerEvent,
+    PlayerTickEvent, Tag, WorldPrimitivesEvent, parse_snbt,
 };
 use crate::machines::contraption as engine;
 use crate::machines::value_box::{self as vb, Hit};
-use crate::machines::value_box_draw::{Shown, draw_shown, hud_of};
+use crate::machines::value_box_draw::{Shown, draw_filter, draw_shown, hud_of};
 use crate::util;
 
 use super::{ANCHOR, NEWS_RANGE, SHIPS, latest, lock, to_dquat};
@@ -115,7 +117,11 @@ fn read_news(host: &dyn Host, dimension: &str, anchor: Pos, origin: Pos, now: i6
             .filter(|key| util::has(&entity.nbt, key))
             .map(|key| (key.to_owned(), crate::int(&entity.nbt, key)))
             .collect();
-        panels.push(CellPanels { local, values });
+        let mut cell = CellPanels { local, values, filters: String::new() };
+        if table::boxes(&name).iter().any(BoxDef::is_filter) {
+            read_filters(host, at, &name, &entity.nbt, &mut cell);
+        }
+        panels.push(cell);
     }
     panels.sort_by_key(|c| c.local);
     let bytes = if panels.is_empty() { Vec::new() } else { rules::encode_news(anchor, &panels) };
@@ -125,6 +131,28 @@ fn read_news(host: &dyn Host, dimension: &str, anchor: Pos, origin: Pos, now: i6
         news.retain(|_, n| now - n.time <= 2 * RESEND);
     }
     news.insert(anchor, News { dimension: dimension.to_owned(), time: now, bytes, hash });
+}
+
+/// What a block with a filter slot adds to its news: its amount, the facts its boxes ask of its neighbours, its items.
+fn read_filters(host: &dyn Host, at: Pos, name: &str, nbt: &Compound, cell: &mut CellPanels) {
+    if util::has(nbt, vb::FILTER_AMOUNT) {
+        cell.values.push((vb::FILTER_AMOUNT.to_owned(), crate::int(nbt, vb::FILTER_AMOUNT)));
+        cell.values.push((vb::UP_TO.to_owned(), i32::from(util::boolean(nbt, vb::UP_TO))));
+    }
+    vb::with_props(host, at, name, |p, _| {
+        cell.values.extend(rules::FACTS.iter().filter(|fact| p.flag(fact)).map(|fact| ((*fact).to_owned(), 1)));
+    });
+    let mut items = Compound::new();
+    for key in [vb::FILTER, vb::FILTERS] {
+        if let Some(Tag::Compound(c)) = util::get(nbt, key)
+            && !c.is_empty()
+        {
+            items.insert(key.into(), Tag::Compound(c.clone()));
+        }
+    }
+    if !items.is_empty() {
+        cell.filters = crate::machines::display_link_target::to_snbt(&Tag::Compound(items));
+    }
 }
 
 /// Sends the acting player the panels of the live ships near it that changed (or are due again).
@@ -211,8 +239,12 @@ fn eye_of(player: &NativeServerPlayer) -> [f64; 3] {
 /// `ValueSettingsPacket.handle` for a ship's block: checked, then written into the block in the plot. `Ok(true)` when
 /// it changed the value, `Ok(false)` when it was that already; `Err` says why it was refused.
 fn handle(host: &mut dyn Host, player: &NativeServerPlayer, message: ShipPanelMessage) -> Result<bool, &'static str> {
-    // A short click on a number's or option's box does nothing (filters aren't reachable on a ship).
-    let ShipPanelMessage::Set { anchor, local, net_id, side, row, value } = message else { return Ok(false) };
+    let (anchor, local, net_id, side, settings) = match message {
+        ShipPanelMessage::Short { anchor, local, net_id, side } => (anchor, local, net_id, side, None),
+        ShipPanelMessage::Set { anchor, local, net_id, side, row, value } => {
+            (anchor, local, net_id, side, Some(board::Settings { row, value }))
+        }
+    };
     let side = Dir::ALL.get(usize::from(side)).copied().ok_or("no such face")?;
     if !vb::can_interact(player) {
         return Err("sneaking, or in adventure or spectator mode");
@@ -228,11 +260,23 @@ fn handle(host: &mut dyn Host, player: &NativeServerPlayer, message: ShipPanelMe
         return Err("the plot doesn't hold that block, or it has no panel");
     }
     let def = vb::with_props(&*host, at, &block, |p, nbt| {
-        nbt?;
-        table::boxes(&block).iter().find(|d| d.net_id == net_id && !d.is_filter() && (d.active)(p) && d.slot.exists(p, side))
+        let nbt = nbt?;
+        let def = table::boxes(&block).iter().find(|d| d.net_id == net_id && (d.active)(p) && d.slot.exists(p, side))?;
+        Some((def, vb::takes_board(def, p, &vb::values_of(&*host, nbt, def, side))))
     });
-    let def = def.ok_or("no such panel on that face")?;
-    let changed = vb::store_settings(host, at, &block, def, side, board::Settings { row, value });
+    let (def, takes_board) = def.ok_or("no such panel on that face")?;
+    let Some(settings) = settings else {
+        // A short click: a filter slot's (one with an amount waits for the button to come up); nothing for a number.
+        if def.is_filter() {
+            vb::short_click(host, player, at, def, side);
+            lock(&DIRTY).insert(anchor);
+        }
+        return Ok(def.is_filter());
+    };
+    if !takes_board {
+        return Err("that filter slot has no amount");
+    }
+    let changed = vb::store_settings(host, at, &block, def, side, settings);
     if changed {
         vb::feedback_at(host, centre);
         lock(&DIRTY).insert(anchor);
@@ -243,13 +287,29 @@ fn handle(host: &mut dyn Host, player: &NativeServerPlayer, message: ShipPanelMe
 /// The numbers the panels of the block at `at` hold now (`key value`, a box's start where it was never set).
 fn values_line(host: &dyn Host, at: Pos, block: &str) -> String {
     let Some(entity) = host.mod_block_entity(at) else { return "(no block entity)".to_owned() };
-    let words: Vec<String> = vb::with_props(host, at, block, |p, _| {
+    let mut words: Vec<String> = vb::with_props(host, at, block, |p, _| {
         table::boxes(block)
             .iter()
-            .filter(|d| !d.is_filter() && (d.active)(p))
-            .filter_map(|d| Some(format!("{} {}", d.key()?, vb::values_of(host, &entity.nbt, d, Dir::North).scroll)))
+            .filter(|d| (d.active)(p))
+            .flat_map(|d| {
+                // A filter slot's items (each of a tunnel's sides) and its amount, where it has one.
+                let sides: &[Dir] = if d.slot.sided() { &Dir::ALL } else { &[Dir::Up] };
+                sides.iter().filter_map(|&side| {
+                    let values = vb::values_of(host, &entity.nbt, d, side);
+                    let Some(key) = d.key() else {
+                        let item = vb::filter_item(&entity.nbt, d, side)?.item;
+                        if !d.shows_count(p) {
+                            return Some(format!("filter {item}"));
+                        }
+                        return Some(format!("filter {item} x{}{}", values.count, if values.up_to { " up to" } else { "" }));
+                    };
+                    (side == sides[0]).then(|| format!("{key} {}", values.scroll))
+                }).collect::<Vec<_>>()
+            })
             .collect()
     });
+    // A slot on several faces holds one filter.
+    words.dedup();
     if words.is_empty() { "(no panel)".to_owned() } else { words.join(", ") }
 }
 
@@ -324,11 +384,11 @@ pub fn command(host: &mut dyn Host, who: u128, rest: &str) -> String {
 }
 
 /// `ValueSettingsInputHandler.onBlockActivated` for a ship's block (server, from `structure_click::handle`): whether the
-/// click `hit` on block `name` of the ship at `anchor` lands on one of its number or option boxes, which then takes it
-/// (nothing happens until the client's board answers). A sneaking player, or one in adventure or spectator mode, clicks
-/// the block instead.
+/// click `hit` on block `name` of the ship at `anchor` lands on one of its boxes, which then takes it: a filter slot
+/// with no amount acts at once, any other box waits for what the client says (its board, or a short click). A sneaking
+/// player, or one in adventure or spectator mode, clicks the block instead.
 pub fn takes_click(host: &mut dyn Host, anchor: Pos, name: &str, hit: &RayHit, who: u128) -> bool {
-    if !table::boxes(name).iter().any(|d| !d.is_filter()) {
+    if !table::has_boxes(name) {
         return false;
     }
     let Some(player) = host.server_players().into_iter().find(|p| p.uuid == who) else { return false };
@@ -341,7 +401,17 @@ pub fn takes_click(host: &mut dyn Host, anchor: Pos, name: &str, hit: &RayHit, w
     }
     let at = plots::to_plot(origin, hit.local);
     let point = rules::in_block(hit.point, hit.local);
-    vb::with_props(&*host, at, name, |p, _| table::hit_box(name, p, hit.face, point).is_some_and(|d| !d.is_filter()))
+    let found = vb::with_props(&*host, at, name, |p, nbt| {
+        let def = table::hit_box(name, p, hit.face, point)?;
+        Some((def, nbt.is_some_and(|nbt| vb::takes_board(def, p, &vb::values_of(&*host, nbt, def, hit.face)))))
+    });
+    let Some((def, takes_board)) = found else { return false };
+    // A held button sets a filter once: its repeats, the hand empty by then, would clear it.
+    if def.is_filter() && !takes_board && !util::held_click(&*host, who, at) {
+        vb::short_click(host, &player, at, def, hit.face);
+        lock(&DIRTY).insert(anchor);
+    }
+    true
 }
 
 // --- the client ------------------------------------------------------------------------------------------------------
@@ -357,6 +427,13 @@ fn received(data: &[u8]) {
             let mut nbt = Compound::new();
             for (key, value) in c.values {
                 nbt.insert(key.as_str().into(), Tag::Int(value));
+            }
+            if !c.filters.is_empty()
+                && let Ok((Tag::Compound(items), _)) = parse_snbt(&c.filters)
+            {
+                for (key, value) in items.iter() {
+                    nbt.insert(key.clone(), value.clone());
+                }
             }
             (c.local, nbt)
         })
@@ -390,7 +467,7 @@ pub fn looked(host: &dyn Host) -> Option<ShipLooked> {
         return None;
     }
     let hit = host.new_client().and_then(crate::machines::structure_click::aimed_structure)?;
-    if !table::boxes(&hit.name).iter().any(|d| !d.is_filter()) || host.block(hit.controller) != ANCHOR {
+    if !table::has_boxes(&hit.name) || host.block(hit.controller) != ANCHOR {
         return None;
     }
     let nbt = lock(&CLIENT).get(&hit.controller)?.get(&hit.local).cloned().unwrap_or_default();
@@ -401,22 +478,23 @@ pub fn looked(host: &dyn Host) -> Option<ShipLooked> {
     Some(ShipLooked { anchor: hit.controller, local: hit.local, block: hit.name, state, hit: Hit { side: hit.face, local }, nbt })
 }
 
-/// What a box of a ship's block reads of the block: its state's properties from the client's copy (no `fact:`s).
-fn with_state<R>(state: &State, f: impl FnOnce(&Props) -> R) -> R {
+/// What a box of a ship's block reads of the block: its state's properties from the client's copy, and the `fact:`s the
+/// server told (`nbt`).
+fn with_state<R>(state: &State, nbt: &Compound, f: impl FnOnce(&Props) -> R) -> R {
     let get = |key: &str| -> Option<String> {
-        if key.starts_with("fact:") { None } else { state.get(key).map(str::to_owned) }
+        if key.starts_with("fact:") { Some(util::has(nbt, key).to_string()) } else { state.get(key).map(str::to_owned) }
     };
     f(&Props::new(&state.name, &get))
 }
 
-/// The number and option boxes of the ship's block looked at that are there on the face looked at
+/// The boxes of the ship's block looked at that are there on the face looked at
 /// (`value_box_draw::shown` for a ship's block).
 pub fn shown(host: &dyn Host, looked: &ShipLooked) -> Vec<Shown> {
     let side = looked.hit.side;
-    with_state(&looked.state, |p| {
+    with_state(&looked.state, &looked.nbt, |p| {
         table::boxes(&looked.block)
             .iter()
-            .filter(|def| !def.is_filter() && (def.active)(p) && def.slot.exists(p, side))
+            .filter(|def| (def.active)(p) && def.slot.exists(p, side))
             .filter_map(|def| {
                 let pose = def.slot.pose(p, side)?;
                 let values = vb::values_of(host, &looked.nbt, def, side);
@@ -425,7 +503,7 @@ pub fn shown(host: &dyn Host, looked: &ShipLooked) -> Vec<Shown> {
                     pose,
                     hovered: def.slot.test_hit(p, side, looked.hit.local),
                     counts: vb::takes_board(def, p, &values),
-                    filter: None,
+                    filter: def.is_filter().then(|| vb::filter_item(&looked.nbt, def, side)).flatten(),
                     values,
                 })
             })
@@ -437,8 +515,35 @@ pub fn shown(host: &dyn Host, looked: &ShipLooked) -> Vec<Shown> {
 /// box as shown.
 pub fn board_target(host: &dyn Host) -> Option<(Pos, Pos, Dir, Shown)> {
     let looked = looked(host)?;
-    let item = shown(host, &looked).into_iter().find(|s| s.hovered && matches!(s.def.kind, Kind::Value { .. }))?;
+    let item = shown(host, &looked).into_iter().find(|s| s.hovered && (s.counts || matches!(s.def.kind, Kind::Value { .. })))?;
     Some((looked.anchor, looked.local, looked.hit.side, item))
+}
+
+/// `FilteringRenderer.renderOnBlockEntity` for a ship's blocks: the items on their filter slots, in the ship's frame
+/// (`draw.rs`). `blocks` are the ship's blocks with a filter slot.
+pub(super) fn draw_filters(host: &dyn Host, draw: &mut BlockEntityDraw, anchor: Pos, blocks: &[(Pos, State)]) {
+    let told: Vec<(&(Pos, State), Compound)> = {
+        let table = lock(&CLIENT);
+        let Some(cells) = table.get(&anchor) else { return };
+        let holds = |nbt: &Compound| util::has(nbt, vb::FILTER) || util::has(nbt, vb::FILTERS);
+        blocks.iter().filter_map(|b| Some((b, cells.get(&b.0).filter(|nbt| holds(nbt))?.clone()))).collect()
+    };
+    for ((local, state), nbt) in told {
+        for def in table::boxes(&state.name).iter().filter(|def| def.is_filter()) {
+            let sides: &[Dir] = if def.slot.sided() { &Dir::ALL } else { &[Dir::Up] };
+            for &side in sides {
+                let Some(stack) = vb::filter_item(&nbt, def, side) else { continue };
+                let pose = with_state(state, &nbt, |p| {
+                    if (def.active)(p) && def.slot.exists(p, side) { def.slot.pose(p, side) } else { None }
+                });
+                let Some(pose) = pose else { continue };
+                draw.push();
+                draw.translate(local.map(|v| v as f32));
+                draw_filter(host, draw, &pose, &stack);
+                draw.pop();
+            }
+        }
+    }
 }
 
 /// Where a point of the block `local` (its own frame, 0 to 1 across it) of the ship at `anchor` is drawn at time `t`,
@@ -530,10 +635,24 @@ mod tests {
     #[test]
     fn a_ships_burner_panel_is_found_from_its_state() {
         let state = State::new(create_kinetics::rules::airship::BURNER);
-        let looked = |side: Dir, local: Vec3| with_state(&state, |p| table::hit_box(&state.name, p, side, local).map(|d| d.net_id));
+        let looked = |side: Dir, local: Vec3| with_state(&state, &Compound::new(), |p| table::hit_box(&state.name, p, side, local).map(|d| d.net_id));
         // Its four sides, in the middle; not its top.
         assert_eq!(looked(Dir::North, [0.5, 0.5, 0.0]), Some(0));
         assert_eq!(looked(Dir::East, [1.0, 0.5, 0.5]), Some(0));
         assert_eq!(looked(Dir::Up, [0.5, 1.0, 0.5]), None);
+    }
+
+    #[test]
+    fn a_ships_funnel_shows_its_amount_when_the_server_says_so() {
+        let mut state = State::new("create:brass_belt_funnel");
+        state.set("facing", "north");
+        state.set("shape", "retracted");
+        let counts = |nbt: &Compound| {
+            with_state(&state, nbt, |p| table::boxes(&state.name).iter().any(|d| d.is_filter() && d.shows_count(p)))
+        };
+        let mut told = Compound::new();
+        assert!(!counts(&told));
+        told.insert("fact:belt_below".into(), Tag::Int(1));
+        assert!(counts(&told));
     }
 }

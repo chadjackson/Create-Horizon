@@ -25,7 +25,7 @@ use super::display_link;
 use super::gui_draw::{blit, blit_all};
 use super::train_net as net;
 
-const MOD: &str = "create";
+const MOD: &str = crate::MOD_ID;
 pub const OPEN_CHANNEL: &str = "create:display_link_open";
 pub const EDIT_CHANNEL: &str = "create:display_link_edit";
 

@@ -386,7 +386,7 @@ pub(crate) fn render_gui_post(host: &dyn mod_api::ClientHost, event: &mut mod_ap
     }
     let Some(camera) = host.camera() else { return };
     // The target's centre in the camera's own frame: right, up and forward (`yaw` 0 looks south).
-    let eye = [camera.position[0], camera.position[1] + f64::from(camera.eye_height), camera.position[2]];
+    let eye = camera.position;
     let d = [
         f64::from(last[0]) + 0.5 - eye[0],
         f64::from(last[1]) + 0.5 - eye[1],

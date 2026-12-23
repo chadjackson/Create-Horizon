@@ -17,7 +17,7 @@ use create_kinetics::rules::value_box_blocks::{self as table, BoxDef, Kind};
 use create_kinetics::rules::value_box_board::{self as board, Behaviour, Values};
 use create_kinetics::{Axis, Dir, Pos};
 use crate::compat::{
-    BlockEntitySubmitEvent, DisplayContext, Hooks, Host, HudEvent, ItemStack, NativeScreenKind, WorldPrimitivesEvent,
+    BlockEntityDraw, BlockEntitySubmitEvent, DisplayContext, Hooks, Host, HudEvent, ItemStack, NativeScreenKind, WorldPrimitivesEvent,
 };
 
 use super::value_box::{self as vb, Hit};
@@ -249,7 +249,7 @@ impl Hooks for Draw {
                     event.draw.still();
                     drawn = true;
                 }
-                draw_filter(host, event, &pose, &stack);
+                draw_filter(host, &mut *event.draw, &pose, &stack);
             }
         }
     }
@@ -257,12 +257,11 @@ impl Hooks for Draw {
 
 /// `ValueBoxRenderer.renderItemIntoValueBox`: the box's pose, then the item at a flat item's half size (a block item
 /// at the box's size) nudged to the front for the few thin blocks Create names.
-fn draw_filter(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>, pose: &Pose, stack: &ItemStack) {
+pub(crate) fn draw_filter(host: &dyn Host, draw: &mut BlockEntityDraw, pose: &Pose, stack: &ItemStack) {
     let block_item = host.default_state(&stack.item).is_some();
     let scale = (if block_item { 1.0 } else { 0.5 }) + 1.0 / 64.0;
     let nudge = if nudged(&stack.item) { -0.1 } else { 0.0 };
     let z = (if block_item { 0.0 } else { -0.15 }) + nudge;
-    let draw = &mut *event.draw;
     draw.push();
     draw.translate([pose.offset[0] as f32, pose.offset[1] as f32, pose.offset[2] as f32]);
     for (axis, degrees) in &pose.rotations {

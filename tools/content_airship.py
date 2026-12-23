@@ -874,6 +874,7 @@ names["simulated"].update({
     "simulated.merging_glue.first": "First face selected",
     "simulated.rope.same_block": "Same block position!",
     "simulated.rope.out_of_range": "Out of range!",
+    "simulated.keyinfo.rotate_mode": "Physics Staff Rotate Mode",
     "simulated.physics_staff.dragging": "Dragging",
     "simulated.physics_staff.locked": "Locked in place",
     "simulated.physics_staff.released": "Released",

@@ -72,6 +72,10 @@ pub fn hit(host: &mut dyn Host, anchor: Pos, local: Pos, who: u128) -> bool {
     if player.game_mode == util::SPECTATOR {
         return false;
     }
+    // A left click with the staff locks the ship (`joints/staff.rs`).
+    if host.held_stack(who).is_some_and(|s| &*s.item == create_kinetics::rules::airship_joints::STAFF) {
+        return false;
+    }
     let Some(cell) = plot_cell(&*host, anchor, local) else { return false };
     let name = host.block(cell);
     if is_air(&name) || name == super::ANCHOR {

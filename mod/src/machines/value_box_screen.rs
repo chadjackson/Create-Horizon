@@ -32,8 +32,8 @@ use crate::compat::{
 use super::gui_draw::{blit, blit_all};
 use super::value_box_draw::{looked_at, shown, Shown};
 
-/// The mod's own screens belong to mod `create` (Ponder's too: only one is open at a time).
-const MOD: &str = "create";
+/// The mod's own screens are opened under its own id (Ponder's too: only one is open at a time).
+const MOD: &str = crate::MOD_ID;
 /// `GLFW_MOUSE_BUTTON_RIGHT`.
 const RIGHT: i32 = 1;
 

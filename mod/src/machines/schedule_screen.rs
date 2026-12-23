@@ -24,7 +24,7 @@ use super::gui_draw::blit;
 use super::schedule as item;
 use super::train_net as net;
 
-const MOD: &str = "create";
+const MOD: &str = crate::MOD_ID;
 pub const OPEN_CHANNEL: &str = "create:schedule_open";
 pub const EDIT_CHANNEL: &str = "create:schedule_edit";
 /// Bytes of a saved schedule the server takes.

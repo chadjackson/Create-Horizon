@@ -9,9 +9,11 @@
 //! The tire is kept as the original keeps it (`measured`: the block entity's `CurrentStack`, not a container), with
 //! the Suspension Strength `ScrollValue` (10), its value panel on the mount's top (1 to 50, `rules::sim_panels`). A
 //! tire goes on with a click on the mount's front face; a click on any other face says "Must be placed on the front of
-//! a Wheel Mount!" (`docs`). Breaking the mount drops its tire (`assumed`). The tire is drawn as a placeholder at
-//! its radius, a ring of tread round a hub (concrete models scaled to each piece), turning with the mount
-//! ([`draw_tire`]; on a ship, `airship/draw.rs` draws it from what the server tells of the plot).
+//! a Wheel Mount!" (`docs`). An empty-handed click on the front takes the tire off, into the player's hands (`assumed`:
+//! the mod's texts say only how one goes on), in the world and on a ship; breaking the mount drops it (`assumed`).
+//! The tire is drawn as a placeholder at its radius, a ring of tread round a hub (concrete models scaled to each
+//! piece), turning with the mount ([`draw_tire`]; on a ship, `airship/draw.rs` draws it from what the server tells of
+//! the plot).
 
 use create_kinetics::rules::airship_draw as draw_rules;
 use create_kinetics::rules::offroad as rules;
@@ -21,7 +23,7 @@ use create_kinetics::rules::fluid_valve::horizontal_direction;
 use crate::compat::{
     BlockEntityDraw, BlockEntityEvent, BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent,
     BlockEntityUpdateTagEvent, BlockStateId, Compound, Flow, Hooks, Host, LevelHost, LootDropsEvent, ModBlockEntity,
-    RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, Text,
+    NativeServerPlayer, RightClickBlockEvent, StandaloneModelsEvent, StateForPlacementEvent, Tag, Text,
 };
 use crate::{kinetic, util};
 
@@ -144,6 +146,25 @@ fn say(host: &mut dyn Host, who: u128, key: &str, english: &str) {
     host.action_bar(who, Text::translate_with_fallback(key, english, vec![]));
 }
 
+/// An empty-handed click on the mount at `pos`: from its front, its tire comes off into the player's hands. A creative
+/// player who carries one like it gets no other, as putting one on costs them none.
+fn take_tire(host: &mut dyn Host, player: &NativeServerPlayer, pos: [i32; 3], front: bool) -> Flow {
+    let stack = host.mod_block_entity(pos).and_then(|e| util::get(&e.nbt, CURRENT_STACK).and_then(util::stack_of));
+    let Some(stack) = stack.filter(|s| front && rules::is_tire(&s.item)) else { return Flow::Continue };
+    if util::held_click(&*host, player.uuid, pos) {
+        return Flow::Cancel;
+    }
+    host.change_mod_block_entity(pos, &mut |e: &mut ModBlockEntity| {
+        e.nbt.insert(CURRENT_STACK.into(), Tag::Compound(Compound::new()));
+    });
+    host.block_entity_sync(pos);
+    let carried = player.game_mode == util::CREATIVE && host.carried_items().iter().any(|(item, n)| **item == *stack.item && *n > 0);
+    if !carried && let Some(left) = host.give_stack(player.uuid, stack) {
+        util::spawn_item(host, util::centre(pos), &left, [0.0; 3], 10);
+    }
+    Flow::Cancel
+}
+
 impl Hooks for WheelMount {
     /// The mod's tire models, drawn when the player's art pack has them (`rules::offroad::tire_model`).
     fn standalone_models(&self, event: &mut StandaloneModelsEvent<'_>) {
@@ -229,21 +250,24 @@ impl Hooks for WheelMount {
         draw_tire(host, draw, facing, radius, rpm, 0.0, CellFrame::OWN);
     }
 
-    /// A tire goes onto the front of an empty mount (`docs`), from the hand.
+    /// A tire goes onto the front of an empty mount (`docs`), from the hand; an empty hand takes it off again (`assumed`).
     fn right_click_block(&self, host: &mut dyn Host, event: &mut RightClickBlockEvent) -> Flow {
         let pos = event.pos;
         if host.window() || host.block(pos) != ID {
             return Flow::Continue;
         }
         let Some(player) = host.acting_player() else { return Flow::Continue };
-        let Some(held) = host.held_stack(player.uuid) else { return Flow::Continue };
+        let facing = facing_at(&*host, pos);
+        let Some(held) = host.held_stack(player.uuid).filter(|s| s.count > 0) else {
+            return take_tire(host, &player, pos, event.face == facing.normal());
+        };
         if !rules::is_tire(&held.item) {
             return Flow::Continue;
         }
-        if !util::first_click(&*host, player.uuid, pos) {
+        // A held button that has just put the last tire on (its hand empty now) doesn't take it off again.
+        if util::held_click(&*host, player.uuid, pos) {
             return Flow::Cancel;
         }
-        let facing = facing_at(&*host, pos);
         if event.face != facing.normal() {
             say(host, player.uuid, "item.offroad.tire.placement_error", "Must be placed on the front of a Wheel Mount!");
             return Flow::Cancel;

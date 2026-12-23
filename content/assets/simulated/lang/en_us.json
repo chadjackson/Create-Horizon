@@ -140,6 +140,7 @@
   "simulated.gui.modulating_linked_receiver.maximum_range": "Maximum Range",
   "simulated.gui.modulating_linked_receiver.minimum_range": "Minimum Range",
   "simulated.laser_pointer.max_length": "Max Casting Distance",
+  "simulated.keyinfo.rotate_mode": "Physics Staff Rotate Mode",
   "simulated.linked_typewriter.bind_item": "Press any key to bind this frequency to the respective key",
   "simulated.linked_typewriter.confirm_delete_all": "This will delete all current keybinds. Click again to confirm.",
   "simulated.linked_typewriter.controller_bound": "Controller frequencies bound",

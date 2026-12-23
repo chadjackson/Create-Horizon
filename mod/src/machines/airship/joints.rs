@@ -63,6 +63,7 @@ mod pulls;
 mod ropes;
 mod springs;
 mod staff;
+pub mod staff_client;
 mod zipline;
 
 pub use springs::SPRING;
@@ -655,9 +656,9 @@ pub fn clicked(host: &mut dyn Host, anchor: Pos, local: Pos, face: Dir, held: Op
         let Some(id) = super::ship_of_anchor(&*host, anchor) else { return false };
         return super::diagram::clicked(host, id, who);
     }
+    // The staff's clicks are told by the client (`staff_client.rs`): one that gets here does nothing more.
     if item == rules::STAFF {
-        let Some(id) = super::ship_of_anchor(&*host, anchor) else { return false };
-        return staff::clicked(host, id, local, who);
+        return true;
     }
     if item == rules::ROPE_COUPLING || item == ropes::SHEARS {
         let Some(id) = super::ship_of_anchor(&*host, anchor) else { return false };
@@ -998,6 +999,18 @@ impl Hooks for Joints {
         }
         let held = host.acting_player().and_then(|player| host.held_stack(player.uuid));
         held.map_or(Flow::Continue, |stack| zipline::click(host, &stack.item, Some(event.pos)))
+    }
+
+    fn net_from_client(&self, _: &mut dyn Host, event: &mut crate::compat::NetFromClientEvent<'_>) {
+        if event.channel == rules::STAFF_CHANNEL {
+            staff::heard(event.player, event.data);
+        }
+    }
+
+    fn net_from_server(&self, _: &mut dyn Host, event: &mut crate::compat::NetFromServerEvent<'_>) {
+        if event.channel == rules::STAFF_NEWS {
+            staff_client::told(event.data);
+        }
     }
 
     fn player_tick(&self, host: &mut dyn Host, _: &mut crate::compat::PlayerTickEvent) {

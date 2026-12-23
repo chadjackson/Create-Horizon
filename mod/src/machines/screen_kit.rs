@@ -17,8 +17,8 @@ use crate::compat::{
 
 use super::gui_draw::{blit, blit_all};
 
-/// The mod's screens belong to mod `create`.
-pub const MOD: &str = "create";
+/// The mod's screens are opened under its own id.
+pub const MOD: &str = crate::MOD_ID;
 
 /// GLFW modifier bits.
 pub const SHIFT: u32 = 1;

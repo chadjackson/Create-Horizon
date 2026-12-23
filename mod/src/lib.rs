@@ -661,8 +661,9 @@ const CREATE_RECIPE_TYPES: &[&str] = &[
 
 /// The mod's id up to 0.1.5 (beta1, beta2). It became `create_rs`: the registry keeps `create` for an archived port.
 const OLD_ID: &str = "create";
-/// This mod's id (`horizon-mod.toml`).
-const MOD_ID: &str = "create_rs";
+/// This mod's id (`horizon-mod.toml`): the owner of its configs, its key mappings and its screens (the game opens no
+/// screen for a hook that names another mod's id).
+pub(crate) const MOD_ID: &str = "create_rs";
 
 /// Whether a world names the old id as a mod that is no longer loaded.
 fn renamed_from_old_id(mismatches: &[mod_api::ModMismatch]) -> bool {
@@ -680,6 +681,15 @@ impl mod_api::Hooks for Mod {
         compat::world::register_net(r);
         // Live ships' plots are held with this mod's own chunk tickets (`machines/airship/plot.rs`).
         machines::airship::plot::set_controller(r.register_ticket_controller("ship_plots", false));
+        // The Creative Physics Staff's rotate key (`machines/airship/joints/staff_client.rs`), on Options > Controls.
+        {
+            use machines::airship::joints::staff_client::{ROTATE_KEY, ROTATE_LABEL};
+            r.register_key_mapping(
+                mod_api::KeyRegistration::new(ROTATE_KEY, "key.keyboard.tab")
+                    .label(ROTATE_LABEL)
+                    .context(mod_api::KeyConflictContext::InGame),
+            );
+        }
         // Particle keys are issued at registration only; the glue's `send_particles` needs them later.
         compat::register_particles(r);
         // Item slots and fluid tanks are declared per block entity below (`compat::containers::register_entity`),
@@ -843,6 +853,7 @@ impl mod_api::Hooks for Mod {
         machines::train_sounds::client_tick(&*host);
         machines::minecart_view::client_tick(&*host);
         machines::schematic_view::client_tick(&*host);
+        machines::airship::joints::staff_client::client_tick(&mut *host);
         compat::events::client_tick_post(host)
     }
 
@@ -906,7 +917,23 @@ impl mod_api::Hooks for Mod {
     }
 
     fn mouse_scrolling(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::MouseScrollingEvent) -> mod_api::Flow {
+        if let mod_api::Flow::Cancel = machines::airship::joints::staff_client::scrolled(&mut *host, event) {
+            return mod_api::Flow::Cancel;
+        }
         machines::structure_click::mouse_scrolling(host, event)
+    }
+
+    /// The Creative Physics Staff's clicks and its turning of a dragged ship (`machines/airship/joints/staff_client.rs`).
+    fn interaction_key_mapping_triggered(
+        &self,
+        host: &mut dyn mod_api::ClientHost,
+        event: &mut mod_api::InteractionKeyMappingTriggeredEvent,
+    ) -> mod_api::Flow {
+        machines::airship::joints::staff_client::click(host, event)
+    }
+
+    fn player_turn(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::PlayerTurnEvent) -> mod_api::Flow {
+        machines::airship::joints::staff_client::turned(host, event)
     }
 
     fn left_click_block(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::LeftClickBlockEvent) -> mod_api::Flow {
@@ -1202,6 +1229,12 @@ mod old_id {
             saved_version: "0.1.5".into(),
             current_version: current.map(Into::into),
         }
+    }
+
+    #[test]
+    fn the_id_is_the_manifests() {
+        let manifest = include_str!("../horizon-mod.toml");
+        assert_eq!(manifest.lines().find_map(|line| line.strip_prefix("id = ")), Some(format!("{MOD_ID:?}").as_str()));
     }
 
     #[test]

@@ -1251,6 +1251,7 @@ impl Host for Adapter<'_> {
             _ => return None,
         };
         let camera = host.camera();
+        let view = super::client::view(host);
         Some(NativeClientState {
             window_id: 1,
             focused: host.window_focused(),
@@ -1258,11 +1259,9 @@ impl Host for Adapter<'_> {
             gui_size: super::types::gui_size(),
             logged_in: host.camera_entity().is_some(),
             world_partial_tick: camera.as_ref().map_or(0.0, |c| f64::from(c.partial_tick)),
-            eye_position: camera
-                .as_ref()
-                .map(|c| [c.position[0], c.position[1] + f64::from(c.eye_height), c.position[2]]),
-            yaw: camera.as_ref().map_or(0.0, |c| c.yaw),
-            pitch: camera.as_ref().map_or(0.0, |c| c.pitch),
+            eye_position: view.map(|(eye, ..)| eye),
+            yaw: view.map_or(0.0, |(_, yaw, _)| yaw),
+            pitch: view.map_or(0.0, |(.., pitch)| pitch),
             menu_blur: host.menu_blur_radius(),
             screen: if host.playing() { NativeScreenKind::Playing } else { NativeScreenKind::Other },
             ..NativeClientState::default()

@@ -6,6 +6,9 @@
 //! - **The panels' numbers** go from the server to the players near the ship ([`NEWS_CHANNEL`], [`encode_news`]): for
 //!   each of the ship's blocks that has value boxes, the numbers its boxes keep (`ScrollValue`, or a box's own key),
 //!   read from its block entity in the plot. The client shows the panel the crosshair is on from them, as in the world.
+//!   A block with a filter slot also sends what its boxes depend on that the client can't work out without the block's
+//!   neighbours ([`FACTS`], as numbers), and the filter items themselves ([`CellPanels::filters`]): the slot's item is
+//!   drawn on the ship, and its amount shown.
 //! - **A player's setting** goes from the client to the server ([`CHANNEL`], [`ShipPanelMessage`]): the ship (its
 //!   anchor), the block (its cell in the ship's own frame), which of its boxes and on which face, and the board's
 //!   answer, exactly what Create's `ValueSettingsPacket` carries for a block in the world. The server checks it
@@ -22,8 +25,24 @@ pub const CHANNEL: &str = "simulated:ship_panel";
 pub const NEWS_CHANNEL: &str = "simulated:ship_panels";
 /// The most blocks with panels one ship's news carries.
 pub const MAX_CELLS: usize = 1024;
-/// The most numbers one block's news carries (a block has at most a few boxes).
-pub const MAX_KEYS: usize = 8;
+/// The most numbers one block's news carries (a block has at most a few boxes, and its [`FACTS`]).
+pub const MAX_KEYS: usize = 16;
+/// What a box may ask of a block beyond its state (`value_box_blocks`' `fact:` keys): told as 1 where true.
+pub const FACTS: [&str; 9] = [
+    "fact:extracting",
+    "fact:belt_below",
+    "fact:distribution",
+    "fact:side_down",
+    "fact:side_up",
+    "fact:side_north",
+    "fact:side_south",
+    "fact:side_west",
+    "fact:side_east",
+];
+/// The longest a block's filter items may be as text (a List Filter holds up to 18 items); longer ones aren't sent.
+pub const MAX_FILTERS: usize = 16 * 1024;
+/// The most filter text one ship's news carries; past it, the rest isn't sent.
+pub const MAX_ALL_FILTERS: usize = 256 * 1024;
 /// The longest key name carried.
 pub const MAX_KEY_LEN: usize = 32;
 /// `assumed`: how far past a world box's reach (the eye to the block's middle) a ship's box may be, for the ship's
@@ -83,11 +102,13 @@ impl ShipPanelMessage {
     }
 }
 
-/// One block's panel numbers: its cell in the ship's frame and each key with its number.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// One block's panel numbers: its cell in the ship's frame, each key with its number, and its filter items as SNBT text
+/// (empty for none).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CellPanels {
     pub local: Pos,
     pub values: Vec<(String, i32)>,
+    pub filters: String,
 }
 
 fn put_i32(out: &mut Vec<u8>, v: i32) {
@@ -102,6 +123,7 @@ pub fn encode_news(anchor: Pos, cells: &[CellPanels]) -> Vec<u8> {
         put_i32(&mut out, v);
     }
     out.extend_from_slice(&(cells.len() as u16).to_le_bytes());
+    let mut filters_left = MAX_ALL_FILTERS;
     for cell in cells {
         for v in cell.local {
             put_i32(&mut out, v);
@@ -114,6 +136,11 @@ pub fn encode_news(anchor: Pos, cells: &[CellPanels]) -> Vec<u8> {
             out.extend_from_slice(key.as_bytes());
             put_i32(&mut out, *value);
         }
+        let len = cell.filters.len();
+        let filters = if len <= MAX_FILTERS.min(filters_left) { cell.filters.as_bytes() } else { &[] };
+        filters_left -= filters.len();
+        out.extend_from_slice(&(filters.len() as u16).to_le_bytes());
+        out.extend_from_slice(filters);
     }
     out
 }
@@ -167,7 +194,12 @@ pub fn decode_news(data: &[u8]) -> Option<(Pos, Vec<CellPanels>)> {
             let key = std::str::from_utf8(r.take(len)?).ok()?.to_owned();
             values.push((key, r.i32()?));
         }
-        cells.push(CellPanels { local, values });
+        let len = usize::from(r.u16()?);
+        if len > MAX_FILTERS {
+            return None;
+        }
+        let filters = std::str::from_utf8(r.take(len)?).ok()?.to_owned();
+        cells.push(CellPanels { local, values, filters });
     }
     (r.at == data.len()).then_some((anchor, cells))
 }
@@ -210,9 +242,13 @@ mod tests {
     #[test]
     fn a_ships_numbers_survive_the_wire() {
         let cells = vec![
-            CellPanels { local: [0, 1, 0], values: vec![("ScrollValue".into(), 120)] },
-            CellPanels { local: [2, 1, -1], values: vec![("MaxAngle".into(), 45), ("ScrollValue".into(), 45)] },
-            CellPanels { local: [3, 0, 0], values: vec![] },
+            CellPanels { local: [0, 1, 0], values: vec![("ScrollValue".into(), 120)], ..Default::default() },
+            CellPanels {
+                local: [2, 1, -1],
+                values: vec![("FilterAmount".into(), 45), (FACTS[0].into(), 1)],
+                filters: "{\"Filter\":{\"id\":\"minecraft:stone\"}}".into(),
+            },
+            CellPanels { local: [3, 0, 0], ..Default::default() },
         ];
         let bytes = encode_news([5, 70, -9], &cells);
         assert_eq!(decode_news(&bytes), Some(([5, 70, -9], cells)));
@@ -226,10 +262,22 @@ mod tests {
     fn keys_past_the_caps_are_left_out() {
         let long = "K".repeat(MAX_KEY_LEN + 1);
         let mut values = vec![(long, 1), (String::new(), 2)];
-        values.extend((0..12).map(|i| (format!("k{i}"), i)));
-        let (_, back) = decode_news(&encode_news([0; 3], &[CellPanels { local: [0; 3], values }])).expect("decodes");
+        values.extend((0..30).map(|i| (format!("k{i}"), i)));
+        let cell = CellPanels { local: [0; 3], values, filters: "x".repeat(MAX_FILTERS + 1) };
+        let (_, back) = decode_news(&encode_news([0; 3], &[cell])).expect("decodes");
+        assert_eq!(back[0].filters, "");
         assert_eq!(back[0].values.len(), MAX_KEYS);
         assert_eq!(back[0].values[0], ("k0".to_owned(), 0));
+    }
+
+    #[test]
+    fn a_ship_full_of_filters_sends_no_more_than_its_share() {
+        let cell = |i| CellPanels { local: [i, 0, 0], values: vec![], filters: "x".repeat(MAX_FILTERS) };
+        let cells: Vec<CellPanels> = (0..40).map(cell).collect();
+        let (_, back) = decode_news(&encode_news([0; 3], &cells)).expect("decodes");
+        assert_eq!(back.len(), 40);
+        assert_eq!(back.iter().filter(|c| !c.filters.is_empty()).count(), MAX_ALL_FILTERS / MAX_FILTERS);
+        assert!(FACTS.iter().all(|f| f.len() <= MAX_KEY_LEN));
     }
 
     #[test]

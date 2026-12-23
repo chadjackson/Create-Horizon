@@ -400,19 +400,18 @@ fn client_view(host: &dyn mod_api::ClientHost) -> Option<View> {
     if !registry::client_any() {
         return None;
     }
-    let camera = host.camera()?;
-    let eye = [camera.position[0], camera.position[1] + f64::from(camera.eye_height), camera.position[2]];
+    let (eye, yaw, pitch) = crate::compat::client::view(host)?;
     let reach = host
         .camera_entity()
         .and_then(|entity| host.living(entity))
         .and_then(|living| living.attribute_value(host, REACH_ATTRIBUTE))
         .filter(|reach| reach.is_finite() && *reach > 0.0)
         .unwrap_or(REACH);
-    Some(View { eye, look: look_vector(camera.yaw, camera.pitch), reach })
+    Some(View { eye, look: look_vector(yaw, pitch), reach })
 }
 
 /// How far the crosshair's block or entity is from the eye (`mc.hitResult`).
-fn aimed_distance(host: &dyn mod_api::ClientHost, eye: [f64; 3]) -> Option<f64> {
+pub(crate) fn aimed_distance(host: &dyn mod_api::ClientHost, eye: [f64; 3]) -> Option<f64> {
     match host.crosshair_target()? {
         mod_api::CrosshairTarget::Block { hit, .. } => Some(distance(eye, hit.point)),
         mod_api::CrosshairTarget::Entity { point, .. } => Some(distance(eye, point)),

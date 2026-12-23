@@ -31,6 +31,7 @@ use create_kinetics::rules::contraption::State;
 use create_kinetics::rules::fluid_valve::shaft_faces;
 use create_kinetics::rules::offroad;
 use create_kinetics::rules::sensors as sensor_rules;
+use create_kinetics::rules::value_box_blocks as value_boxes;
 use create_kinetics::{Axis, Dir, Pos};
 use glam::DVec3;
 
@@ -354,6 +355,8 @@ struct Groups {
     bearings: Vec<Bearing>,
     mounts: Vec<(Pos, Dir)>,
     rope_ends: Vec<(Pos, Fitting)>,
+    /// The blocks with a filter slot, whose items are drawn on them (`panels.rs`).
+    filtered: Vec<(Pos, State)>,
     /// `perf`: the cells walled in by still opaque cubes (`rules::hidden_cells`), not drawn.
     hidden: HashSet<Pos>,
 }
@@ -411,6 +414,8 @@ fn groups_of(host: &dyn Host, anchor: Pos, parsed: &Arc<Parsed>) -> Arc<Groups> 
         let along_first = b.state.get("axis_along_first") == Some("true");
         groups.rope_ends.push((b.local, Fitting { winch: b.state.name == super::joints::ROPE_WINCH, facing, along_first }));
     }
+    let filtered = |b: &&engine::MovedBlock| value_boxes::boxes(&b.state.name).iter().any(value_boxes::BoxDef::is_filter);
+    groups.filtered = blocks.iter().filter(filtered).map(|b| (b.local, b.state.clone())).collect();
     groups.hidden = rules::hidden_cells(&opaque_cells(host, blocks), &groups.skip);
     let groups = Arc::new(groups);
     let mut table = lock(&GROUPS);
@@ -437,6 +442,9 @@ pub(super) fn ship_blocks(
     let groups = groups_of(host, anchor, parsed);
     let (skip, hidden) = (&groups.skip, &groups.hidden);
     engine::draw_blocks_but(host, draw, parsed, [0.0; 3], None, &|local| skip.contains(&local) || hidden.contains(&local));
+    if !groups.filtered.is_empty() {
+        super::panels::draw_filters(host, draw, anchor, &groups.filtered);
+    }
     if groups.bearings.is_empty() && groups.mounts.is_empty() && groups.rope_ends.is_empty() {
         return;
     }

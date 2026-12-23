@@ -21,8 +21,8 @@ use crate::compat::{
 use super::gui_draw::{blit, blit_all};
 use super::sequenced_gearshift as block;
 
-/// The mod's own screens belong to mod `create`.
-const MOD: &str = "create";
+/// The mod's own screens are opened under its own id.
+const MOD: &str = crate::MOD_ID;
 
 struct Screen;
 

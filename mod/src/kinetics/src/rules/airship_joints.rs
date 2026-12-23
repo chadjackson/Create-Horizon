@@ -529,6 +529,79 @@ pub const STAFF_DAMPING: f64 = 125.0;
 pub const STAFF_MIN: f64 = 2.0;
 pub const STAFF_MAX: f64 = 32.0;
 
+/// `assumed`: how much further (up) or nearer (down) one step of the wheel holds a dragged ship, in blocks.
+pub const STAFF_SCROLL: f64 = 1.0;
+/// The most a wheel message moves a dragged ship, in steps, and the most a turn message turns it, in mouse units.
+const STAFF_MAX_STEPS: f64 = 32.0;
+const STAFF_MAX_TURN: f64 = 1200.0;
+/// The degrees a mouse unit turns a view (`Entity.turn`); `assumed` for a ship turned with Tab held.
+const STAFF_DEGREES: f64 = 0.15;
+
+/// How far away a dragged ship is held after the wheel turned by `steps` ("Adjusts _how far away_ you are _dragging_",
+/// `docs`). Not finite leaves it.
+pub fn staff_scrolled(distance: f64, steps: f64) -> f64 {
+    let steps = if steps.is_finite() { steps.clamp(-STAFF_MAX_STEPS, STAFF_MAX_STEPS) } else { 0.0 };
+    (distance + steps * STAFF_SCROLL).clamp(STAFF_MIN, STAFF_MAX)
+}
+
+/// How a dragged ship turns for a mouse move of (`xo`, `yo`) made with Tab held, by a player looking along `yaw`: first
+/// about the player's right (the axis given, radians), then about the vertical (radians). `assumed`: as if its near
+/// side were pushed the way the mouse goes, as fast as the view would have turned.
+pub fn staff_turning(yaw: f64, xo: f64, yo: f64) -> ([f64; 3], f64, f64) {
+    let bounded = |v: f64| if v.is_finite() { v.clamp(-STAFF_MAX_TURN, STAFF_MAX_TURN) } else { 0.0 };
+    let y = if yaw.is_finite() { yaw.to_radians() } else { 0.0 };
+    ([-y.cos(), 0.0, -y.sin()], (bounded(yo) * STAFF_DEGREES).to_radians(), (bounded(xo) * STAFF_DEGREES).to_radians())
+}
+
+/// Client to server: what a player does with the staff in hand.
+pub const STAFF_CHANNEL: &str = "simulated:staff";
+/// Server to client: whether this player is dragging a ship (the wheel and Tab are the staff's while they are).
+pub const STAFF_NEWS: &str = "simulated:staff_drag";
+
+/// What a client says of the staff.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum StaffMessage {
+    /// A right click: drag the ship looked at, or let go.
+    Drag,
+    /// A left click: lock the ship looked at (or dragged) in place, or unlock it.
+    Lock,
+    /// The wheel, in steps.
+    Scroll(f32),
+    /// The mouse moved with the rotate key held.
+    Turn(f32, f32),
+}
+
+impl StaffMessage {
+    pub fn encode(&self) -> Vec<u8> {
+        let (tag, a, b) = match *self {
+            StaffMessage::Drag => (0u8, 0.0, 0.0),
+            StaffMessage::Lock => (1, 0.0, 0.0),
+            StaffMessage::Scroll(steps) => (2, steps, 0.0),
+            StaffMessage::Turn(x, y) => (3, x, y),
+        };
+        let mut out = vec![tag];
+        out.extend(a.to_le_bytes());
+        out.extend(b.to_le_bytes());
+        out
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        let [tag, rest @ ..] = bytes else { return None };
+        if rest.len() != 8 {
+            return None;
+        }
+        let number = |i: usize| f32::from_le_bytes([rest[i], rest[i + 1], rest[i + 2], rest[i + 3]]);
+        let (a, b) = (number(0), number(4));
+        match tag {
+            0 => Some(StaffMessage::Drag),
+            1 => Some(StaffMessage::Lock),
+            2 if a.is_finite() => Some(StaffMessage::Scroll(a)),
+            3 if a.is_finite() && b.is_finite() => Some(StaffMessage::Turn(a, b)),
+            _ => None,
+        }
+    }
+}
+
 /// Where a player at eye `eye` looking along yaw/pitch (degrees, Minecraft's) holds a ship `distance` away.
 pub fn staff_point(eye: [f64; 3], yaw: f64, pitch: f64, distance: f64) -> [f64; 3] {
     let (y, p) = (yaw.to_radians(), pitch.to_radians());
@@ -708,5 +781,40 @@ mod tests {
         assert!((p[2] - 5.0).abs() < 1e-9 && p[0].abs() < 1e-9);
         let down = staff_point([0.0, 64.0, 0.0], 0.0, 90.0, 100.0);
         assert!((down[1] - (64.0 - STAFF_MAX)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_wheel_holds_a_dragged_ship_further_or_nearer() {
+        assert_eq!(staff_scrolled(5.0, 3.0), 8.0);
+        assert_eq!(staff_scrolled(5.0, -1.0), 4.0);
+        assert_eq!(staff_scrolled(5.0, -30.0), STAFF_MIN);
+        assert_eq!(staff_scrolled(5.0, 1e9), STAFF_MAX);
+        assert_eq!(staff_scrolled(5.0, f64::NAN), 5.0);
+    }
+
+    #[test]
+    fn the_mouse_pushes_a_dragged_ships_near_side() {
+        // Looking north (yaw 180): right is east, and the ship's near side is its south one.
+        let (right, pitch, yaw) = staff_turning(180.0, 100.0, 100.0);
+        assert!((right[0] - 1.0).abs() < 1e-9 && right[2].abs() < 1e-9, "{right:?}");
+        assert!((yaw.to_degrees() - 15.0).abs() < 1e-9 && (pitch.to_degrees() - 15.0).abs() < 1e-9);
+        // Looking south, right is west; looking east (yaw -90), right is south.
+        assert!((staff_turning(0.0, 0.0, 0.0).0[0] + 1.0).abs() < 1e-9);
+        assert!((staff_turning(-90.0, 0.0, 0.0).0[2] - 1.0).abs() < 1e-9);
+        let (_, pitch, yaw) = staff_turning(f64::NAN, f64::INFINITY, 1e12);
+        assert!(yaw == 0.0 && pitch.is_finite() && pitch.to_degrees() <= 180.0 + 1e-9);
+    }
+
+    #[test]
+    fn a_staff_message_survives_the_wire() {
+        for m in [StaffMessage::Drag, StaffMessage::Lock, StaffMessage::Scroll(-2.5), StaffMessage::Turn(40.0, -3.25)] {
+            assert_eq!(StaffMessage::decode(&m.encode()), Some(m));
+        }
+        assert_eq!(StaffMessage::decode(&[]), None);
+        assert_eq!(StaffMessage::decode(&[0]), None);
+        assert_eq!(StaffMessage::decode(&StaffMessage::Scroll(f32::NAN).encode()), None);
+        let mut other = StaffMessage::Drag.encode();
+        other[0] = 9;
+        assert_eq!(StaffMessage::decode(&other), None);
     }
 }
