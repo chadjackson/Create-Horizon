@@ -70,6 +70,45 @@ static GLUE: AttachmentType<Compound> = AttachmentType {
     sync: false,
 };
 
+/// Simulated's Honey Glue (`simulated:honey_glue`): glue that only a Physics Assembler takes (`docs`: "Honey Glue does
+/// not attach to animated Contraptions. Instead, it exclusively attaches to Simulated Contraptions"). Its boxes are kept
+/// apart from Super Glue's, so Create's structures (which read Super Glue only) never see them.
+static HONEY: AttachmentType<Compound> = AttachmentType {
+    namespace: "simulated",
+    name: "honey_glue",
+    default: Compound::new,
+    codec: Some(AttachmentCodec {
+        encode: |data| Ok(data.clone()),
+        decode: |data| Ok(data.clone()),
+    }),
+    copy_on_death: false,
+    sync: false,
+};
+
+pub const HONEY_ITEM: &str = "simulated:honey_glue";
+
+/// Which glue: Create's Super Glue, or Simulated's Honey Glue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Super,
+    Honey,
+}
+
+/// How far apart a glue's two corners may be: Create's for Super Glue, the config's `honeyGlueRange` for Honey Glue.
+fn reach(kind: Kind) -> f64 {
+    match kind {
+        Kind::Super => rules::MAX_DISTANCE,
+        Kind::Honey => create_kinetics::rules::airship_config::current().honey_range(),
+    }
+}
+
+fn attachment(kind: Kind) -> &'static AttachmentType<Compound> {
+    match kind {
+        Kind::Super => &GLUE,
+        Kind::Honey => &HONEY,
+    }
+}
+
 /// The saved list of boxes in the attachment: `IntArray` of `min` and `max`.
 const BOXES: &str = "Boxes";
 
@@ -110,23 +149,35 @@ fn boxes_from_nbt(nbt: &Compound) -> GlueSet {
 /// The copy of each dimension's glue a structure's search reads (`refresh`).
 static SNAPSHOT: LazyLock<Mutex<HashMap<String, Arc<GlueSet>>>> = LazyLock::new(Mutex::default);
 
-/// The level's glue, read from its attachment.
+/// The level's Super Glue, read from its attachment.
 pub fn load(host: &mut dyn Host) -> GlueSet {
+    load_kind(host, Kind::Super)
+}
+
+/// The level's glue of `kind`.
+pub fn load_kind(host: &mut dyn Host, kind: Kind) -> GlueSet {
     if host.window() {
         return GlueSet::default();
     }
-    match GLUE.get_existing(host.new_server(), Holder::Level) {
+    match attachment(kind).get_existing(host.new_server(), Holder::Level) {
         Ok(Some(nbt)) => boxes_from_nbt(&nbt),
         _ => GlueSet::default(),
     }
 }
 
 fn store(host: &mut dyn Host, set: &GlueSet) {
+    store_kind(host, Kind::Super, set);
+}
+
+fn store_kind(host: &mut dyn Host, kind: Kind, set: &GlueSet) {
     if host.window() {
         return;
     }
-    let _ = GLUE.set(host.new_server(), Holder::Level, boxes_to_nbt(set));
-    lock(&SNAPSHOT).insert(host.dimension().to_owned(), Arc::new(set.clone()));
+    let _ = attachment(kind).set(host.new_server(), Holder::Level, boxes_to_nbt(set));
+    // Only Super Glue is what a structure's search reads.
+    if kind == Kind::Super {
+        lock(&SNAPSHOT).insert(host.dimension().to_owned(), Arc::new(set.clone()));
+    }
 }
 
 /// Reads the level's glue for the search that follows (`Contraption.searchMovedStructure` asks
@@ -165,6 +216,50 @@ pub fn capture(host: &mut dyn Host, found: &[Pos], structure: &[Pos], origin: Po
         .collect()
 }
 
+/// A ship's Honey Glue, as [`capture`] takes Super Glue: the boxes holding its blocks `found` leave the level, shrunk
+/// to `structure` and given relative to `origin`.
+pub fn capture_honey(host: &mut dyn Host, found: &[Pos], structure: &[Pos], origin: Pos) -> Vec<GlueBox> {
+    let mut set = load_kind(host, Kind::Honey);
+    let found: HashSet<Pos> = found.iter().copied().collect();
+    let taken = rules::captured(&set, &found);
+    if taken.is_empty() {
+        return Vec::new();
+    }
+    let boxes: Vec<GlueBox> = taken.iter().map(|i| set.boxes[*i]).collect();
+    for glue in &boxes {
+        set.remove(glue);
+    }
+    store_kind(host, Kind::Honey, &set);
+    boxes.iter().filter_map(|b| rules::minimised(b, structure)).map(|b| b.relative_to(origin)).collect()
+}
+
+/// Puts a ship's Honey Glue back where it lands, as [`restore`] does Super Glue.
+pub fn restore_honey(host: &mut dyn Host, glue: &[GlueBox], transform: &Transform) {
+    if glue.is_empty() {
+        return;
+    }
+    let mut set = load_kind(host, Kind::Honey);
+    for b in glue {
+        set.add(b.transformed(transform));
+    }
+    store_kind(host, Kind::Honey, &set);
+}
+
+/// Glue boxes as an NBT list (`IntArray` of `min` and `max`), and back: for a ship's Honey Glue in its saved data.
+pub fn boxes_tag(glue: &[GlueBox]) -> Tag {
+    Tag::List(glue.iter().map(|b| Tag::IntArray(b.min.iter().chain(b.max.iter()).copied().collect())).collect())
+}
+
+pub fn boxes_of_tag(tag: Option<&Tag>) -> Vec<GlueBox> {
+    let Some(Tag::List(list)) = tag else { return Vec::new() };
+    list.iter()
+        .filter_map(|tag| match tag {
+            Tag::IntArray(v) if v.len() == 6 => Some(GlueBox { min: [v[0], v[1], v[2]], max: [v[3], v[4], v[5]] }),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Puts a structure's glue back where it lands (`Contraption.addBlocksToWorld`): `glue` is
 /// relative to the anchor, `transform` takes the structure's positions to the world.
 pub fn restore(host: &mut dyn Host, glue: &[GlueBox], transform: &Transform) {
@@ -197,10 +292,17 @@ fn say(host: &mut dyn Host, uuid: u128, line: &str, colour: u32) {
     host.action_bar(uuid, Text::colored(line.to_owned(), colour));
 }
 
-fn holds_glue(host: &dyn Host, uuid: u128) -> Option<u32> {
-    host.held_stack(uuid)
-        .filter(|stack| &*stack.item == ITEM)
-        .map(|stack| stack.damage)
+/// The glue in hand, if any: which, and its damage.
+fn holds_glue(host: &dyn Host, uuid: u128) -> Option<(Kind, u32)> {
+    let stack = host.held_stack(uuid)?;
+    let kind = if &*stack.item == ITEM {
+        Kind::Super
+    } else if &*stack.item == HONEY_ITEM {
+        Kind::Honey
+    } else {
+        return None;
+    };
+    Some((kind, stack.damage))
 }
 
 fn dust(host: &mut dyn Host, uuid: u128, colour: u32, at: [f64; 3]) {
@@ -247,7 +349,7 @@ impl Hooks for Glue {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        let Some(damage) = holds_glue(&*host, player.uuid) else {
+        let Some((kind, damage)) = holds_glue(&*host, player.uuid) else {
             return Flow::Continue;
         };
         if player.game_mode == util::SPECTATOR || player.game_mode == 2 {
@@ -269,14 +371,14 @@ impl Hooks for Glue {
             .filter(|(dim, _)| *dim == dimension)
             .map(|(_, pos)| *pos);
         refresh(host);
-        let set = load(host);
+        let set = load_kind(host, kind);
         let creative = player.game_mode == util::CREATIVE;
         let outcome = {
             let Some(world) = HostWorld::new(&*host) else {
                 return Flow::Cancel;
             };
             let group = |a: Pos, b: Pos| search_group(&world, &set, a, b, false);
-            rules::click(first, pos, player.sneaking, &group, creative || has_charge(damage))
+            rules::click(first, pos, player.sneaking, &group, creative || has_charge(damage), reach(kind))
         };
         match outcome {
             Click::Ignore => {}
@@ -297,7 +399,7 @@ impl Hooks for Glue {
             Click::Glue(glue) => {
                 let mut set = set;
                 set.add(glue);
-                store(host, &set);
+                store_kind(host, kind, &set);
                 lock(&FIRST).remove(&player.uuid);
                 if !creative {
                     lock(&CHARGES).push((player.uuid, usize::from(player.selected_slot)));
@@ -315,7 +417,10 @@ impl Hooks for Glue {
         let Some(player) = host.acting_player() else {
             return Flow::Continue;
         };
-        if holds_glue(&*host, player.uuid).is_none() || player.game_mode == util::SPECTATOR {
+        let Some((kind, _)) = holds_glue(&*host, player.uuid) else {
+            return Flow::Continue;
+        };
+        if player.game_mode == util::SPECTATOR {
             return Flow::Continue;
         }
         if !util::first_click(&*host, player.uuid, event.pos) {
@@ -323,10 +428,10 @@ impl Hooks for Glue {
         }
         let (eye, look) = eye_and_look(&player);
         let range = rules::removal_range(player.game_mode == util::CREATIVE);
-        let mut set = load(host);
+        let mut set = load_kind(host, kind);
         if let Some(glue) = set.picked(eye, look, range) {
             set.remove(&glue);
-            store(host, &set);
+            store_kind(host, kind, &set);
             let at = [0, 1, 2].map(|i| f64::from(glue.min[i] + glue.max[i]) / 2.0 + 0.5);
             util::create_sound(host, "slime_added", at, 0.5, 0.5);
             outline(host, player.uuid, &glue, PASSIVE, 0.5);
@@ -340,17 +445,16 @@ impl Hooks for Glue {
         let Some(player) = host.acting_player() else {
             return;
         };
-        let holding = holds_glue(&*host, player.uuid).is_some();
-        if !holding {
+        let Some((kind, _)) = holds_glue(&*host, player.uuid) else {
             lock(&FIRST).remove(&player.uuid);
             return;
-        }
+        };
         // Half a second apart; players are spread over the ticks by their uuid.
         let now = util::game_time(&*host);
         if (now + (player.uuid % 10) as i64) % 10 != 0 {
             return;
         }
-        let set = load(host);
+        let set = load_kind(host, kind);
         let (eye, look) = eye_and_look(&player);
         let picked = set.picked(eye, look, rules::removal_range(player.game_mode == util::CREATIVE));
         let mut near = set.near(player.position, [32.0, 16.0, 32.0]);
@@ -373,7 +477,7 @@ impl Hooks for Glue {
         if let Some(first) = first {
             let marker = GlueBox::span(first, first);
             // Out of reach of the next click: the colour of a failure.
-            let colour = if closer_than(first, [player.position[0] as i32, player.position[1] as i32, player.position[2] as i32], rules::MAX_DISTANCE) {
+            let colour = if closer_than(first, [player.position[0] as i32, player.position[1] as i32, player.position[2] as i32], reach(kind)) {
                 HIGHLIGHT
             } else {
                 FAIL

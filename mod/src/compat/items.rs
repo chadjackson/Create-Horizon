@@ -73,7 +73,7 @@ pub fn use_item(host: HostSide<'_>, event: &mut mod_api::UseItemEvent<'_>) -> Op
 /// click; the block part's `use_item_on` still covers the clicks of a player who is not sneaking.
 pub fn use_on(host: HostSide<'_>, event: &mut mod_api::UseOnEvent<'_>) -> Option<mod_api::InteractionResult> {
     let HostSide::Server(host) = host else { return None };
-    let sneaking = host.player(event.player).and_then(|player| player.is_secondary_use_active(&*host)).unwrap_or(false);
+    let sneaking = super::player_or_stand_in(&*host, event.player).and_then(|player| player.is_secondary_use_active(&*host)).unwrap_or(false);
     let stack = stack_old(&*host, event.stack)?;
     let mut old = UseItemOnEvent { stack: &stack, pos: event.pos, face: event.face };
     let mut adapter = Adapter::Server(&mut *host);

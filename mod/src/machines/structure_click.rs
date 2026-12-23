@@ -78,7 +78,7 @@ const CREATIVE: i32 = 1;
 const REACH_ATTRIBUTE: &str = "minecraft:block_interaction_range";
 
 /// `player.blockInteractionRange()`: the attribute's value (the Extendo Grip raises it), else the default for the mode.
-fn reach_of(host: &dyn mod_api::ServerHost, who: u128, game_mode: i32) -> f64 {
+pub(crate) fn reach_of(host: &dyn mod_api::ServerHost, who: u128, game_mode: i32) -> f64 {
     host.player(who)
         .and_then(|player| host.living(player.entity()))
         .and_then(|living| living.attribute_value(host, REACH_ATTRIBUTE))
@@ -95,6 +95,8 @@ enum Message {
     Click,
     /// The wheel turned over an elevator's Controls by this many steps.
     Scroll(i8),
+    /// A left click in the air: a hit on a ship's block (`airship/build.rs`).
+    Hit,
 }
 
 impl Hooks for Shared {
@@ -105,6 +107,7 @@ impl Hooks for Shared {
         }
         let message = match event.data {
             [3, steps, ..] => Message::Scroll(*steps as i8),
+            [4, ..] => Message::Hit,
             _ => Message::Click,
         };
         // `ServerHost` is behind the adapter: the message is answered where the hook can reach it.
@@ -121,6 +124,10 @@ impl Hooks for Shared {
     /// the block is gone, everything left in the slots goes to the player (the compat layer hands the slots back).
     fn menu_input_closed(&self, host: &mut dyn Host, event: &mut MenuInputClosedEvent<'_>) {
         let Some(open) = lock_views().remove(&event.window) else { return };
+        if let Some(cell) = open.plot {
+            close_plot_storage(host, &open, cell, event);
+            return;
+        }
         let Some(entity) = host.mod_block_entity(open.controller) else { return };
         let Some(live) = engine::live(&open.dimension, open.controller, &entity.nbt) else { return };
         let mut moving = live.moving.clone();
@@ -159,6 +166,46 @@ struct OpenStorage {
     local: Pos,
     name: String,
     slots: usize,
+    /// A live ship's block: its block entity in the ship's plot, which holds the items (the carried copy doesn't).
+    plot: Option<Pos>,
+}
+
+/// A live ship's chest view closes: the slots go back into the plot's block entity. What arrived there while the
+/// view was open (a hopper's items) fills the view's empty slots, which the compat layer hands to the player, and the
+/// rest drops at the player's chest on the ship. If the block is gone, the slots stay in the view: the player gets
+/// them.
+fn close_plot_storage(host: &mut dyn Host, open: &OpenStorage, cell: Pos, event: &mut MenuInputClosedEvent<'_>) {
+    let Some(Tag::Compound(mut data)) = host.block_entity_tag(&open.dimension, cell) else { return };
+    if host.block(cell) != open.name.as_str() {
+        return;
+    }
+    let arrived = stored_items(Some(&data), open.slots);
+    let mut entries = Vec::new();
+    for (index, slot) in event.slots.iter().enumerate().take(open.slots) {
+        if let Some(stack) = slot
+            && let Tag::Compound(mut tag) = util::stack_tag(stack)
+        {
+            tag.insert("Slot".into(), Tag::Byte(index as i8));
+            entries.push(Tag::Compound(tag));
+        }
+    }
+    data.insert("Items".into(), Tag::List(entries));
+    if !host.set_block_tag(&open.dimension, cell, Tag::Compound(data)) {
+        return;
+    }
+    for slot in event.slots.iter_mut().take(open.slots) {
+        *slot = None;
+    }
+    let mut back = arrived.into_iter().flatten();
+    for slot in event.slots.iter_mut() {
+        if slot.is_none() {
+            *slot = back.next();
+        }
+    }
+    for rest in back {
+        util::spawn_item(host, util::centre(open.controller), &rest, [0.0; 3], 10);
+    }
+    host.play_sound("minecraft:block.chest.close", util::centre(open.controller), BLOCKS, 0.5, 1.0);
 }
 
 static STORAGE_VIEWS: std::sync::Mutex<BTreeMap<i32, OpenStorage>> = std::sync::Mutex::new(BTreeMap::new());
@@ -208,6 +255,7 @@ pub fn level_tick(host: &mut dyn mod_api::ServerHost) {
                 }
             }
             Message::Scroll(steps) => scroll(host, who, steps),
+            Message::Hit => hit_ship(host, who),
         }
     }
 }
@@ -274,6 +322,34 @@ pub fn right_click_item(host: &mut mod_api::HostSide<'_>, event: &mut mod_api::R
     mod_api::Flow::Continue
 }
 
+/// A left click in the air that met a ship's block: a hit on it (`airship/build.rs`).
+fn hit_ship(host: &mut dyn mod_api::ServerHost, who: u128) {
+    let game_mode = {
+        let adapter = Adapter::Server(&mut *host);
+        let players = Host::server_players(&adapter);
+        let Some(player) = players.iter().find(|p| p.uuid == who) else { return };
+        player.game_mode
+    };
+    if game_mode == util::SPECTATOR {
+        return;
+    }
+    let Some((found, _)) = find(host, who, None, game_mode) else { return };
+    let mut adapter = Adapter::Server(&mut *host);
+    if Host::block(&adapter, found.controller) == super::airship::ANCHOR {
+        super::airship::build::hit(&mut adapter, found.controller, found.hit.local, who);
+    }
+}
+
+/// `left_click_empty` (client): a left click in the air may meet a ship's block. The server rays for it (the client's
+/// own ray doesn't see a ship's blocks), so the client tells it whenever a structure is about.
+pub fn left_click_empty(host: &mut dyn mod_api::ClientHost) {
+    if !registry::client_any() {
+        return;
+    }
+    let mut adapter = Adapter::ClientMut(host);
+    let _ = Host::net_send_to_server(&mut adapter, CHANNEL, &[4]);
+}
+
 /// `right_click_empty` (client): tells the server.
 pub fn right_click_empty(host: &mut dyn mod_api::ClientHost, event: &mut mod_api::RightClickEmptyEvent) {
     if event.hand != mod_api::Hand::Main || !registry::client_any() {
@@ -324,24 +400,31 @@ fn client_view(host: &dyn mod_api::ClientHost) -> Option<View> {
     if !registry::client_any() {
         return None;
     }
-    let camera = host.camera()?;
-    let eye = [camera.position[0], camera.position[1] + f64::from(camera.eye_height), camera.position[2]];
+    let (eye, yaw, pitch) = crate::compat::client::view(host)?;
     let reach = host
         .camera_entity()
         .and_then(|entity| host.living(entity))
         .and_then(|living| living.attribute_value(host, REACH_ATTRIBUTE))
         .filter(|reach| reach.is_finite() && *reach > 0.0)
         .unwrap_or(REACH);
-    Some(View { eye, look: look_vector(camera.yaw, camera.pitch), reach })
+    Some(View { eye, look: look_vector(yaw, pitch), reach })
 }
 
 /// How far the crosshair's block or entity is from the eye (`mc.hitResult`).
-fn aimed_distance(host: &dyn mod_api::ClientHost, eye: [f64; 3]) -> Option<f64> {
+pub(crate) fn aimed_distance(host: &dyn mod_api::ClientHost, eye: [f64; 3]) -> Option<f64> {
     match host.crosshair_target()? {
         mod_api::CrosshairTarget::Block { hit, .. } => Some(distance(eye, hit.point)),
         mod_api::CrosshairTarget::Entity { point, .. } => Some(distance(eye, point)),
         _ => None,
     }
+}
+
+/// The structure block under the client's crosshair (nearer than any real block it aims at), if any: for the goggles
+/// (`airship_goggles.rs`). Returns at once while the client has no structure.
+pub(crate) fn aimed_structure(host: &dyn mod_api::ClientHost) -> Option<crate::solid::client::ClientHit> {
+    let view = client_view(host)?;
+    let aimed = aimed_distance(host, view.eye);
+    client_hit(&view, aimed)
 }
 
 /// The structure block the client's ray meets before `aimed`, if any.
@@ -527,6 +610,38 @@ fn find(host: &mut dyn mod_api::ServerHost, who: u128, limit: Option<f64>, game_
     best
 }
 
+/// The structure block a ray from `eye` along `look` (of length 1) meets within `range`, past a player's reach (the
+/// Plunger Launcher, `airship/joints/plungers.rs`): its controller, the world point hit and how far, by the same
+/// outlines and poses as a click.
+pub(crate) fn ray_structures(host: &mut dyn mod_api::ServerHost, eye: [f64; 3], look: [f64; 3], range: f64) -> Option<(Pos, [f64; 3], f64)> {
+    let dimension = host.dimension();
+    let level = host.level(dimension)?;
+    let now = level.game_time(&*host)?;
+    let target = [0, 1, 2].map(|i| eye[i] + look[i] * range);
+    let mut best: Option<(Pos, [f64; 3], f64)> = None;
+    for (controller, entry) in registry::active(Side::Server, dimension, now) {
+        let pose = entry.pose(now);
+        let bounds = entry.solid.world_bounds(&pose);
+        if (0..3).any(|i| eye[i].max(target[i]) + 1.0 < bounds.min[i] || eye[i].min(target[i]) - 1.0 > bounds.max[i]) {
+            continue;
+        }
+        let from = pose.to_local_vector(eye, 1.0, false);
+        let to = pose.to_local_vector(target, 1.0, false);
+        let Some(entity) = Host::mod_block_entity(&Adapter::Server(&mut *host), controller) else { continue };
+        let Some(live) = engine::live(dimension, controller, &entity.nbt) else { continue };
+        let shapes: Vec<_> =
+            live.moving.blocks.iter().map(|b| shapes::outline_of(&*host, level, controller, &b.state)).collect();
+        let blocks = live.moving.blocks.iter().zip(&shapes).map(|(b, boxes)| ClickBlock { local: b.local, boxes });
+        let Some(hit) = rules::ray_trace(blocks, from, to) else { continue };
+        let world = pose.to_global_vector(hit.point, 1.0, false);
+        let d = distance(eye, world);
+        if best.as_ref().is_none_or(|(_, _, b)| d < *b) {
+            best = Some((controller, world, d));
+        }
+    }
+    best
+}
+
 // --- the click -----------------------------------------------------------------------------------------------------
 
 /// `handlePlayerInteraction` for the structure block the player's ray meets within `limit`. True when the
@@ -548,6 +663,44 @@ fn handle(host: &mut dyn mod_api::ServerHost, who: u128, limit: Option<f64>) -> 
     let Some(block) = moving.blocks.iter().find(|b| b.local == found.hit.local) else { return false };
     let wrench = held.as_ref().is_some_and(|stack| &*stack.item == WRENCH);
     let dimension = host.dimension().to_owned();
+    // A simulated contraption's own blocks (its assemblers, burners and propellers) are `airship.rs`'s.
+    {
+        let mut adapter = Adapter::Server(&mut *host);
+        // A click on a value panel of a ship's block is the panel's, as in the world (`airship/panels.rs`).
+        if Host::block(&adapter, found.controller) == super::airship::ANCHOR
+            && super::airship::panels::takes_click(&mut adapter, found.controller, &block.state.name, &found.hit, who)
+        {
+            return true;
+        }
+        if Host::block(&adapter, found.controller) == super::airship::ANCHOR
+            && (super::airship::joints::clicked(&mut adapter, found.controller, found.hit.local, found.hit.face, held.as_ref(), who)
+                || super::airship::clicked(&mut adapter, found.controller, found.hit.local, &block.state.name, who, wrench))
+        {
+            return true;
+        }
+        // A live ship's block is used in its plot by a stand-in for the player: its menu, the held item's use, a block
+        // placed (`airship/use_block.rs`).
+        if Host::block(&adapter, found.controller) == super::airship::ANCHOR
+            && !wrench
+            && super::airship::use_block::clicked(
+                &mut adapter, found.controller, &block.state.name, found.hit.local, found.hit.point, found.hit.face, &found.pose, who,
+            )
+        {
+            return true;
+        }
+        // A block item on a block that does nothing with it (or a sneaking click): the block goes on the ship, in
+        // front of the face clicked (`airship/build.rs`).
+        if Host::block(&adapter, found.controller) == super::airship::ANCHOR && !wrench {
+            let sneaking = Host::server_players(&adapter).iter().any(|p| p.uuid == who && p.sneaking);
+            let plain = rules::interaction_of(&block.state.name).is_none()
+                && create_kinetics::rules::portable_interface::item_slots(&block.state.name).is_none();
+            if (sneaking || plain)
+                && super::airship::build::place(&mut adapter, found.controller, found.hit.local, found.hit.face, who)
+            {
+                return true;
+            }
+        }
+    }
     // Create's client cancels the click whatever `handlePlayerInteraction` answers: a block that does nothing
     // (stone, a chest) still takes it.
     let acted = match rules::route(&block.state.name, wrench) {
@@ -711,14 +864,44 @@ fn open_storage(host: &mut dyn mod_api::ServerHost, dimension: &str, found: &Fou
     let Some(slots) = create_kinetics::rules::portable_interface::item_slots(&name).filter(|n| *n <= 54) else {
         return false;
     };
-    let items = stored_items(block.data.as_ref(), slots);
     let rows = slots.div_ceil(9).clamp(1, 6) as u8;
     let title = Text::literal(name.rsplit(':').next().unwrap_or(&name).replace('_', " "));
+    // A live ship's block is a real block in its plot: the view takes that block entity's items, never the carried
+    // copy's (which would give the same items twice).
+    let live = {
+        let adapter = Adapter::Server(&mut *host);
+        super::airship::use_block::live_origin(&adapter, found.controller)
+    };
+    if let Some(origin) = live {
+        let cell = create_kinetics::rules::airship_plot::to_plot(origin, local);
+        let mut adapter = Adapter::Server(&mut *host);
+        if Host::block(&adapter, cell) != name.as_str() {
+            return false;
+        }
+        let Some(Tag::Compound(data)) = Host::block_entity_tag(&mut adapter, dimension, cell) else { return false };
+        let items = stored_items(Some(&data), slots);
+        let mut emptied = data.clone();
+        emptied.insert("Items".into(), Tag::List(Vec::new()));
+        // Taken out first, so a view that opens never shows items the chest still holds.
+        if !Host::set_block_tag(&mut adapter, dimension, cell, Tag::Compound(emptied)) {
+            return false;
+        }
+        let Some(window) = Host::open_menu_with_input(&mut adapter, who, rows, title, items, 0..slots) else {
+            Host::set_block_tag(&mut adapter, dimension, cell, Tag::Compound(data));
+            return false;
+        };
+        let open = OpenStorage { dimension: dimension.to_owned(), controller: found.controller, local, name, slots, plot: Some(cell) };
+        lock_views().insert(window, open);
+        Host::play_sound(&mut adapter, "minecraft:block.chest.open", found.world, BLOCKS, 0.5, 1.0);
+        return true;
+    }
+    let items = stored_items(block.data.as_ref(), slots);
     let window = Host::open_menu_with_input(&mut Adapter::Server(&mut *host), who, rows, title, items, 0..slots);
     let Some(window) = window else { return false };
     block.data.get_or_insert_with(Compound::new).insert("Items".into(), Tag::List(Vec::new()));
     write(host, dimension, found.controller, moving);
-    lock_views().insert(window, OpenStorage { dimension: dimension.to_owned(), controller: found.controller, local, name, slots });
+    let open = OpenStorage { dimension: dimension.to_owned(), controller: found.controller, local, name, slots, plot: None };
+    lock_views().insert(window, open);
     Host::play_sound(&mut Adapter::Server(host), "minecraft:block.chest.open", found.world, BLOCKS, 0.5, 1.0);
     true
 }

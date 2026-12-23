@@ -1,0 +1,12 @@
+# Vendored from github.com/a11q1/cogtopia-horizon (crates/cogtopia-physics-api) at 505102e00113df0269c6fabc069cbeb601a87316, MIT, (c) 2026 Cogtopia
+# Horizon contributors. Changed: explicit dependency versions in place of the workspace's. See NOTICE.md.
+[package]
+name = "cogtopia-physics-api"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+glam = { version = "0.34.3", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }

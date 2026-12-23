@@ -126,6 +126,12 @@ impl Default for Motion {
     }
 }
 
+/// The hose of a pulley in a Ponder scene that has turned `degrees` in all (0.3 a tick for each RPM), over `free` blocks
+/// it can hang through: how far down it is.
+pub fn scene_offset(degrees: f32, free: i32) -> f32 {
+    movement_speed(degrees / 0.3).clamp(0.0, free as f32)
+}
+
 /// `(int) Math.ceil(offset)`: how many blocks below the pulley the hose's end block is.
 pub fn end_depth(offset: f32) -> i32 {
     offset.ceil() as i32
@@ -1302,6 +1308,16 @@ mod tests {
             settle(drainer, grid, cfg);
         }
         taken
+    }
+
+    #[test]
+    fn a_scenes_hose_follows_the_turns_and_stops_at_the_ground() {
+        // `hose_pulley/intro`: 50 ticks at 32 RPM, then 16 back.
+        let down = scene_offset(32.0 * 0.3 * 50.0, 4);
+        assert!((down - movement_speed(32.0) * 50.0).abs() < 1e-3);
+        assert!(scene_offset(32.0 * 0.3 * 34.0, 4) < down);
+        assert_eq!(scene_offset(32.0 * 0.3 * 500.0, 2), 2.0);
+        assert_eq!(scene_offset(-90.0, 4), 0.0);
     }
 
     #[test]

@@ -205,6 +205,19 @@ pub fn input_key(host: &mut dyn ClientHost, event: &mut mod_api::InputKeyEvent<'
     create().key(&mut Adapter::ClientMut(host), &mut old);
 }
 
+/// Where the local player looks from and which way (yaw, pitch; degrees). `Camera::position` is the view's own point,
+/// at the eye already: `Camera::eye_height` is not to be added to it. In third person the camera stands off the
+/// player, who still aims from their eye; seen from the front, it looks back at them.
+pub(crate) fn view(host: &dyn ClientHost) -> Option<([f64; 3], f32, f32)> {
+    let camera = host.camera()?;
+    let kind = host.camera_type();
+    if kind.is_first_person() {
+        return Some((camera.position, camera.yaw, camera.pitch));
+    }
+    let eye = host.camera_entity().and_then(|entity| entity.eye_position(host)).unwrap_or(camera.position);
+    Some(if kind.is_mirrored() { (eye, camera.yaw + 180.0, -camera.pitch) } else { (eye, camera.yaw, camera.pitch) })
+}
+
 /// `Hooks::mouse_button_post`: the old `key` for a mouse button (`key.mouse.right`).
 pub fn mouse_button_post(host: &mut dyn ClientHost, event: &mut mod_api::MouseButtonPostEvent) {
     let name = mouse_name(event.button);

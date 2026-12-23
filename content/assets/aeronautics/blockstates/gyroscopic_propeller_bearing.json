@@ -1,0 +1,22 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "aeronautics:block/gyroscopic_propeller_bearing"
+    },
+    "facing=south": {
+      "model": "aeronautics:block/gyroscopic_propeller_bearing"
+    },
+    "facing=east": {
+      "model": "aeronautics:block/gyroscopic_propeller_bearing"
+    },
+    "facing=west": {
+      "model": "aeronautics:block/gyroscopic_propeller_bearing"
+    },
+    "facing=up": {
+      "model": "aeronautics:block/gyroscopic_propeller_bearing"
+    },
+    "facing=down": {
+      "model": "aeronautics:block/gyroscopic_propeller_bearing"
+    }
+  }
+}

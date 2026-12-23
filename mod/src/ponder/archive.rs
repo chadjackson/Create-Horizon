@@ -11,6 +11,7 @@ use crate::compat::{
 use create_kinetics::Dir;
 use create_kinetics::belt::{Ending, Part as BeltPart, Slope as BeltSlope};
 use create_kinetics::rules::fluid_tank::Part as TankPart;
+use create_kinetics::rules::hose_pulley;
 use create_kinetics::rules::ponder_belt::{self as belt_items, Action as BeltAction, Segment as BeltSegment};
 use create_kinetics::rules::ponder_fluid::{self as tank_fluid, Kind as VesselKind, Op as FluidOp, Saved as SavedTank, Vessel};
 use create_kinetics::rules::arm::Phase as ArmPhase;
@@ -27,6 +28,7 @@ use create_kinetics::rules::ponder_particles::{
     within_block,
 };
 
+use crate::machines::fluid_pipe_attachments as pipes;
 use crate::machines::funnel as create_funnel;
 use crate::machines::tunnel_world;
 
@@ -166,6 +168,9 @@ pub struct Entry {
     pub file: String,
     pub items: Vec<String>,
     pub tags: Vec<String>,
+    /// One of the airship mods' scenes: its index in `rules::ponder_airship::stories()` (`super::airship`), whose
+    /// storyboard is the port's and whose structure is the player's copy of the mod's.
+    pub airship: Option<usize>,
 }
 
 impl FromJson for Catalog {
@@ -199,6 +204,7 @@ impl FromJson for Entry {
             file: field(value, "file")?,
             items: field(value, "items")?,
             tags: field(value, "tags")?,
+            airship: None,
         })
     }
 }
@@ -223,6 +229,7 @@ impl Catalog {
         for scene in &mut catalog.scenes {
             scene.title = worded(&lang, &scene.title);
         }
+        super::airship::extend(&mut catalog, &lang);
         Some(catalog)
     }
 
@@ -231,6 +238,25 @@ impl Catalog {
             .iter()
             .position(|scene| scene.items.iter().any(|id| id == item))
     }
+}
+
+#[cfg(test)]
+impl Catalog {
+    pub fn empty() -> Self {
+        Self { tags: Vec::new(), scenes: Vec::new(), ui: BTreeMap::new() }
+    }
+}
+
+/// Whether a scene file's JSON is one the player reads (for the airship scenes' tests).
+#[cfg(test)]
+pub fn scene_file_reads(value: &Value) -> bool {
+    SceneFile::from_json(value).is_some()
+}
+
+/// Whether a storyboard row is one the player decodes (for the airship scenes' tests).
+#[cfg(test)]
+pub fn row_decodes(row: &[Value]) -> bool {
+    decode(row, &mut Vec::new()).is_some()
 }
 
 /// A language key's text, or the key itself when the language lacks it (as Minecraft shows one).
@@ -674,12 +700,18 @@ impl Frame<'_> {
 
 impl Scene {
     pub fn load(host: &dyn Host, entry: &Entry) -> Option<Self> {
-        let bytes = host
-            .client_resources()
-            .read(&format!("{ASSETS}{}", entry.file))?;
+        let bytes = match entry.airship {
+            Some(index) => super::airship::scene_file(index)?.into_bytes(),
+            None => host.client_resources().read(&format!("{ASSETS}{}", entry.file))?,
+        };
         let mut file = SceneFile::from_json(&serde_json::from_slice::<Value>(&bytes).ok()?)?;
-        file.read_structure(host)?;
-        // A caption names Create's language key (`create.ponder.<scene>.text_<n>`): worded here, from the jar's text.
+        let read = file.read_structure(host);
+        if let Some(index) = entry.airship {
+            super::airship::loaded(index, read.is_some(), file.blocks.len(), file.events.len());
+        }
+        read?;
+        // A caption names Create's language key (`create.ponder.<scene>.text_<n>`): worded here, from the jar's text
+        // (an airship scene's, `<ns>.ponder.<scene>.text_<n>`, from the player's resource pack of the mod's jar).
         let lang = crate::machines::goggles::lang(host);
         for row in &mut file.events {
             if row.get(1).and_then(Value::as_str) == Some("caption") {
@@ -1457,6 +1489,9 @@ impl Scene {
         frame: &Frame<'_>,
         tick: f32,
     ) {
+        // The scene's level: a block hidden for now is still there for its neighbours, one the scene changed is as it is now.
+        let now: BTreeMap<Pos, usize> = frame.blocks.iter().map(|visible| (visible.pos, visible.state)).collect();
+        let level = |pos: Pos| self.palette.get(*now.get(&pos).or_else(|| self.blocks.get(&pos))?);
         let mut blocks: Vec<_> = frame
             .blocks
             .iter()
@@ -1470,6 +1505,8 @@ impl Scene {
                 let custom_model = !block.models.is_empty() && self.proxy.is_some();
                 let pose = visible.pose.filter(|_| self.proxy.is_some());
                 let cracked = visible.crack.is_some();
+                let stands_in = self.proxy.is_some()
+                    && (block.redraw || custom_model || pose.is_some() || (cracked && !block.id.starts_with("create:")));
                 let entity = (block.id.starts_with("create:") || pose.is_some() || cracked).then(|| {
                     let mut entity = ModBlockEntity::default();
                     entity.id.clone_from(&block.id);
@@ -1497,6 +1534,23 @@ impl Scene {
                     }
                     for (key, tag) in &visible.nbt {
                         entity.nbt.insert(key.as_str().into(), tag.clone());
+                    }
+                    // A pipe's arms and rims, which its block entity's tick works out in the world.
+                    let rims = pipes::scene_rims((&block.id, &block.properties), |side| {
+                        level(crate::util::add(visible.pos, side.normal())).map(|next| (next.id.as_str(), next.properties.as_slice()))
+                    });
+                    if let Some(rims) = rims {
+                        entity.nbt.insert(pipes::KEY.into(), rims);
+                    }
+                    // The hose hangs as far as the pulley has turned.
+                    if block.id == hose_pulley::HOSE_PULLEY {
+                        let [x, y, z] = visible.pos;
+                        let free = (0..y).rev().take_while(|&y| {
+                            level([x, y, z]).is_none_or(|b| matches!(b.id.as_str(), "minecraft:air" | "minecraft:water" | "minecraft:lava"))
+                        });
+                        let offset = hose_pulley::scene_offset(visible.rotation.angle(tick), free.count() as i32);
+                        crate::set_float(&mut entity.nbt, "Offset", offset);
+                        entity.nbt.insert("Moving".into(), Tag::Byte(0));
                     }
                     if let Some(station) = self.stations.get(&visible.pos) {
                         self.write_station(&mut entity.nbt, visible.pos, station, block, tick);
@@ -1535,13 +1589,12 @@ impl Scene {
                             &block.properties,
                         );
                     }
+                    if stands_in {
+                        super::render::mark_stand_in(&mut entity);
+                    }
                     entity
                 });
-                let state = if block.redraw || custom_model || pose.is_some() || (cracked && !block.id.starts_with("create:")) {
-                    self.proxy.unwrap_or(actual)
-                } else {
-                    actual
-                };
+                let state = if stands_in { self.proxy.unwrap_or(actual) } else { actual };
                 Some((visible.pos, state, entity))
             })
             .collect();
@@ -1549,12 +1602,12 @@ impl Scene {
             for creature in frame.creatures.iter().filter(|creature| creature.kind == ElementKind::Cart) {
                 let pos = creature.sample.pos.map(|axis| axis.floor() as i32);
                 let offset = std::array::from_fn(|axis| creature.sample.pos[axis] - pos[axis] as f32);
-                let mut entity = ModBlockEntity::default();
+                let mut entity = super::render::stand_in();
                 super::render::store_cart(&mut entity, offset, creature.sample.yaw, creature.label);
                 blocks.push((pos, proxy, Some(entity)));
             }
             for &(id, point) in &frame.items {
-                let mut entity = ModBlockEntity::default();
+                let mut entity = super::render::stand_in();
                 let pos = point.map(|axis| axis.floor() as i32);
                 let offset = std::array::from_fn(|axis| point[axis] - pos[axis] as f32);
                 super::render::store_item(&mut entity, id, offset);
@@ -2165,18 +2218,6 @@ fn resolve(
     palette: &[State],
     models: BTreeMap<State, Vec<Model>>,
 ) -> Vec<ResolvedBlock> {
-    let mut states: BTreeMap<&str, Vec<BlockStateId>> = palette
-        .iter()
-        .filter(|(_, props)| !props.is_empty())
-        .map(|(id, _)| (id.as_str(), Vec::new()))
-        .collect();
-    if !states.is_empty() {
-        for (id, block) in host.block_states().iter() {
-            if let Some(all) = states.get_mut(block.name.as_ref()) {
-                all.push(id);
-            }
-        }
-    }
     let unavailable = host.default_state("minecraft:light_gray_stained_glass");
     palette
         .iter()
@@ -2195,20 +2236,12 @@ fn resolve(
                     }
                     _ => props.clone(),
                 };
-                let matches = |state| {
-                    translated.iter().all(|(key, value)| {
-                        host.block_state_property(state, key)
-                            .is_none_or(|saved| saved == value)
-                    })
-                };
-                if matches(default) {
-                    Some(default)
-                } else {
-                    states
-                        .get(id.as_str())
-                        .and_then(|all| all.iter().copied().find(|&state| matches(state)))
-                        .or(Some(default))
-                }
+                let known = translated
+                    .iter()
+                    .map(|(key, value)| (key.as_str(), value.as_str()))
+                    .filter(|(key, _)| host.block_state_property(default, key).is_some());
+                let kept = super::render::accepted(id, known, |text| host.default_state(text).is_some());
+                host.default_state(&super::render::state_text(id, kept)).or(Some(default))
             };
             let state = match id.as_str() {
                 "minecraft:air" | "minecraft:structure_void" | "minecraft:barrier" => None,

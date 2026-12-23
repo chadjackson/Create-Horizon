@@ -178,7 +178,7 @@ fn place_on_server(
     click: &mod_api::BlockClick<'_>,
     stack: &mod_api::ItemStack,
 ) -> bool {
-    let Some(player) = host.player(click.player) else { return false };
+    let Some(player) = crate::compat::player_or_stand_in(&*host, click.player) else { return false };
     // `player.mayBuild()` (`ShaftBlock.useItemOn`): an adventure or spectator player builds nothing.
     if matches!(player.game_mode(&*host), Some(mod_api::GameMode::Adventure | mod_api::GameMode::Spectator)) {
         return false;
@@ -386,7 +386,7 @@ pub(crate) fn render_gui_post(host: &dyn mod_api::ClientHost, event: &mut mod_ap
     }
     let Some(camera) = host.camera() else { return };
     // The target's centre in the camera's own frame: right, up and forward (`yaw` 0 looks south).
-    let eye = [camera.position[0], camera.position[1] + f64::from(camera.eye_height), camera.position[2]];
+    let eye = camera.position;
     let d = [
         f64::from(last[0]) + 0.5 - eye[0],
         f64::from(last[1]) + 0.5 - eye[1],

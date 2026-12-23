@@ -31,7 +31,7 @@ use std::collections::BTreeMap;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use create_kinetics::generators::{
-    CRANK_CAPACITY, CRANK_EXHAUSTION, CRANK_TICKS, WHEEL_CAPACITY, crank_speed, preferred_shaft,
+    CRANK_CAPACITY, CRANK_EXHAUSTION, CRANK_TICKS, WHEEL_CAPACITY, crank_speed, motor_speed, preferred_shaft,
     wheel_score, wheel_speed,
 };
 use create_kinetics::{Axis, Dir, Kind, Networks, Node, looking};
@@ -334,9 +334,12 @@ impl Hooks for Core {
             _ => Node::passive(kind),
         };
         match kind {
-            Kind::Motor(_) => {
+            Kind::Motor(facing) => {
+                // The scroll value is the speed the motor shows; the shaft turns it the other way round for a motor
+                // facing a negative direction (`KineticBlockEntity.convertToDirection`; the oracle's `overpower`
+                // and `conflict` scenes: facing west, -32 turns the line at 32).
                 node.generated = if util::has(&event.entity.nbt, SCROLL_VALUE) {
-                    int(&event.entity.nbt, SCROLL_VALUE) as f32
+                    motor_speed(int(&event.entity.nbt, SCROLL_VALUE), facing)
                 } else {
                     float(&event.entity.nbt, GENERATED).unwrap_or(MOTOR_DEFAULT)
                 };
@@ -421,10 +424,20 @@ impl Hooks for Core {
         if matches!(block, Block::Shaft | Block::Cogwheel | Block::LargeCogwheel) {
             util::copy_bracket(&mut tag, &event.entity.nbt);
         }
+        // The wood a Water Wheel is made of (`WaterWheelBlockEntity.write`).
+        if block == Block::WaterWheel
+            && let Some(material) = util::get(&event.entity.nbt, machines::large_water_wheel::MATERIAL)
+        {
+            tag.insert(machines::large_water_wheel::MATERIAL.into(), material.clone());
+        }
         Some(tag)
     }
 
     fn block_entity_submit(&self, host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
+        // A Ponder scene's stand-in is a belt by its state only: `ponder` draws what it stands for.
+        if ponder::is_stand_in(&event.entity.nbt) {
+            return;
+        }
         Self::draw_entity(host, event.draw, event.block, event.pos, event.state, event.entity);
     }
 
@@ -648,6 +661,9 @@ const CREATE_RECIPE_TYPES: &[&str] = &[
 
 /// The mod's id up to 0.1.5 (beta1, beta2). It became `create_rs`: the registry keeps `create` for an archived port.
 const OLD_ID: &str = "create";
+/// This mod's id (`horizon-mod.toml`): the owner of its configs, its key mappings and its screens (the game opens no
+/// screen for a hook that names another mod's id).
+pub(crate) const MOD_ID: &str = "create_rs";
 
 /// Whether a world names the old id as a mod that is no longer loaded.
 fn renamed_from_old_id(mismatches: &[mod_api::ModMismatch]) -> bool {
@@ -663,6 +679,17 @@ impl mod_api::Hooks for Mod {
             r.register_raw_recipe_serializer(id, id);
         }
         compat::world::register_net(r);
+        // Live ships' plots are held with this mod's own chunk tickets (`machines/airship/plot.rs`).
+        machines::airship::plot::set_controller(r.register_ticket_controller("ship_plots", false));
+        // The Creative Physics Staff's rotate key (`machines/airship/joints/staff_client.rs`), on Options > Controls.
+        {
+            use machines::airship::joints::staff_client::{ROTATE_KEY, ROTATE_LABEL};
+            r.register_key_mapping(
+                mod_api::KeyRegistration::new(ROTATE_KEY, "key.keyboard.tab")
+                    .label(ROTATE_LABEL)
+                    .context(mod_api::KeyConflictContext::InGame),
+            );
+        }
         // Particle keys are issued at registration only; the glue's `send_particles` needs them later.
         compat::register_particles(r);
         // Item slots and fluid tanks are declared per block entity below (`compat::containers::register_entity`),
@@ -679,6 +706,48 @@ impl mod_api::Hooks for Mod {
             compat::events::note_item(key, full);
             r.item_part(key, parts::CreateItem { id: full });
         }
+        // Simulated's and Aeronautics' blocks (`machines/airship.rs`), in their own namespaces.
+        for &full in machines::airship::BLOCKS {
+            let key = r.block_key(full);
+            r.block_part(key, parts::CreateBlock { id: full });
+            if full != machines::airship::ANCHOR && !machines::airship::joints::BLOCK_ONLY.contains(&full) {
+                let item = r.item_key(full);
+                compat::events::note_item(item, full);
+                r.item_part(item, parts::CreateItem { id: full });
+            }
+        }
+        // Simulated's items with no block (`machines/airship/joints.rs`: the Rope Coupling, the Creative Physics Staff).
+        for &full in machines::airship::joints::ITEMS {
+            let item = r.item_key(full);
+            compat::events::note_item(item, full);
+            r.item_part(item, parts::CreateItem { id: full });
+        }
+        // Simulated's and Aeronautics' plain items (`machines/aero_items.rs`: the Gyroscopic Mechanism, the Engine
+        // Assembly and their incomplete forms, Aviator's Goggles, the Contraption Diagram).
+        for &full in machines::aero_items::ITEMS {
+            let item = r.item_key(full);
+            compat::events::note_item(item, full);
+            r.item_part(item, parts::CreateItem { id: full });
+        }
+        // Simulated's Honey Glue: an item only (`machines/super_glue.rs` handles it).
+        {
+            let full = machines::super_glue::HONEY_ITEM;
+            let item = r.item_key(full);
+            compat::events::note_item(item, full);
+            r.item_part(item, parts::CreateItem { id: full });
+        }
+        // Offroad's tires: items only, put on a Wheel Mount (`machines/wheel_mount.rs`).
+        for &full in &create_kinetics::rules::offroad::TIRES {
+            let item = r.item_key(full);
+            compat::events::note_item(item, full);
+            r.item_part(item, parts::CreateItem { id: full });
+        }
+        for &full in machines::airship::BLOCK_ENTITIES {
+            let kind = r.block_entity_type(full).blocks(&[full]).build();
+            r.block_entity_part(&kind, parts::CreateEntity { id: full }).expect("a native block entity type");
+            // Slots and tanks, for those that have them (the Mounted Potato Cannon's ammunition).
+            compat::containers::register_entity(r, full, &kind);
+        }
         for &id in parts_gen::BLOCK_ENTITIES {
             let full: &'static str = Box::leak(format!("create:{id}").into_boxed_str());
             // Qualified: a bare name would get the mod's id (`create_rs:`), not Create's namespace.
@@ -689,11 +758,68 @@ impl mod_api::Hooks for Mod {
         }
     }
 
+    /// A block changed: a live ship's plot reads itself again (`machines/airship/plot.rs`), a flying ship's terrain takes a
+    /// new block, and Levitite Blend looks for heat.
+    fn block_changed(&self, level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockChangedEvent) {
+        let dimension = match event.dimension {
+            mod_api::LevelDimension::Nether => "minecraft:the_nether",
+            mod_api::LevelDimension::End => "minecraft:the_end",
+            _ => "minecraft:overworld",
+        };
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        machines::airship::plot::changed(dimension, pos);
+        // And the terrain a flying ship collides with (`machines/airship/mod.rs`).
+        machines::airship::terrain_changed(dimension, pos);
+        // Levitite Blend and the heat that crystallises it (`machines/levitite_blend.rs`).
+        if let Some(name) = level.state_block(event.new) {
+            machines::levitite_blend::changed(dimension, pos, name);
+        }
+    }
+
+    /// The weather over a live ship's plot isn't the ship's: no snow settles on it there and none of its water freezes.
+    fn block_form(&self, level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockFormEvent) -> mod_api::Flow {
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        if create_kinetics::rules::airship_plot::in_plot_strip(pos)
+            && level.state_block(event.to).is_some_and(create_kinetics::rules::airship_plot::of_the_weather)
+        {
+            return mod_api::Flow::Cancel;
+        }
+        mod_api::Flow::Continue
+    }
+
+    /// A player with a menu of a flying ship's block open stays within reach of it while near the ship
+    /// (`machines/airship/use_block.rs`).
+    fn block_interaction_range(&self, _: &dyn mod_api::LoopContext, event: &mut mod_api::BlockInteractionRangeEvent) {
+        machines::airship::use_block::within_reach(event);
+    }
+
     /// Worlds saved with beta1 or beta2 list this mod under its old id, `create`: they are this mod's, and their
     /// `create:` blocks are still registered, so the world opens without asking about a missing mod.
     fn mod_mismatch(&self, _: mod_api::HostSide, event: &mut mod_api::ModMismatchEvent<'_>) {
         if renamed_from_old_id(event.mismatches) {
             event.resolved.push(OLD_ID.to_owned().into());
+        }
+    }
+
+    /// Simulated's, Aeronautics' and Offroad's server configs (`config/create_rs/<mod>-server.toml`, a world's
+    /// `serverconfig/` copy first), with their keys and defaults: `rules::airship_config`.
+    fn register_configs(&self, _: mod_api::HostSide<'_>, event: &mut mod_api::RegisterConfigsEvent<'_>) {
+        use create_kinetics::rules::airship_config::{self as config, File};
+        for file in File::ALL {
+            event.configs.push(mod_api::Config::new(MOD_ID, mod_api::ConfigKind::Server, &config::default_text(file)).file(file.path()));
+        }
+    }
+
+    fn config_loading(&self, _: mod_api::HostSide<'_>, event: &mut mod_api::ConfigLoadingEvent<'_>) {
+        if event.config.mod_id == MOD_ID {
+            create_kinetics::rules::airship_config::install(&event.config.file, &event.config.text);
+        }
+    }
+
+    /// A config file saved while the world runs: its new values hold from the next tick.
+    fn config_reloading(&self, _: mod_api::HostSide<'_>, event: &mut mod_api::ConfigReloadingEvent<'_>) {
+        if event.config.mod_id == MOD_ID {
+            create_kinetics::rules::airship_config::install(&event.config.file, &event.config.text);
         }
     }
 
@@ -714,6 +840,8 @@ impl mod_api::Hooks for Mod {
         if let mod_api::HostSide::Server(server) = &mut host {
             solid::server::level_tick(&mut **server, event.level);
             machines::structure_click::level_tick(&mut **server);
+            machines::airship::use_block::level_tick(&mut **server);
+            machines::airship::leaving::level_tick(&mut **server);
         }
         compat::events::level_tick_post(host)
     }
@@ -724,6 +852,8 @@ impl mod_api::Hooks for Mod {
         machines::soundscape::client_tick(&*host);
         machines::train_sounds::client_tick(&*host);
         machines::minecart_view::client_tick(&*host);
+        machines::schematic_view::client_tick(&*host);
+        machines::airship::joints::staff_client::client_tick(&mut *host);
         compat::events::client_tick_post(host)
     }
 
@@ -735,6 +865,17 @@ impl mod_api::Hooks for Mod {
             return mod_api::Flow::Cancel;
         }
         if let mod_api::Flow::Cancel = machines::structure_click::right_click_block(&mut host, event) {
+            return mod_api::Flow::Cancel;
+        }
+        // A catalyst item used on Levitite Blend (`machines/levitite_blend.rs`).
+        if let mod_api::HostSide::Server(server) = &mut host
+            && let Some(stack) = event.click.stack
+            && machines::levitite_blend::click(&mut **server, event.click.player, event.click.hand, stack)
+        {
+            *event.cancellation_result = mod_api::InteractionResult::SuccessServer;
+            return mod_api::Flow::Cancel;
+        }
+        if let mod_api::Flow::Cancel = machines::click_client::right_click_block(&host, event) {
             return mod_api::Flow::Cancel;
         }
         let flow = compat::events::right_click_block(host, event);
@@ -753,15 +894,46 @@ impl mod_api::Hooks for Mod {
         if let mod_api::Flow::Cancel = machines::train_overlay::right_click_item(&mut host, event) {
             return mod_api::Flow::Cancel;
         }
-        machines::structure_click::right_click_item(&mut host, event)
+        if let mod_api::Flow::Cancel = machines::structure_click::right_click_item(&mut host, event) {
+            return mod_api::Flow::Cancel;
+        }
+        // A catalyst item used on Levitite Blend with nothing behind it in reach (`machines/levitite_blend.rs`).
+        if let mod_api::HostSide::Server(server) = &mut host
+            && machines::levitite_blend::click(&mut **server, event.click.player, event.click.hand, event.click.stack)
+        {
+            *event.cancellation_result = mod_api::InteractionResult::SuccessServer;
+            return mod_api::Flow::Cancel;
+        }
+        mod_api::Flow::Continue
     }
 
     fn right_click_empty(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::RightClickEmptyEvent) {
         machines::structure_click::right_click_empty(host, event)
     }
 
+    /// A left click in the air: a hit on a flying ship's block (`machines/airship/build.rs`).
+    fn left_click_empty(&self, host: &mut dyn mod_api::ClientHost, _: &mut mod_api::LeftClickEmptyEvent) {
+        machines::structure_click::left_click_empty(host)
+    }
+
     fn mouse_scrolling(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::MouseScrollingEvent) -> mod_api::Flow {
+        if let mod_api::Flow::Cancel = machines::airship::joints::staff_client::scrolled(&mut *host, event) {
+            return mod_api::Flow::Cancel;
+        }
         machines::structure_click::mouse_scrolling(host, event)
+    }
+
+    /// The Creative Physics Staff's clicks and its turning of a dragged ship (`machines/airship/joints/staff_client.rs`).
+    fn interaction_key_mapping_triggered(
+        &self,
+        host: &mut dyn mod_api::ClientHost,
+        event: &mut mod_api::InteractionKeyMappingTriggeredEvent,
+    ) -> mod_api::Flow {
+        machines::airship::joints::staff_client::click(host, event)
+    }
+
+    fn player_turn(&self, host: &dyn mod_api::ClientHost, event: &mut mod_api::PlayerTurnEvent) -> mod_api::Flow {
+        machines::airship::joints::staff_client::turned(host, event)
     }
 
     fn left_click_block(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::LeftClickBlockEvent) -> mod_api::Flow {
@@ -800,6 +972,10 @@ impl mod_api::Hooks for Mod {
 
     fn input_key(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::InputKeyEvent<'_>) {
         compat::client::input_key(host, event)
+    }
+
+    fn key_mapping_pre(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::KeyMappingPreEvent) -> mod_api::Flow {
+        machines::linked_typewriter::key_mapping_pre(host, event)
     }
 
     fn mouse_button_post(&self, host: &mut dyn mod_api::ClientHost, event: &mut mod_api::MouseButtonPostEvent) {
@@ -876,6 +1052,48 @@ impl mod_api::Hooks for Mod {
 
     fn player_tick_pre(&self, host: mod_api::HostSide<'_>, event: &mut mod_api::PlayerTickPreEvent) {
         compat::world::player_tick_pre(host, event)
+    }
+
+    /// A workstation opened on a flying ship's block is closed, or its anvil used (`machines/airship/use_block.rs`).
+    fn station_closing(&self, _: &mut dyn mod_api::ServerHost, event: &mut mod_api::StationClosingEvent<'_>) {
+        machines::airship::use_block::station_closed(event.player, event.window);
+    }
+
+    fn anvil_craft_post(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::AnvilCraftPostEvent<'_>) {
+        machines::airship::use_block::anvil_used(host, event.player);
+    }
+
+    /// What appears in a flying ship's plot comes out at the ship (`machines/airship/leaving.rs`).
+    fn entity_join_level(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityJoinLevelEvent<'_>) -> mod_api::Flow {
+        machines::airship::leaving::joined(host, event);
+        mod_api::Flow::Continue
+    }
+
+    /// What a flying ship's own blocks do is heard at the ship.
+    fn vanilla_game_event(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::VanillaGameEventEvent<'_>) -> mod_api::Flow {
+        machines::airship::leaving::heard(host, event);
+        mod_api::Flow::Continue
+    }
+
+    fn dispenser_acts(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::DispenserActsEvent<'_>) -> Option<mod_api::Dispensed> {
+        machines::airship::leaving::acts(host, event);
+        None
+    }
+
+    fn block_failed_dispense(&self, _: &mut dyn mod_api::ServerHost, event: &mut mod_api::BlockFailedDispenseEvent<'_>) {
+        machines::airship::leaving::failed(event);
+    }
+
+    /// And so do the sounds made there.
+    fn play_level_sound_at_position(
+        &self,
+        host: mod_api::HostSide<'_>,
+        event: &mut mod_api::PlayLevelSoundAtPositionEvent<'_>,
+    ) -> mod_api::Flow {
+        match host {
+            mod_api::HostSide::Server(host) => machines::airship::leaving::sounded(&*host, event),
+            _ => mod_api::Flow::Continue,
+        }
     }
 
     fn entity_tick_listened(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityTickListenedEvent) {
@@ -1011,6 +1229,12 @@ mod old_id {
             saved_version: "0.1.5".into(),
             current_version: current.map(Into::into),
         }
+    }
+
+    #[test]
+    fn the_id_is_the_manifests() {
+        let manifest = include_str!("../horizon-mod.toml");
+        assert_eq!(manifest.lines().find_map(|line| line.strip_prefix("id = ")), Some(format!("{MOD_ID:?}").as_str()));
     }
 
     #[test]

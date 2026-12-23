@@ -898,6 +898,19 @@ pub fn draw_blocks(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &Parsed,
 /// [`draw_blocks`] for a structure that only slides (a piston's, a pulley's, a gantry's, an elevator's): with the controller's
 /// position `pos` its Blaze Burners' heads can turn to the camera.
 pub fn draw_blocks_at(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &Parsed, base: [f32; 3], pos: Option<[i32; 3]>) {
+    draw_blocks_but(host, draw, parsed, base, pos, &|_| false);
+}
+
+/// [`draw_blocks`] leaving out the blocks `skip` names by their local position: a ship draws the sails its Propeller
+/// Bearings turn itself (`airship/draw.rs`).
+pub fn draw_blocks_but(
+    host: &dyn Host,
+    draw: &mut BlockEntityDraw,
+    parsed: &Parsed,
+    base: [f32; 3],
+    pos: Option<[i32; 3]>,
+    skip: &dyn Fn(Pos) -> bool,
+) {
     // How the structure moves, for the actors' turning heads (`actor_draw.rs`).
     let motion = super::actor_draw::take_motion();
     // The camera in the structure's own frame: only slid, so the controller's corner and the offset.
@@ -907,6 +920,9 @@ pub fn draw_blocks_at(host: &dyn Host, draw: &mut BlockEntityDraw, parsed: &Pars
         Some(super::burner::Aim { camera: Some(camera), motion: None, initial_along_x: false, owner: pos })
     });
     for block in &parsed.moving.blocks {
+        if skip(block.local) {
+            continue;
+        }
         draw.push();
         draw.translate([
             base[0] + block.local[0] as f32,

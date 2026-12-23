@@ -11,8 +11,8 @@ Create's `create:` ids.
 
 ## Try it (betas)
 
-Betas are on the [Releases](https://github.com/leanwrldd/Create-Horizon/releases) page; the latest is `v0.1.0-beta4`
-(mod 0.1.7). You need the [Horizon Launcher](https://playhorizon.dev) **0.2.109-mirror.5 or newer**, opened once and
+Betas are on the [Releases](https://github.com/leanwrldd/Create-Horizon/releases) page; the latest is `v0.1.0-beta5`
+(mod 0.1.8). You need the [Horizon Launcher](https://playhorizon.dev) **0.2.109-mirror.5 or newer**, opened once and
 signed in with an account that owns Minecraft: Java Edition. **Windows x64 and Linux x64 only for now:** Horizon's
 GitHub organisation is hidden, and only those launchers download from Horizon's own host.
 
@@ -41,6 +41,18 @@ Installing by hand on the exact Horizon nightly, and what the installer does, ar
 
 Keep it away from worlds you care about: a world opened without the mod loses its Create blocks. Report bugs with
 the [bug form](https://github.com/leanwrldd/Create-Horizon/issues/new/choose); each release lists what to test.
+
+## Airships (in progress)
+
+The first stage of [Create Aeronautics](https://modrinth.com/mod/create-aeronautics) (Simulated, Aeronautics and
+Offroad) is on the `feat/airships` branch:
+
+- **What a ship does:** glue a build, assemble it with a Physics Assembler, and lift it with a Hot Air Burner under
+  an envelope balloon. A propeller pushes it, you can ride it, and it sets down again as blocks.
+- **Physics:** [Rapier](https://rapier.rs), through the Cogtopia port's `sable-core` (MIT). None of Sable's own code
+  is used.
+
+What works, what differs and the plan for the rest are in [docs/airships.md](docs/airships.md).
 
 ## Progress
 

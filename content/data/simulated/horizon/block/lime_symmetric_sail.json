@@ -1,0 +1,96 @@
+{
+  "template": "minecraft:glass",
+  "item": true,
+  "properties": {
+    "hardness": 2.0,
+    "explosion_resistance": 4.0,
+    "requires_tool": false,
+    "sounds": "minecraft:scaffolding",
+    "map_color": 8,
+    "render_shape": "MODEL",
+    "occludes": false
+  },
+  "state_properties": {
+    "axis": {
+      "type": "enum",
+      "values": [
+        "x",
+        "y",
+        "z"
+      ]
+    }
+  },
+  "default_state": {
+    "axis": "y"
+  },
+  "shapes": {
+    "property": "axis",
+    "values": {
+      "x": [
+        [
+          0.375,
+          0,
+          0,
+          0.625,
+          1,
+          1
+        ]
+      ],
+      "y": [
+        [
+          0,
+          0.375,
+          0,
+          1,
+          0.625,
+          1
+        ]
+      ],
+      "z": [
+        [
+          0,
+          0,
+          0.375,
+          1,
+          1,
+          0.625
+        ]
+      ]
+    }
+  },
+  "collision_shapes": {
+    "property": "axis",
+    "values": {
+      "x": [
+        [
+          0.375,
+          0,
+          0,
+          0.625,
+          1,
+          1
+        ]
+      ],
+      "y": [
+        [
+          0,
+          0.375,
+          0,
+          1,
+          0.625,
+          1
+        ]
+      ],
+      "z": [
+        [
+          0,
+          0,
+          0.375,
+          1,
+          1,
+          0.625
+        ]
+      ]
+    }
+  }
+}

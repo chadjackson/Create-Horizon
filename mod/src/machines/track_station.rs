@@ -698,7 +698,7 @@ fn track_clicked(host: &mut dyn Host, player: &NativeServerPlayer, station: Pos,
             let Some(state) = host.default_state(SMALL_BOGEY) else { return false };
             // `level.destroyBlock(targetPos, true)`, then the bogey in its place.
             if host.block(at) != "minecraft:air" {
-                host.destroy_block(at, None, true);
+                host.destroy_block(at, None, false);
             }
             host.set_block(dimension, at, state, util::UPDATE_ALL);
             host.set_block_property(at, "axis", rules::bogey_axis(shape));

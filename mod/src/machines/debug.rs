@@ -1,6 +1,7 @@
 //! `/createdebug`: what the mod can't write to the game's log (a mod's `eprintln!` never reaches `latest.log`), shown in
 //! chat for play-testing: the compatibility gaps hit so far and the particle path's counters. `/createdebug particles`
-//! also sends twenty flames at the player through the same call the machines use.
+//! also sends twenty flames at the player through the same call the machines use; `/createdebug ponder` tells what the
+//! Ponder library made of the airship scenes.
 
 use crate::compat::{Flow, Hooks, Host, NativeCommand, ParticleOptions, ParticleType, PerformCommandEvent, RegisterCommandsEvent};
 
@@ -46,6 +47,12 @@ impl Hooks for Debug {
                 _ => "usage: /createdebug be X Y Z".to_owned(),
             };
             super::train_net::tell(host, uuid, line);
+            return Flow::Cancel;
+        }
+        // `/createdebug ponder`: the airship scenes the Ponder library listed and the last one opened (singleplayer:
+        // the client's library and this command share the process).
+        if rest.trim() == "ponder" {
+            super::train_net::tell(host, uuid, crate::ponder::airship::report());
             return Flow::Cancel;
         }
         if rest.trim() == "particles" {

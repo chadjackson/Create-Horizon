@@ -38,11 +38,13 @@ use crate::recipes::{self, Output, Processing};
 /// The recipe type of Create's datagen.
 pub const TYPE: &str = "create:sequenced_assembly";
 /// `AllItems.INCOMPLETE_PRECISION_MECHANISM`, `INCOMPLETE_REINFORCED_SHEET` and `INCOMPLETE_TRACK`:
-/// the `SequencedAssemblyItem`s, which show a progress bar.
-const ITEMS: [&str; 3] = [
+/// the `SequencedAssemblyItem`s, which show a progress bar; and Simulated's two (`aero_items.rs`).
+const ITEMS: [&str; 5] = [
     "create:incomplete_precision_mechanism",
     "create:unprocessed_obsidian_sheet",
     "create:incomplete_track",
+    super::aero_items::INCOMPLETE_GYROSCOPIC_MECHANISM,
+    super::aero_items::INCOMPLETE_ENGINE_ASSEMBLY,
 ];
 
 struct Sequenced;

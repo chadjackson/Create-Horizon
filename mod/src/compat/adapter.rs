@@ -498,13 +498,13 @@ impl Host for Adapter<'_> {
     }
     fn give_stack(&mut self, uuid: u128, stack: ItemStack) -> Option<ItemStack> {
         let Some(host) = self.server_mut() else { return Some(stack) };
-        let Some(player) = host.player(uuid) else { return Some(stack) };
+        let Some(player) = host_services::player_or_stand_in(&*host, uuid) else { return Some(stack) };
         let gave = host_services::give(host, player, &stack);
         (gave < stack.count).then(|| stack.with_count(stack.count - gave))
     }
     fn player_equipment(&self, uuid: u128, slot: EquipmentSlot) -> Option<ItemStack> {
         let host = self.base()?;
-        let living = host.living(host.player(uuid)?.entity())?;
+        let living = host.living(host_services::player_or_stand_in(host, uuid)?.entity())?;
         events::stack_old(host, &living.equipment(host, slot)?)
     }
     fn equipment(&self, slot: EquipmentSlot) -> Option<ItemStack> {
@@ -520,7 +520,7 @@ impl Host for Adapter<'_> {
     }
     fn player_stacks(&self, uuid: u128) -> Option<Vec<Option<ItemStack>>> {
         let host = self.base()?;
-        let slots = host.player(uuid)?.inventory_slots(host)?;
+        let slots = host_services::player_or_stand_in(host, uuid)?.inventory_slots(host)?;
         let mut out = vec![None; 36];
         for (slot, stack) in slots {
             if let Some(place) = out.get_mut(slot as usize) {
@@ -531,7 +531,7 @@ impl Host for Adapter<'_> {
     }
     fn player_food(&self, uuid: u128) -> Option<(i32, f32, f32)> {
         let host = self.base()?;
-        let food = host.player(uuid)?.food(host)?;
+        let food = host_services::player_or_stand_in(host, uuid)?.food(host)?;
         Some((food.level, food.saturation, food.exhaustion))
     }
     fn set_player_status(
@@ -542,7 +542,7 @@ impl Host for Adapter<'_> {
         xp: Option<(i32, f32, i32)>,
     ) -> bool {
         let Some(host) = self.server_mut() else { return false };
-        let Some(player) = host.player(uuid) else { return false };
+        let Some(player) = host_services::player_or_stand_in(&*host, uuid) else { return false };
         let mut ok = true;
         if let Some((level, saturation, exhaustion)) = food {
             ok &= player.set_food_level(host, level);
@@ -561,17 +561,17 @@ impl Host for Adapter<'_> {
     }
     fn attribute(&mut self, uuid: u128, attribute: &str) -> Option<(f64, f64)> {
         let host = self.base()?;
-        let living = host.living(host.player(uuid).map(PlayerRef::entity).or_else(|| host.entity(uuid as u32))?)?;
+        let living = host.living(host_services::player_or_stand_in(host, uuid).map(PlayerRef::entity).or_else(|| host.entity(uuid as u32))?)?;
         Some((living.attribute_value(host, attribute)?, living.attribute_base(host, attribute)?))
     }
     fn set_attribute_base(&mut self, uuid: u128, attribute: &str, base: f64) -> bool {
         let Some(host) = self.server_mut() else { return false };
-        let Some(entity) = host.player(uuid).map(PlayerRef::entity) else { return false };
+        let Some(entity) = host_services::player_or_stand_in(&*host, uuid).map(PlayerRef::entity) else { return false };
         host.living(entity).is_some_and(|living| living.set_attribute_base(host, attribute, base))
     }
     fn player_break_block(&mut self, uuid: u128, pos: [i32; 3], into_inventory: bool) -> bool {
         let Some(host) = self.server_mut() else { return false };
-        if host.player(uuid).is_some_and(|player| player.destroy_block(host, pos, into_inventory)) {
+        if host_services::player_or_stand_in(&*host, uuid).is_some_and(|player| player.destroy_block(host, pos, into_inventory)) {
             return true;
         }
         // The player's own break refused (it did for a sneak-click with a Wrench, whose tool component the check
@@ -628,6 +628,8 @@ impl Host for Adapter<'_> {
     ) -> bool {
         use super::fx_stats::{bump, SEND_FALSE, SEND_NO_LEVEL, SEND_NO_SERVER, SEND_TRUE};
         let Some(options) = host_services::particle_new(options) else { return false };
+        // A machine on a flying ship works in the ship's plot: its particles are seen at the ship.
+        let (at, spread) = crate::machines::airship::leaving::shown_at(self.dimension(), at, spread, count == 0);
         let Some(level) = self.level_here() else {
             bump(&SEND_NO_LEVEL);
             return false;
@@ -763,6 +765,9 @@ impl Host for Adapter<'_> {
         draw.ctx().text(text, at, color, glowing, (outline != 0).then_some(outline)).unwrap_or(0.0)
     }
     fn draw_terrain_model(&self, draw: &mut BlockEntityDraw, model_name: &str, options: NativeModelRenderOptions<'_>) -> bool {
+        if draw.in_scene {
+            return false;
+        }
         let Some(handle) = model(model_name) else { return false };
         let mut new = mod_api::TerrainModelOptions::default();
         new.material = match options.material {
@@ -790,6 +795,9 @@ impl Host for Adapter<'_> {
         bounds: [f32; 6],
         options: NativeFluidRenderOptions,
     ) -> bool {
+        if draw.in_scene {
+            return false;
+        }
         let Some(host) = self.base() else { return false };
         let Some(key) = host.fluid_key(&stack.fluid) else { return false };
         let mut new = mod_api::FluidBoxOptions::new(options.render_bottom, options.uv_shrink_ratio);
@@ -843,7 +851,7 @@ impl Host for Adapter<'_> {
     }
     fn profile_by_uuid(&self, uuid: u128) -> Option<String> {
         let host = self.base()?;
-        host.player(uuid)?.name(host)
+        host_services::player_or_stand_in(host, uuid)?.name(host)
     }
 
     // --- the window's own player (client) --------------------------------------------------------------------
@@ -1102,7 +1110,7 @@ impl Host for Adapter<'_> {
         new: Option<ItemStack>,
     ) -> Result<Option<ItemStack>, NativeInventoryError> {
         let Some(host) = self.server_mut() else { return Err(NativeInventoryError::NoServer) };
-        let Some(player) = host.player(uuid) else { return Err(NativeInventoryError::NotOnline) };
+        let Some(player) = host_services::player_or_stand_in(&*host, uuid) else { return Err(NativeInventoryError::NotOnline) };
         if slot > 42 {
             return Err(NativeInventoryError::NoSuchSlot);
         }
@@ -1208,7 +1216,7 @@ impl Host for Adapter<'_> {
         let Some(host) = self.server_mut() else { return false };
         let Some(key) = host.effect_key(&effect.id) else { return false };
         // The old API took the entity id of a mob or the player's uuid; a player is found by uuid first.
-        let Some(entity) = host.player(uuid).map(PlayerRef::entity).or_else(|| host.entity(uuid as u32)) else { return false };
+        let Some(entity) = host_services::player_or_stand_in(&*host, uuid).map(PlayerRef::entity).or_else(|| host.entity(uuid as u32)) else { return false };
         let Some(living) = host.living(entity) else { return false };
         let effect = mod_api::ActiveEffect::new(key, effect.duration, effect.amplifier as i32, effect.ambient, effect.particles, effect.particles);
         living.add_effect(host, &effect)
@@ -1243,6 +1251,7 @@ impl Host for Adapter<'_> {
             _ => return None,
         };
         let camera = host.camera();
+        let view = super::client::view(host);
         Some(NativeClientState {
             window_id: 1,
             focused: host.window_focused(),
@@ -1250,11 +1259,9 @@ impl Host for Adapter<'_> {
             gui_size: super::types::gui_size(),
             logged_in: host.camera_entity().is_some(),
             world_partial_tick: camera.as_ref().map_or(0.0, |c| f64::from(c.partial_tick)),
-            eye_position: camera
-                .as_ref()
-                .map(|c| [c.position[0], c.position[1] + f64::from(c.eye_height), c.position[2]]),
-            yaw: camera.as_ref().map_or(0.0, |c| c.yaw),
-            pitch: camera.as_ref().map_or(0.0, |c| c.pitch),
+            eye_position: view.map(|(eye, ..)| eye),
+            yaw: view.map_or(0.0, |(_, yaw, _)| yaw),
+            pitch: view.map_or(0.0, |(.., pitch)| pitch),
             menu_blur: host.menu_blur_radius(),
             screen: if host.playing() { NativeScreenKind::Playing } else { NativeScreenKind::Other },
             ..NativeClientState::default()
@@ -1283,7 +1290,7 @@ impl Host for Adapter<'_> {
 
     fn held_stack(&self, uuid: u128) -> Option<ItemStack> {
         let host = self.host_opt()?;
-        let player = host.player(uuid)?;
+        let player = host_services::player_or_stand_in(host, uuid)?;
         let slot = player.selected_slot(host)?;
         let stack = player.inventory_slots(host)?.into_iter().find(|(index, _)| *index as usize == slot)?.1;
         events::stack_old(host, &stack)
@@ -1291,19 +1298,25 @@ impl Host for Adapter<'_> {
 
     fn tell(&mut self, uuid: u128, line: Text) -> bool {
         let Adapter::Server(host) = self else { return false };
-        let Some(player) = host.player(uuid) else { return false };
+        let Some(player) = host.player(host_services::told(uuid)) else { return false };
         player.tell(&mut **host, line).unwrap_or(false)
     }
 
     fn action_bar(&mut self, uuid: u128, line: Text) -> bool {
         let Adapter::Server(host) = self else { return false };
-        let Some(player) = host.player(uuid) else { return false };
+        let Some(player) = host.player(host_services::told(uuid)) else { return false };
         player.action_bar(&mut **host, line).unwrap_or(false)
     }
 
     fn neighbor_signal(&mut self, dimension: &str, pos: [i32; 3]) -> i32 {
         let Some(host) = self.host_opt() else { return 0 };
         host.level(dimension).and_then(|level| level.best_neighbor_signal(host, pos)).unwrap_or(0)
+    }
+
+    fn side_signal(&mut self, dimension: &str, pos: [i32; 3], side: Direction) -> Option<i32> {
+        let host = self.host_opt()?;
+        let n = crate::dir(side).normal();
+        host.level(dimension)?.signal(host, [pos[0] + n[0], pos[1] + n[1], pos[2] + n[2]], side)
     }
 
     fn window(&self) -> bool {

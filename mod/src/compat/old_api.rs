@@ -78,6 +78,14 @@ pub trait Hooks: Send + Sync {
         let _ = event;
         Flow::Continue
     }
+    /// The twin of `container_accepts` for taking out: may `event.stack` (what is asked for) leave `event.slot`
+    /// through `event.face`? Asked by the `ITEMS` handler (`compat::containers`) before each extraction from a slot
+    /// the container lists as an output, so a hopper, a funnel or a chute is refused per face and slot.
+    fn container_gives(&self, host: &dyn Host, event: &mut ContainerAcceptsEvent<'_>) -> Flow {
+        let _ = host;
+        let _ = event;
+        Flow::Continue
+    }
     fn destroy_block(&self, host: &mut dyn Host, event: &mut DestroyBlockEvent) -> Flow {
         let _ = host;
         let _ = event;
@@ -1366,6 +1374,13 @@ pub trait Host {
     fn neighbor_signal(&mut self, dimension: &str, pos: [i32; 3]) -> i32 {
         gap("neighbor_signal");
         0
+    }
+    /// `SignalGetter.getSignal(pos.relative(side), side)`: how strongly the neighbour on `side` of `pos` powers it,
+    /// conducted power included (one side of what `neighbor_signal` takes the strongest of). `None` where the host
+    /// can't answer (a test host): ask `neighbor_signal` then.
+    fn side_signal(&mut self, dimension: &str, pos: [i32; 3], side: Direction) -> Option<i32> {
+        let _ = (dimension, pos, side);
+        None
     }
     fn net_send_to_player(
         &mut self,

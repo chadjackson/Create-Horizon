@@ -8,6 +8,7 @@
 //!
 //! No Create counterpart: Create's click is consumed on the first hand.
 
+use super::{encased, wheel_material};
 use crate::Pos;
 
 /// Ticks after a taken click in which the same click, heard again, is its repeat. The two calls
@@ -57,6 +58,19 @@ pub fn is_held(last: Option<Click>, tick: i64, pos: Pos) -> bool {
 /// block under a Filter) has no part and the item is the only way the hook hears the click.
 pub fn item_use_reaches_old_hook(sneaking: bool, clicked_block: &str) -> bool {
     sneaking || !clicked_block.starts_with("create:")
+}
+
+/// Whether the block `block` takes a click with the block item `item` instead of letting it be placed (`useItemOn`), for a
+/// player who isn't sneaking: planks on a Water Wheel, a casing on a shaft, cogwheel, belt or pipe. A client asks it, so it
+/// doesn't show the item placed and one fewer in the hand; the server still decides, and may place the item after all
+/// (planks of the wood the wheel already is).
+pub fn block_takes(block: &str, item: &str) -> bool {
+    match block {
+        "create:water_wheel" | "create:large_water_wheel" | "create:water_wheel_structure" => wheel_material::wood_of(item).is_some(),
+        "create:belt" => matches!(item, "create:andesite_casing" | "create:brass_casing"),
+        "create:fluid_pipe" => item == "create:copper_casing",
+        _ => encased::encased_by(item, block).is_some(),
+    }
 }
 
 #[cfg(test)]
@@ -154,5 +168,27 @@ mod tests {
         assert!(item_use_reaches_old_hook(false, "minecraft:oak_sapling"));
         assert!(!item_use_reaches_old_hook(false, "create:shaft"));
         assert!(item_use_reaches_old_hook(true, "create:shaft"));
+    }
+
+    #[test]
+    fn blocks_take_the_items_that_change_them() {
+        for (block, item) in [
+            ("create:water_wheel", "minecraft:oak_planks"),
+            ("create:water_wheel_structure", "minecraft:warped_planks"),
+            ("create:shaft", "create:andesite_casing"),
+            ("create:large_cogwheel", "create:brass_casing"),
+            ("create:belt", "create:brass_casing"),
+            ("create:fluid_pipe", "create:copper_casing"),
+        ] {
+            assert!(block_takes(block, item), "{item} on {block}");
+        }
+        for (block, item) in [
+            ("create:water_wheel", "minecraft:oak_log"),
+            ("create:shaft", "minecraft:oak_planks"),
+            ("create:shaft", "create:copper_casing"),
+            ("minecraft:stone", "create:andesite_casing"),
+        ] {
+            assert!(!block_takes(block, item), "{item} on {block}");
+        }
     }
 }

@@ -49,6 +49,9 @@ pub enum Sample {
     /// A carriage of a train (`OrientedContraptionEntity`): the entity's position (the bogey's block's bottom middle)
     /// and its yaw and pitch (`yaw`, `pitch` as the entity keeps them), now and a tick ago.
     Oriented { now: [f64; 3], prev: [f64; 3], initial_yaw: f32, yaw: f32, prev_yaw: f32, pitch: f32, prev_pitch: f32 },
+    /// A simulated contraption (`machines/airship.rs`): where its local origin is and its turn (unit quaternions,
+    /// local to world), now and a tick ago.
+    Free { now: [f64; 3], prev: [f64; 3], rotation: [f64; 4], prev_rotation: [f64; 4] },
 }
 
 /// The block entities that are controllers of a structure, by id.
@@ -63,6 +66,7 @@ pub fn is_controller(id: &str) -> bool {
             | "create:mechanical_bearing"
             | "create:windmill_bearing"
             | "create:carriage_anchor"
+            | "simulated:ship_anchor"
     )
 }
 
@@ -88,6 +92,7 @@ pub(crate) fn sample_of(
         .or_else(|| bearing::solid_sample(host, pos, entity, anchor, t))
         .or_else(|| elevator::solid_sample(host, pos, entity, anchor, t))
         .or_else(|| crate::machines::train_draw::solid_sample(entity, t))
+        .or_else(|| crate::machines::airship::solid_sample(host, pos, entity, t))
 }
 
 /// The entity's data without the structure (`Contraption`, the blocks): what a `solid_sample` reads.
@@ -136,6 +141,7 @@ mod tests {
             assert!(is_controller(id), "{id}");
         }
         assert!(is_controller("create:carriage_anchor"));
+        assert!(is_controller("simulated:ship_anchor"));
         assert!(!is_controller("create:shaft"));
         assert!(!is_controller("create:clockwork_bearing"));
     }

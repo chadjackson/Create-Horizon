@@ -1,0 +1,76 @@
+{
+  "variants": {
+    "extended=false,facing=north,powered=false": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=false,facing=north,powered=true": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=false,facing=south,powered=false": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=false,facing=south,powered=true": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=false,facing=east,powered=false": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=false,facing=east,powered=true": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=false,facing=west,powered=false": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=false,facing=west,powered=true": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=false,facing=up,powered=false": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=false,facing=up,powered=true": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=false,facing=down,powered=false": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=false,facing=down,powered=true": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=true,facing=north,powered=false": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=true,facing=north,powered=true": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=true,facing=south,powered=false": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=true,facing=south,powered=true": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=true,facing=east,powered=false": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=true,facing=east,powered=true": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=true,facing=west,powered=false": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=true,facing=west,powered=true": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=true,facing=up,powered=false": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=true,facing=up,powered=true": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=true,facing=down,powered=false": {
+      "model": "simulated:block/docking_connector"
+    },
+    "extended=true,facing=down,powered=true": {
+      "model": "simulated:block/docking_connector"
+    }
+  }
+}

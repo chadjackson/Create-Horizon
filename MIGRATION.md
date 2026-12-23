@@ -70,7 +70,8 @@ the same name) or `adapted (wired)` (the new API has another name or another mec
     block with an entity (the hook is asked at registration with no host).
   * `container_accepts` has no declaration to hang on, so each of those block entity types also gets a **before-game**
     `ITEMS` provider whose handler (`CreateItems`) reads and writes the entity's slots (`item_slot`, `set_item_slot`),
-    honours the container's faces, inputs and outputs, and asks the old hook before every insertion.
+    honours the container's faces, inputs and outputs, and asks the old hook before every insertion (and the port's own
+    `container_gives`, its twin, before every extraction).
   * A block whose `custom_block_fluids` says `custom` gets a `FLUIDS` block provider (`CustomFluids`): its handler's
     tank reads are `custom_fluid_tanks`, `insert` is `custom_fluid_fill` and `extract` is `custom_fluid_drain`.
 * **Placing and breaking:** `destroy_block` is `Hooks::break_block`. `place_block` is **not** `entity_place`: that fires

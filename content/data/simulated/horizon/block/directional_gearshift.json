@@ -1,0 +1,51 @@
+{
+  "template": "minecraft:glass",
+  "item": true,
+  "properties": {
+    "hardness": 2.0,
+    "explosion_resistance": 4.0,
+    "requires_tool": false,
+    "sounds": "minecraft:oak_planks",
+    "map_color": 11
+  },
+  "state_properties": {
+    "axis_along_first": {
+      "type": "boolean"
+    },
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "south",
+        "east",
+        "west",
+        "up",
+        "down"
+      ]
+    },
+    "left_powered": {
+      "type": "boolean"
+    },
+    "right_powered": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "axis_along_first": "false",
+    "facing": "north",
+    "left_powered": "false",
+    "right_powered": "false"
+  },
+  "shapes": {
+    "default": [
+      [
+        0,
+        0,
+        0,
+        1,
+        1,
+        1
+      ]
+    ]
+  }
+}

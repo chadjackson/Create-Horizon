@@ -58,6 +58,17 @@ impl Entry {
                     translating: false,
                 }
             }
+            Sample::Free { now: at, prev, rotation, prev_rotation } => {
+                let (prev, prev_rotation) = if stale { (at, rotation) } else { (prev, prev_rotation) };
+                StructurePose {
+                    position: at,
+                    prev_position: prev,
+                    prev_pos_invalid: false,
+                    delta_movement: [at[0] - prev[0], at[1] - prev[1], at[2] - prev[2]],
+                    rotation: Rotation::Free { rotation, prev_rotation },
+                    translating: false,
+                }
+            }
         }
     }
 }

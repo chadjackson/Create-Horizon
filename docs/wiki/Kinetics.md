@@ -10,7 +10,7 @@
 | Gearbox | Four shafts: the one opposite the input is reversed, the side ones turn |
 | Creative Motor | Makes 16 RPM by default, with 16,384 su of capacity per RPM |
 | Hand Crank | Generates rotation when turned by hand |
-| Water Wheel | Generates rotation from nearby flowing water |
+| Water Wheel | Generates rotation from nearby flowing water; planks clicked on it, or on the Large Water Wheel, change its wood (vanilla's woods) |
 
 Also: Andesite Alloy, recipes, loot tables and a creative tab. Right-click with the Wrench to turn a kinetic block
 to its next axis. A Creative Motor's speed is its value box (hold the right button on it, see [Settings](Settings.md)).

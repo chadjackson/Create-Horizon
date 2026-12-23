@@ -324,6 +324,17 @@ impl Hooks for Goggles {
             FRAMES.store(0, Ordering::Relaxed);
             return;
         }
+        // The airship blocks (Simulated, Aeronautics, Offroad), in the world or on a flying ship: `airship_goggles.rs`.
+        if super::airship_goggles::wears_goggles(host)
+            && let Some(lines) = super::airship_goggles::hud_lines(host, &lang(host), REACH)
+        {
+            if lines.is_empty() {
+                FRAMES.store(0, Ordering::Relaxed);
+            } else {
+                show(host, event, client.gui_size, &lines);
+            }
+            return;
+        }
         let Some(hit) = host.raycast(REACH) else {
             FRAMES.store(0, Ordering::Relaxed);
             return;
@@ -340,7 +351,7 @@ impl Hooks for Goggles {
         };
         let wearing = host
             .equipment(EquipmentSlot::Head)
-            .is_some_and(|stack| &*stack.item == GOGGLES);
+            .is_some_and(|stack| super::aero_items::is_goggles(&stack.item));
         let lang = lang(host);
         let width = |text: &str| host.text_width(text);
         let lines = overlay(&lang, &subject, wearing, host.sneaking(), &width);
@@ -348,20 +359,25 @@ impl Hooks for Goggles {
             FRAMES.store(0, Ordering::Relaxed);
             return;
         }
-        let frames = FRAMES.fetch_add(1, Ordering::Relaxed) as f32;
-        let text_width = lines
-            .iter()
-            .map(|line| line.iter().map(|seg| host.text_width(&seg.text)).sum::<f32>())
-            .fold(0.0, f32::max);
-        let layout = goggles::layout(client.gui_size, text_width.ceil(), lines.len());
-        let dx = goggles::slide(frames);
-        draw_rects(host, event, &layout, dx);
-        draw_lines(host, event, &layout, &lines, dx);
-        host.item(
-            event.batch,
-            GOGGLES,
-            [layout.icon[0] + dx, layout.icon[1]],
-            16.0,
-        );
+        show(host, event, client.gui_size, &lines);
     }
+}
+
+/// Draws the box of `lines` beside the crosshair, sliding in over the first frames, with the goggles' icon.
+fn show(host: &dyn Host, event: &mut HudEvent<'_>, gui_size: [f32; 2], lines: &[Line]) {
+    let frames = FRAMES.fetch_add(1, Ordering::Relaxed) as f32;
+    let text_width = lines
+        .iter()
+        .map(|line| line.iter().map(|seg| host.text_width(&seg.text)).sum::<f32>())
+        .fold(0.0, f32::max);
+    let layout = goggles::layout(gui_size, text_width.ceil(), lines.len());
+    let dx = goggles::slide(frames);
+    draw_rects(host, event, &layout, dx);
+    draw_lines(host, event, &layout, lines, dx);
+    host.item(
+        event.batch,
+        GOGGLES,
+        [layout.icon[0] + dx, layout.icon[1]],
+        16.0,
+    );
 }

@@ -97,6 +97,15 @@ impl Hooks for Create {
         Flow::Continue
     }
 
+    fn container_gives(&self, host: &dyn Host, event: &mut ContainerAcceptsEvent<'_>) -> Flow {
+        for (index, module) in self.modules.iter().enumerate() {
+            if let Flow::Cancel = guarded("container_gives", index, Flow::Continue, || module.container_gives(host, event)) {
+                return Flow::Cancel;
+            }
+        }
+        Flow::Continue
+    }
+
     fn destroy_block(&self, host: &mut dyn Host, event: &mut DestroyBlockEvent) -> Flow {
         for (index, module) in self.modules.iter().enumerate() {
             if let Flow::Cancel = guarded("destroy_block", index, Flow::Continue, || module.destroy_block(host, event)) {

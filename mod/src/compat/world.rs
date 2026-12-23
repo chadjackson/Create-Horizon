@@ -352,7 +352,7 @@ impl Adapter<'_> {
     /// `Host::net_send_to_player`.
     pub(crate) fn net_to_player(&mut self, player: u128, channel: &str, data: &[u8]) -> Result<(), String> {
         let Adapter::Server(host) = self else { return Err("not on the server".to_owned()) };
-        let Some(player) = host.player(player) else { return Err("no such player".to_owned()) };
+        let Some(player) = host.player(super::host_services::told(player)) else { return Err("no such player".to_owned()) };
         player
             .send_payload(&mut **host, &PayloadId(NET_ID.to_owned()), PayloadBytes(frame(channel, data)))
             .map(drop)

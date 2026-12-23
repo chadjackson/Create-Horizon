@@ -1,0 +1,40 @@
+{
+  "variants": {
+    "face=floor,facing=east": {
+      "model": "simulated:block/physics_assembler"
+    },
+    "face=floor,facing=north": {
+      "model": "simulated:block/physics_assembler"
+    },
+    "face=floor,facing=south": {
+      "model": "simulated:block/physics_assembler"
+    },
+    "face=floor,facing=west": {
+      "model": "simulated:block/physics_assembler"
+    },
+    "face=wall,facing=east": {
+      "model": "simulated:block/physics_assembler"
+    },
+    "face=wall,facing=north": {
+      "model": "simulated:block/physics_assembler"
+    },
+    "face=wall,facing=south": {
+      "model": "simulated:block/physics_assembler"
+    },
+    "face=wall,facing=west": {
+      "model": "simulated:block/physics_assembler"
+    },
+    "face=ceiling,facing=east": {
+      "model": "simulated:block/physics_assembler"
+    },
+    "face=ceiling,facing=north": {
+      "model": "simulated:block/physics_assembler"
+    },
+    "face=ceiling,facing=south": {
+      "model": "simulated:block/physics_assembler"
+    },
+    "face=ceiling,facing=west": {
+      "model": "simulated:block/physics_assembler"
+    }
+  }
+}

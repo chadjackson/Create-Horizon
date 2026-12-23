@@ -24,8 +24,8 @@ use crate::compat::{
 
 use super::gui_draw::{blit, blit_all};
 
-/// The mod's own screens belong to mod `create` (Ponder's, the station's and the value board's too: one is open at a time).
-const MOD: &str = "create";
+/// The mod's own screens are opened under its own id (Ponder's, the station's and the value board's too: one is open at a time).
+const MOD: &str = crate::MOD_ID;
 /// Ticks an edit holds the server's views back.
 const HOLD_TICKS: u8 = 6;
 

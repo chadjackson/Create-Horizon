@@ -361,6 +361,7 @@ pub fn block_entity_submit(host: &dyn ClientHost, event: &mut mod_api::BlockEnti
     };
     // SAFETY: `draw` is dropped at the end of this function, inside the borrow of `event.draw`.
     let mut draw = unsafe { BlockEntityDraw::new(&mut *event.draw) };
+    draw.in_scene = old.nbt.contains_key(&crate::ponder::ANGLE.into());
     let mut adapter = Adapter::Client(host);
     let mut e = BlockEntitySubmitEvent {
         pos: event.pos,

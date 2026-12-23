@@ -147,6 +147,26 @@ pub enum Sides {
     Top,
     /// The four horizontal ones (`ArmBlockEntity.SelectionModeValueBox`).
     Horizontal,
+    /// The four round the axis of the block's `facing` (a bearing's or a spring's sides).
+    AcrossFacing,
+    /// The face its `facing` points out of.
+    Front,
+    /// The face opposite its `facing`.
+    Back,
+}
+
+impl Sides {
+    /// Whether `side` is one of them, for a block with properties `p`.
+    pub fn has(self, p: &Props, side: Dir) -> bool {
+        match self {
+            Sides::Any => true,
+            Sides::Top => side == Dir::Up,
+            Sides::Horizontal => is_horizontal(side),
+            Sides::AcrossFacing => p.dir("facing").is_some_and(|f| f.axis() != side.axis()),
+            Sides::Front => p.dir("facing") == Some(side),
+            Sides::Back => p.dir("facing").map(Dir::opposite) == Some(side),
+        }
+    }
 }
 
 /// One value box position: the Create class that places it.
@@ -185,6 +205,10 @@ pub enum Slot {
     Centered(Sides),
     /// `CartAssemblerBlockEntity.CartAssemblerValueBoxTransform`: the two sides across the rail, at (8, 7, 17.5).
     CartAssembler,
+    /// A `CenteredSideValueBoxTransform`-like box placed anywhere on the south face, `at` in half pixels (`[16, 16,
+    /// 31]` is the centred default), turned to each of `sides` as a `Sided` box: this port's, for blocks with two or
+    /// three boxes on a face, or a face that isn't the block's edge (a diode's top, a tablet's front).
+    Spot { sides: Sides, at: [i8; 3] },
 }
 
 /// `Sided.getSouthLocation` and `Sided.getLocalOffset`: the slot's place on the south face, turned to `side`.
@@ -312,11 +336,7 @@ impl Slot {
                 // `facing.getClockWise().getAxis()`: the axis across the facing, in the horizontal plane.
                 side.axis() == facing.clockwise_about(Axis::Y).axis()
             }
-            Slot::Centered(sides) => match sides {
-                Sides::Any => true,
-                Sides::Top => side == Dir::Up,
-                Sides::Horizontal => is_horizontal(side),
-            },
+            Slot::Centered(sides) | Slot::Spot { sides, .. } => sides.has(p, side),
         }
     }
 
@@ -328,6 +348,10 @@ impl Slot {
             Slot::Funnel => funnel_offset(p, side),
             Slot::BrassTunnelFilter => Some(sided_offset(voxel_space(8.0, 13.0, 15.5), side)),
             Slot::BrassTunnelMode | Slot::Centered(_) => Some(sided_offset(voxel_space(8.0, 8.0, 15.5), side)),
+            Slot::Spot { at, .. } => {
+                let [x, y, z] = at.map(|v| f64::from(v) / 2.0);
+                Some(sided_offset(voxel_space(x, y, z), side))
+            }
             Slot::Saw => {
                 if p.dir("facing") != Some(Dir::Up) {
                     return None;

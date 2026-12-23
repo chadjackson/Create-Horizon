@@ -56,6 +56,8 @@ pub fn observe(host: &mut dyn ServerHost, pos: Pos, entity: &ModBlockEntity) {
         Sample::Slide { .. } => None,
         // `expandBoundsAroundAxis(Axis.Y)` of an assembled carriage.
         Sample::Oriented { .. } => Some(create_kinetics::Axis::Y),
+        // A free structure's box is its turned corners' (`StructurePose::bounding_box`).
+        Sample::Free { .. } => None,
     };
     let token_of = |version: u64| (Arc::as_ptr(&live) as usize as u64) ^ version.rotate_left(32);
     let mut token = token_of(shapes::version());

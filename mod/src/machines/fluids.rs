@@ -21,6 +21,8 @@ use crate::compat::{
     NativeFluidStack,
 };
 
+use super::airship::joints::DOCKING;
+
 pub type Pos = [i32; 3];
 
 pub const FLUID_TANK: &str = "create:fluid_tank";
@@ -76,8 +78,12 @@ pub fn is_filtered(host: &dyn Host, pos: Pos) -> bool {
 /// `IAxisPipe.getAxisOf`: the axis a Glass Fluid Pipe, a Fluid Valve or a Smart Fluid Pipe at `pos`
 /// carries fluid along; `None` for anything else.
 pub fn pipe_axis(host: &dyn Host, pos: Pos) -> Option<Axis> {
-    let property = |key: &str| host.block_property(pos, key);
-    match host.block(pos).as_str() {
+    axis_of(&host.block(pos), |key| host.block_property(pos, key))
+}
+
+/// [`pipe_axis`] of a block by its name and properties.
+pub fn axis_of(block: &str, property: impl Fn(&str) -> Option<String>) -> Option<Axis> {
+    match block {
         GLASS_FLUID_PIPE => property("axis").as_deref().and_then(Axis::from_name),
         FLUID_VALVE => {
             let facing = property("facing").as_deref().and_then(Dir::from_name)?;
@@ -146,8 +152,9 @@ pub fn classify_for(host: &mut dyn Host, pos: Pos, fluid: Option<&str>) -> Cell 
         // `FluidPipeBlockEntity.PipeFluidTransferBehaviour` for the encased pipe: the same six
         // states as a pipe.
         ENCASED_FLUID_PIPE => transport_faces(host, pos).map_or(Cell::Nothing, Cell::Pipe),
-        // `registerCapabilities`: the Spout's tank is closed below, the drain's above.
-        SPOUT | ITEM_DRAIN => Cell::Handler,
+        // `registerCapabilities`: the Spout's tank is closed below, the drain's above. (Simulated's Docking Connector is
+        // closed at its front.)
+        SPOUT | ITEM_DRAIN | DOCKING => Cell::Handler,
         FLUID_PIPE => {
             let open: Vec<Dir> = Dir::ALL
                 .into_iter()
@@ -245,9 +252,11 @@ pub fn draw_fluid(
     if host.draw_fluid_box(draw, &stack, bounds, options) {
         return;
     }
-    let face = Some(CubeFace {
-        sprite: "block/white_concrete",
-        uv: None,
+    // A Ponder scene can't take the game's fluid box (`BlockEntityDraw::in_scene`), but it has the still sprites.
+    let vanilla = if draw.in_scene { still_sprite(&stack.fluid) } else { None };
+    let face = Some(match vanilla {
+        Some((sprite, _)) => CubeFace { sprite, uv: Some([0.0, 0.0, 16.0, 16.0]) },
+        None => CubeFace { sprite: "block/white_concrete", uv: None },
     });
     let [x0, y0, z0, x1, y1, z1] = bounds.map(|v| v * 16.0);
     host.draw_cube(
@@ -255,6 +264,17 @@ pub fn draw_fluid(
         [x0, y0, z0],
         [x1, y1, z1],
         [face; 6],
-        colour.unwrap_or_else(|| create_kinetics::rules::fluids::tint(fluid)),
+        colour
+            .or(vanilla.map(|(_, tint)| tint))
+            .unwrap_or_else(|| create_kinetics::rules::fluids::tint(fluid)),
     );
+}
+
+/// A vanilla fluid's still sprite and its tint out of any biome.
+fn still_sprite(fluid: &str) -> Option<(&'static str, u32)> {
+    match fluid {
+        "minecraft:water" => Some(("block/water_still", 0x3F_76E4)),
+        "minecraft:lava" => Some(("block/lava_still", 0xFF_FFFF)),
+        _ => None,
+    }
 }

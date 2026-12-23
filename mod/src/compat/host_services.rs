@@ -178,6 +178,18 @@ pub(super) fn take(host: &mut dyn ServerHost, player: PlayerRef, item: &str, cou
 
 // --- players -------------------------------------------------------------------------------------------------
 
+/// The player `uuid`, or the stand-in with that id whose turn it is (a use on a flying ship's block,
+/// `machines/airship/use_block.rs`): the game finds no stand-in by id, so a block that asked what its clicker holds
+/// was told nothing.
+pub(crate) fn player_or_stand_in(host: &dyn mod_api::Host, uuid: u128) -> Option<PlayerRef> {
+    host.player(uuid).or_else(|| host.acting_player().filter(|player| player.uuid() == uuid))
+}
+
+/// Who hears what is said to `uuid`: the player a stand-in acts for.
+pub(crate) fn told(uuid: u128) -> u128 {
+    crate::machines::airship::use_block::menu_player(uuid)
+}
+
 /// What the old `NativeServerPlayer` carried, read through the new handles.
 pub(super) fn player_view(host: &dyn mod_api::Host, player: PlayerRef) -> NativeServerPlayer {
     let entity = player.entity();

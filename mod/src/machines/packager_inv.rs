@@ -17,6 +17,7 @@ use create_kinetics::rules::package::{self as rules, Target};
 use create_kinetics::{Dir, Pos};
 use crate::compat::{Hooks, Host, ItemStack};
 
+use super::airship::joints::docking;
 use super::chute_inv as inv;
 use super::package as package_glue;
 use crate::util;
@@ -42,6 +43,8 @@ pub fn is_packager(block: &str) -> bool {
 /// The slots of the inventory at `pos` that hold something, in slot order. `None` where the block
 /// isn't an inventory that can be read (`chute_inv::items_of`), or is a packager.
 pub fn read(host: &mut dyn Host, pos: Pos) -> Option<Vec<(usize, ItemStack)>> {
+    // Through a locked Docking Connector, what is behind the other one.
+    let (pos, _) = docking::reach(&*host, pos, None)?;
     if is_packager(&host.block(pos)) {
         return None;
     }
@@ -121,6 +124,7 @@ fn fits(host: &mut dyn Host, pos: Pos, items: &[ItemStack]) -> Option<bool> {
 /// `PackagerBlockEntity.unwrapBox` into the inventory at `target` (reached through its side
 /// `face`): puts the items in if they all fit. `at` is where what doesn't fit drops.
 pub fn unpack(host: &mut dyn Host, target: Pos, face: Dir, items: &[ItemStack], at: Pos) -> Unpack {
+    let Some((target, face)) = inv::through(&*host, target, face) else { return Unpack::Refused };
     if is_packager(&host.block(target)) || !inv::is_inventory(host, target) {
         return Unpack::Refused;
     }
@@ -141,6 +145,7 @@ pub fn unpack(host: &mut dyn Host, target: Pos, face: Dir, items: &[ItemStack], 
 /// A package into the inventory at `target` whole (`RepackagerBlockEntity.unwrapBox`): it goes
 /// in if some slot takes it.
 pub fn insert_whole(host: &mut dyn Host, target: Pos, face: Dir, stack: &ItemStack) -> bool {
+    let Some((target, face)) = inv::through(&*host, target, face) else { return false };
     if is_packager(&host.block(target)) || !inv::is_inventory(host, target) {
         return false;
     }

@@ -10,9 +10,15 @@
 //! screens (`SequencedGearshiftScreen`, `DisplayLinkScreen`, `ThresholdSwitchScreen`), not value boxes: only the
 //! Stockpile Switch's filter slot is one. Those screens keep their stand-ins (see the README).
 
-use super::value_box::{Props, Slot, Vec3};
+use std::sync::{PoisonError, RwLock};
+
+use super::value_box::{Props, Sides, Slot, Vec3};
+use super::sim_panels as panels;
 use super::value_box_board::Behaviour;
 use crate::Dir;
+
+/// Create's `ScrollValue`, where a block's one value box keeps its number.
+pub const SCROLL: &str = panels::SCROLL;
 
 /// What a filter slot filters (`FilteringBehaviour.forRecipes`, `forFluids`): its label.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,8 +51,9 @@ pub enum Kind {
     /// A filter slot: an item to filter by (`Filter`), and, where `count` says so, an amount (`FilterAmount`,
     /// `UpTo`): `FilteringBehaviour.showCountWhen`.
     Filter { kind: FilterKind, count: fn(&Props) -> bool },
-    /// A number or an option (`ScrollValue`).
-    Value { label: &'static str, behaviour: Behaviour },
+    /// A number or an option, kept in the block entity under `key` (Create's `ScrollValue`, [`SCROLL`]; a block with
+    /// more than one keeps each under its own).
+    Value { key: &'static str, label: &'static str, behaviour: Behaviour },
 }
 
 /// One value box of a block.
@@ -79,6 +86,14 @@ impl BoxDef {
         match self.kind {
             Kind::Filter { count, .. } => count(p),
             Kind::Value { .. } => false,
+        }
+    }
+
+    /// The block entity key a number or option box keeps its value under (none for a filter).
+    pub fn key(&self) -> Option<&'static str> {
+        match self.kind {
+            Kind::Value { key, .. } => Some(key),
+            Kind::Filter { .. } => None,
         }
     }
 
@@ -155,6 +170,7 @@ static BRASS_TUNNEL: [BoxDef; 2] = [
         net_id: 0,
         slot: Slot::BrassTunnelMode,
         kind: Kind::Value {
+        key: SCROLL,
             label: "create.logistics.when_multiple_outputs_available",
             behaviour: Behaviour::Options { options: TUNNEL_MODES },
         },
@@ -167,19 +183,20 @@ static SAW: [BoxDef; 1] = [filter(Slot::Saw, FilterKind::Recipes, never, always)
 static MOTOR: [BoxDef; 1] = [BoxDef {
     net_id: 0,
     slot: Slot::Motor,
-    kind: Kind::Value { label: "create.kinetics.creative_motor.rotation_speed", behaviour: SPEED },
+    kind: Kind::Value { key: SCROLL, label: "create.kinetics.creative_motor.rotation_speed", behaviour: SPEED },
     active: always,
 }];
 static SPEED_CONTROLLER: [BoxDef; 1] = [BoxDef {
     net_id: 0,
     slot: Slot::SpeedController,
-    kind: Kind::Value { label: "create.kinetics.speed_controller.rotation_speed", behaviour: SPEED },
+    kind: Kind::Value { key: SCROLL, label: "create.kinetics.speed_controller.rotation_speed", behaviour: SPEED },
     active: always,
 }];
 static ARM: [BoxDef; 1] = [BoxDef {
     net_id: 0,
     slot: Slot::Arm,
     kind: Kind::Value {
+        key: SCROLL,
         label: "create.logistics.when_multiple_outputs_available",
         behaviour: Behaviour::Options { options: ARM_MODES },
     },
@@ -190,6 +207,7 @@ static CART_ASSEMBLER: [BoxDef; 1] = [BoxDef {
     net_id: 0,
     slot: Slot::CartAssembler,
     kind: Kind::Value {
+        key: SCROLL,
         label: super::cart_assembler::MODE_LABEL,
         behaviour: Behaviour::Options { options: &super::cart_assembler::MODE_KEYS },
     },
@@ -208,6 +226,7 @@ static ROLLER: [BoxDef; 2] = [
         net_id: 0,
         slot: Slot::Roller { h_offset: -3 },
         kind: Kind::Value {
+        key: SCROLL,
             label: super::roller::MODE_LABEL,
             behaviour: Behaviour::Options { options: &super::roller::MODE_KEYS },
         },
@@ -217,6 +236,180 @@ static ROLLER: [BoxDef; 2] = [
 
 // `TrackObserverBlockEntity.addBehaviours`: the cargo filter (`logistics.train_observer.cargo_filter`), on top.
 static TRACK_OBSERVER: [BoxDef; 1] = [filter(Slot::TrackObserver, FilterKind::Cargo, never, always)];
+
+// Aeronautics' Hot Air Burner and Steam Vent: "The input panel can be used to select the maximum Hot Air output" and
+// "...the maximum Steam output" (`docs`, their ponders), labelled `aeronautics.scroll_option.hot_air_amount`; from 0 to
+// the config's `hot_air_burner_max` (500) and `steam_vent_hot_air_amount` (5000) (`config`), set to the top when
+// placed and on the four sides (`assumed`). The ship reads it (`rules::airship::panel_output`).
+static HOT_AIR_BURNER: [BoxDef; 1] = [BoxDef {
+    net_id: 0,
+    slot: Slot::Centered(Sides::Horizontal),
+    kind: Kind::Value {
+        key: SCROLL,
+        label: super::airship::PANEL_LABEL,
+        behaviour: Behaviour::Scroll { min: 0, max: super::airship::BURNER_MAX as i32, default: super::airship::BURNER_DEFAULT as i32 },
+    },
+    active: always,
+}];
+static STEAM_VENT: [BoxDef; 1] = [BoxDef {
+    net_id: 0,
+    slot: Slot::Centered(Sides::Horizontal),
+    kind: Kind::Value {
+        key: SCROLL,
+        label: super::airship::PANEL_LABEL,
+        behaviour: Behaviour::Scroll { min: 0, max: super::airship::VENT_MAX as i32, default: super::airship::VENT_DEFAULT as i32 },
+    },
+    active: always,
+}];
+
+// Simulated's and Offroad's panels (`rules::sim_panels` says what each is and where its numbers come from). Where a
+// panel sits is `assumed`: on the sides round a bearing's or spring's axis, a sensor's sides or top, a diode's top,
+// either side of a Modulating Linked Receiver's frequency slots, and a Laser Pointer's back (`docs`: "adjusted on the
+// back").
+const fn value(net_id: u8, slot: Slot, key: &'static str, label: &'static str, behaviour: Behaviour) -> BoxDef {
+    BoxDef { net_id, slot, kind: Kind::Value { key, label, behaviour }, active: always }
+}
+
+const fn scroll(min: i32, max: i32, default: i32) -> Behaviour {
+    Behaviour::Scroll { min, max, default }
+}
+
+/// Half pixels on the south face: the left of a face (4 px in), its middle, its right (12 px in).
+const LEFT: i8 = 8;
+const RIGHT: i8 = 24;
+
+static SWIVEL_BEARING: [BoxDef; 1] = [value(
+    0,
+    Slot::Centered(Sides::AcrossFacing),
+    SCROLL,
+    panels::SWIVEL_LABEL,
+    Behaviour::Options { options: &panels::SWIVEL_MODES },
+)];
+static TORSION_SPRING: [BoxDef; 1] = [value(
+    0,
+    Slot::Centered(Sides::AcrossFacing),
+    SCROLL,
+    panels::TORSION_LABEL,
+    scroll(panels::TORSION_MIN, panels::TORSION_MAX, panels::TORSION_DEFAULT),
+)];
+// The wheel's rim is 2 pixels in from the block's sides.
+static STEERING_WHEEL: [BoxDef; 1] = [value(
+    0,
+    Slot::Spot { sides: Sides::AcrossFacing, at: [16, 16, 29] },
+    panels::STEERING_KEY,
+    panels::STEERING_LABEL,
+    scroll(panels::STEERING_MIN, panels::STEERING_MAX, panels::STEERING_DEFAULT),
+)];
+static WHEEL_MOUNT: [BoxDef; 1] = [value(
+    0,
+    Slot::Centered(Sides::Top),
+    SCROLL,
+    panels::SUSPENSION_LABEL,
+    scroll(panels::SUSPENSION_MIN, panels::SUSPENSION_MAX, super::offroad::DEFAULT_SUSPENSION),
+)];
+// A diode's top is 2 pixels up.
+static SIM_DIODE: [BoxDef; 1] = [value(
+    0,
+    Slot::Spot { sides: Sides::Top, at: [16, 16, 5] },
+    SCROLL,
+    panels::INTERVAL_LABEL,
+    Behaviour::Timer {
+        min: super::diodes::MIN_VALUE,
+        max: super::diodes::MAX_VALUE,
+        default: super::sim_diodes::DEFAULT_DELAY,
+    },
+)];
+static ALTITUDE_SENSOR: [BoxDef; 3] = [
+    value(
+        0,
+        Slot::Spot { sides: Sides::Horizontal, at: [LEFT, 16, 31] },
+        panels::ALTITUDE_LOW,
+        panels::ALTITUDE_LOW_LABEL,
+        Behaviour::Range { min: panels::ALTITUDE_FLOOR, max: panels::ALTITUDE_CEILING, default: panels::ALTITUDE_FLOOR },
+    ),
+    value(
+        2,
+        Slot::Spot { sides: Sides::Horizontal, at: [RIGHT, 16, 31] },
+        panels::ALTITUDE_HIGH,
+        panels::ALTITUDE_HIGH_LABEL,
+        Behaviour::Range { min: panels::ALTITUDE_FLOOR, max: panels::ALTITUDE_CEILING, default: panels::ALTITUDE_CEILING },
+    ),
+    value(
+        3,
+        Slot::Centered(Sides::Top),
+        panels::ALTITUDE_FALLING,
+        panels::ALTITUDE_WAY_LABEL,
+        Behaviour::Options { options: &panels::ALTITUDE_WAYS },
+    ),
+];
+static VELOCITY_SENSOR: [BoxDef; 2] = [
+    value(
+        0,
+        Slot::Spot { sides: Sides::AcrossFacing, at: [LEFT, 16, 31] },
+        SCROLL,
+        panels::VELOCITY_LABEL,
+        scroll(panels::VELOCITY_MIN, panels::VELOCITY_MAX, panels::VELOCITY_DEFAULT),
+    ),
+    value(
+        2,
+        Slot::Spot { sides: Sides::AcrossFacing, at: [RIGHT, 16, 31] },
+        panels::VELOCITY_TOWARDS,
+        panels::VELOCITY_SIDE_LABEL,
+        Behaviour::Options { options: &panels::VELOCITY_SIDES },
+    ),
+];
+static GIMBAL_SENSOR: [BoxDef; 2] = [
+    value(
+        0,
+        Slot::Centered(Sides::Horizontal),
+        SCROLL,
+        panels::GIMBAL_LABEL,
+        scroll(panels::GIMBAL_MIN, panels::GIMBAL_MAX, panels::GIMBAL_DEFAULT),
+    ),
+    value(
+        2,
+        Slot::Centered(Sides::Top),
+        panels::GIMBAL_INVERTED,
+        panels::GIMBAL_WAY_LABEL,
+        Behaviour::Options { options: &panels::GIMBAL_WAYS },
+    ),
+];
+/// The panel for a beam's reach on a sensor's back, up to `top` blocks, which the config sets. Each panel made is kept for
+/// good (a box is `'static`): one for every top the config has had.
+fn beam_panel(label: &'static str, min: i32, top: i32, default: i32) -> &'static [BoxDef] {
+    type Made = Vec<((&'static str, i32), &'static [BoxDef])>;
+    static MADE: RwLock<Made> = RwLock::new(Vec::new());
+    let find = |made: &Made| made.iter().find(|(key, _)| *key == (label, top)).map(|(_, boxes)| *boxes);
+    if let Some(boxes) = find(&MADE.read().unwrap_or_else(PoisonError::into_inner)) {
+        return boxes;
+    }
+    let mut made = MADE.write().unwrap_or_else(PoisonError::into_inner);
+    if let Some(boxes) = find(&made) {
+        return boxes;
+    }
+    let boxes: &'static [BoxDef] =
+        Box::leak(Box::new([value(0, Slot::Centered(Sides::Back), SCROLL, label, scroll(min, top, default.min(top)))]));
+    made.push(((label, top), boxes));
+    boxes
+}
+
+// The tablet's front is 3 pixels out; its frequency slots run down its middle.
+static MODULATING_RECEIVER: [BoxDef; 2] = [
+    value(
+        0,
+        Slot::Spot { sides: Sides::Front, at: [7, 16, 7] },
+        panels::RECEIVER_MIN,
+        panels::RECEIVER_MIN_LABEL,
+        scroll(0, panels::RECEIVER_RANGE, super::sim_receivers::DEFAULT_MIN),
+    ),
+    value(
+        2,
+        Slot::Spot { sides: Sides::Front, at: [25, 16, 7] },
+        panels::RECEIVER_MAX,
+        panels::RECEIVER_MAX_LABEL,
+        scroll(0, panels::RECEIVER_RANGE, super::sim_receivers::DEFAULT_MAX),
+    ),
+];
 
 /// The value boxes of block `block`, none for a block without any.
 pub fn boxes(block: &str) -> &'static [BoxDef] {
@@ -235,6 +428,23 @@ pub fn boxes(block: &str) -> &'static [BoxDef] {
         "create:smart_fluid_pipe" => &SMART_FLUID_PIPE,
         "create:mechanical_roller" => &ROLLER,
         "create:track_observer" => &TRACK_OBSERVER,
+        super::airship::BURNER => &HOT_AIR_BURNER,
+        super::airship::STEAM_VENT => &STEAM_VENT,
+        super::airship_joints::SWIVEL => &SWIVEL_BEARING,
+        super::torsion_spring::ID => &TORSION_SPRING,
+        panels::STEERING_WHEEL => &STEERING_WHEEL,
+        super::offroad::WHEEL_MOUNT => &WHEEL_MOUNT,
+        panels::ACCUMULATOR | panels::INDUCTOR => &SIM_DIODE,
+        super::sensors::ALTITUDE => &ALTITUDE_SENSOR,
+        super::sensors::VELOCITY => &VELOCITY_SENSOR,
+        super::sensors::GIMBAL => &GIMBAL_SENSOR,
+        super::sensors::OPTICAL => {
+            beam_panel(panels::OPTICAL_LABEL, panels::OPTICAL_MIN, super::airship_config::current().optical_top(), panels::OPTICAL_DEFAULT)
+        }
+        super::sensors::LASER_POINTER => {
+            beam_panel(panels::LASER_LABEL, panels::LASER_MIN, super::airship_config::current().laser_top(), panels::LASER_DEFAULT)
+        }
+        panels::MODULATING_RECEIVER => &MODULATING_RECEIVER,
         _ => &[],
     }
 }
@@ -266,9 +476,14 @@ pub fn is_replaceable(block: &str) -> bool {
 /// sets it).
 pub fn default_value(def: &BoxDef) -> i32 {
     match def.kind {
-        Kind::Value { behaviour: Behaviour::Scroll { default, .. } | Behaviour::Kinetic { default, .. }, .. } => {
-            default
-        }
+        Kind::Value {
+            behaviour:
+                Behaviour::Scroll { default, .. }
+                | Behaviour::Kinetic { default, .. }
+                | Behaviour::Range { default, .. }
+                | Behaviour::Timer { default, .. },
+            ..
+        } => default,
         _ => 0,
     }
 }
@@ -304,6 +519,20 @@ mod tests {
         }
         assert!(!has_boxes("create:andesite_funnel"));
         assert!(!has_boxes("create:shaft"));
+    }
+
+    #[test]
+    fn a_beams_panel_ends_where_the_config_says() {
+        let ends = |boxes: &'static [BoxDef]| match boxes {
+            [BoxDef { kind: Kind::Value { behaviour: Behaviour::Scroll { min, max, default }, .. }, .. }] => (*min, *max, *default),
+            _ => panic!("one scrolled value"),
+        };
+        assert_eq!(ends(boxes("simulated:optical_sensor")), (1, 15, 15));
+        assert_eq!(ends(boxes("simulated:laser_pointer")), (1, 100, 32));
+        // A lower top lowers what it starts at; the same panel comes back for the same top.
+        let low = beam_panel(panels::LASER_LABEL, panels::LASER_MIN, 8, panels::LASER_DEFAULT);
+        assert_eq!(ends(low), (1, 8, 8));
+        assert!(std::ptr::eq(low, beam_panel(panels::LASER_LABEL, panels::LASER_MIN, 8, panels::LASER_DEFAULT)));
     }
 
     #[test]
@@ -435,6 +664,81 @@ mod tests {
         assert!(is_replaceable("minecraft:short_grass"));
         assert!(!is_replaceable("minecraft:chest"));
         assert!(!is_replaceable("create:chute"));
+    }
+
+    #[test]
+    fn simulated_and_offroad_blocks_have_their_panels() {
+        for (block, count) in [
+            ("simulated:swivel_bearing", 1),
+            ("simulated:torsion_spring", 1),
+            ("simulated:steering_wheel", 1),
+            ("offroad:wheel_mount", 1),
+            ("simulated:redstone_accumulator", 1),
+            ("simulated:redstone_inductor", 1),
+            ("simulated:altitude_sensor", 3),
+            ("simulated:velocity_sensor", 2),
+            ("simulated:gimbal_sensor", 2),
+            ("simulated:optical_sensor", 1),
+            ("simulated:laser_pointer", 1),
+            ("simulated:modulating_linked_receiver", 2),
+        ] {
+            let defs = boxes(block);
+            assert_eq!(defs.len(), count, "{block}");
+            // Each box of a block has its own message id and its own key.
+            for (i, a) in defs.iter().enumerate() {
+                for b in &defs[i + 1..] {
+                    assert_ne!(a.net_id, b.net_id, "{block}");
+                    assert_ne!(a.key(), b.key(), "{block}");
+                }
+                assert_ne!(a.net_id, 1, "1 is a filter's");
+            }
+        }
+        assert!(!has_boxes("simulated:directional_linked_receiver"));
+        assert!(!has_boxes("simulated:laser_sensor"));
+        assert_eq!(default_value(&boxes("offroad:wheel_mount")[0]), 10);
+        assert_eq!(default_value(&boxes("simulated:altitude_sensor")[1]), 320);
+        assert_eq!(default_value(&boxes("simulated:redstone_inductor")[0]), 10);
+        assert_eq!(boxes("simulated:modulating_linked_receiver")[1].key(), Some("MaxRange"));
+        // The wheel's `ScrollValue` is the angle a click turns it by: its limit is kept apart.
+        assert_eq!(boxes("simulated:steering_wheel")[0].key(), Some("MaxAngle"));
+    }
+
+    #[test]
+    fn a_swivel_and_a_springs_panels_are_round_their_axis() {
+        let up = |key: &str| (key == "facing").then(|| "up".to_owned());
+        let p = props("simulated:swivel_bearing", &up);
+        let slot = boxes("simulated:swivel_bearing")[0].slot;
+        assert!(slot.side_active(&p, Dir::North) && slot.side_active(&p, Dir::East));
+        assert!(!slot.side_active(&p, Dir::Up) && !slot.side_active(&p, Dir::Down));
+        // The Laser Pointer's is on its back only.
+        let east = |key: &str| (key == "facing").then(|| "east".to_owned());
+        let p = props("simulated:laser_pointer", &east);
+        let slot = boxes("simulated:laser_pointer")[0].slot;
+        assert!(slot.side_active(&p, Dir::West));
+        assert!(!slot.side_active(&p, Dir::East) && !slot.side_active(&p, Dir::North));
+    }
+
+    #[test]
+    fn two_panels_on_a_face_are_hit_apart_and_a_diodes_sits_on_its_top() {
+        let none = |_: &str| None;
+        let p = props("simulated:altitude_sensor", &none);
+        // On the south face: the low height on the left (x 4 px), the high on the right (x 12 px).
+        let low = hit_box("simulated:altitude_sensor", &p, Dir::South, [4.0 / 16.0, 0.5, 1.0]).unwrap();
+        let high = hit_box("simulated:altitude_sensor", &p, Dir::South, [12.0 / 16.0, 0.5, 1.0]).unwrap();
+        assert_eq!((low.key(), high.key()), (Some("MinHeight"), Some("MaxHeight")));
+        assert!(hit_box("simulated:altitude_sensor", &p, Dir::Up, [0.5, 1.0, 0.5]).is_some());
+        // The diode's box is at its top, 2 pixels up.
+        let at = boxes("simulated:redstone_accumulator")[0].slot.offset(&p, Dir::Up).unwrap();
+        assert!((at[1] - 2.5 / 16.0).abs() < 1e-9 && (at[0] - 0.5).abs() < 1e-9 && (at[2] - 0.5).abs() < 1e-9);
+        // The receiver's two, either side of its slots on a tablet facing up, 3 pixels thick.
+        let up = |key: &str| (key == "facing").then(|| "up".to_owned());
+        let p = props("simulated:modulating_linked_receiver", &up);
+        let defs = boxes("simulated:modulating_linked_receiver");
+        let a = defs[0].slot.offset(&p, Dir::Up).unwrap();
+        let b = defs[1].slot.offset(&p, Dir::Up).unwrap();
+        assert!((a[1] - 3.5 / 16.0).abs() < 1e-9 && (b[1] - 3.5 / 16.0).abs() < 1e-9);
+        assert!((a[0] - 3.5 / 16.0).abs() < 1e-9 && (b[0] - 12.5 / 16.0).abs() < 1e-9);
+        assert!(!defs[0].slot.side_active(&p, Dir::North));
     }
 
     #[test]

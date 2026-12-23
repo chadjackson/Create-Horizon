@@ -1,0 +1,40 @@
+{
+  "variants": {
+    "facing=north,powered=false": {
+      "model": "simulated:block/redstone_magnet"
+    },
+    "facing=north,powered=true": {
+      "model": "simulated:block/redstone_magnet"
+    },
+    "facing=south,powered=false": {
+      "model": "simulated:block/redstone_magnet"
+    },
+    "facing=south,powered=true": {
+      "model": "simulated:block/redstone_magnet"
+    },
+    "facing=east,powered=false": {
+      "model": "simulated:block/redstone_magnet"
+    },
+    "facing=east,powered=true": {
+      "model": "simulated:block/redstone_magnet"
+    },
+    "facing=west,powered=false": {
+      "model": "simulated:block/redstone_magnet"
+    },
+    "facing=west,powered=true": {
+      "model": "simulated:block/redstone_magnet"
+    },
+    "facing=up,powered=false": {
+      "model": "simulated:block/redstone_magnet"
+    },
+    "facing=up,powered=true": {
+      "model": "simulated:block/redstone_magnet"
+    },
+    "facing=down,powered=false": {
+      "model": "simulated:block/redstone_magnet"
+    },
+    "facing=down,powered=true": {
+      "model": "simulated:block/redstone_magnet"
+    }
+  }
+}

@@ -1,5 +1,6 @@
 //! Client-side Ponder hooks. Inventory Ponder keeps the underlying menu open.
 
+pub(crate) mod airship;
 mod archive;
 mod crafters;
 mod archive_models;
@@ -21,7 +22,7 @@ use crate::compat::{
     TooltipRenderPreEvent,
 };
 
-pub(crate) use render::{ANGLE, ANIMATED, ANIMATED_SPEED, ARM_ANGLES, BASIN_ABOVE, PRESS_MODE, PRESS_PROGRESS, STATION, TICK};
+pub(crate) use render::{is_stand_in, ANGLE, ANIMATED, ANIMATED_SPEED, ARM_ANGLES, BASIN_ABOVE, PRESS_MODE, PRESS_PROGRESS, STATION, TICK};
 /// What a scene's `setAnimatedSpeed` on a Mechanical Harvester or Roller turns its blade or wheel at, in degrees a tick:
 /// `HarvesterRenderer.transform` turns `(renderTime / 20 * speed) % 360` degrees.
 pub(crate) fn animated_rate(nbt: &crate::Compound) -> Option<f32> {
