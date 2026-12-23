@@ -48,23 +48,28 @@ use sable_core::SableWorld;
 use simulated_core::{ConstraintId, ConstraintSolver, ConstraintSpec, signed_twist};
 
 use crate::compat::{
-    BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, Flow, Hooks, Host, ItemStack,
-    LevelHost, NativeInventoryKind, PerformCommandEvent, RegisterCommandsEvent, RightClickBlockEvent, StateForPlacementEvent, Tag, Text,
+    AnalogOutputEvent, BlockEntityEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockStateId, Compound, Flow,
+    HasAnalogOutputEvent, Hooks, Host, ItemStack, LevelHost, NativeInventoryKind, PerformCommandEvent,
+    RegisterCommandsEvent, RightClickBlockEvent, StateForPlacementEvent, Tag, Text,
 };
 use crate::machines::contraption::{self as engine, MovedBlock};
 use crate::{kinetic, util};
 
 use super::{LEVELS, SHIPS, Ship, lock};
 
+pub(crate) mod docking;
 mod plungers;
 mod pulls;
 mod ropes;
 mod springs;
 mod staff;
+mod zipline;
 
 pub use springs::SPRING;
 /// The ropes a dimension's clients draw (`airship/draw.rs`).
 pub(super) use ropes::lines as rope_lines;
+/// A ship's Rope Winches and their speeds (`airship/draw.rs`).
+pub(super) use ropes::winches;
 
 pub use rules::{DOCKING, LINK, MAGNET, MERGING_GLUE, ROPE_CONNECTOR, ROPE_WINCH, SWIVEL};
 
@@ -256,6 +261,22 @@ fn ground_body(world: &mut SableWorld, dimension: &str) -> Option<BodyId> {
 /// `anchor_b`), stiffness `k` (s⁻²) and damping `d` (s⁻¹), through `solver`'s memory.
 #[allow(clippy::too_many_arguments)]
 fn hold(world: &mut SableWorld, solver: &mut ConstraintSolver, a: BodyId, anchor_a: DVec3, b: BodyId, anchor_b: DVec3, turn: DQuat, k: f64, d: f64) {
+    hold_with(world, solver, a, anchor_a, b, anchor_b, turn, (k, d), (k, d));
+}
+
+/// [`hold`] with a stiffness and damping for the place (`linear`) and others for the turn (`angular`).
+#[allow(clippy::too_many_arguments)]
+fn hold_with(
+    world: &mut SableWorld,
+    solver: &mut ConstraintSolver,
+    a: BodyId,
+    anchor_a: DVec3,
+    b: BodyId,
+    anchor_b: DVec3,
+    turn: DQuat,
+    linear: (f64, f64),
+    angular: (f64, f64),
+) {
     if a == b {
         return;
     }
@@ -265,7 +286,10 @@ fn hold(world: &mut SableWorld, solver: &mut ConstraintSolver, a: BodyId, anchor
         }
     }
     solver.max_correction_velocity = MAX_CORRECTION;
-    let spec = ConstraintSpec::fixed_at(HINGE, a, b, anchor_a, anchor_b).with_stiffness(k).with_damping(d);
+    let spec = ConstraintSpec::fixed_at(HINGE, a, b, anchor_a, anchor_b)
+        .with_stiffness(linear.0)
+        .with_damping(linear.1)
+        .with_angular(angular.0, angular.1);
     let mut sink = Turned { world: &mut *world, body: a, turn, axis: DVec3::Y, rate: 0.0, anchor: anchor_a };
     solver.solve(&[spec], &mut sink, rules_tick());
     world.wake_body(b, false);
@@ -328,7 +352,8 @@ pub(super) fn step(world: &mut SableWorld, ships: &HashMap<u64, Ship>, dimension
         j.solver.max_correction_velocity = MAX_CORRECTION;
         let axis = dvec(j.facing.normal());
         let anchor_b = DVec3::splat(0.5);
-        let (hold_stiffness, hold_damping) = create_kinetics::rules::airship_config::current().swivel_hold();
+        let config = create_kinetics::rules::airship_config::current();
+        let ((hold_stiffness, hold_damping), friction) = (config.swivel_hold(), config.swivel_friction);
         let spec = if j.locked {
             ConstraintSpec::fixed_at(HINGE, a, b, anchor_a, anchor_b)
         } else {
@@ -348,7 +373,7 @@ pub(super) fn step(world: &mut SableWorld, ships: &HashMap<u64, Ship>, dimension
             {
                 let w_axis = sa.rotation * axis;
                 let spin = (sb.angular_velocity - sa.angular_velocity).dot(w_axis);
-                let torque = panels::swivel_friction_torque(inertia, spin, rules_tick());
+                let torque = panels::swivel_friction_torque(friction, inertia, spin, rules_tick());
                 if torque != 0.0 {
                     world.apply_torque(b, w_axis * torque);
                     if world.body_kind(a) == Some(BodyKind::Dynamic) {
@@ -968,16 +993,24 @@ impl Hooks for Joints {
         if let Flow::Cancel = ropes::right_click_block(host, event) {
             return Flow::Cancel;
         }
-        springs::right_click_block(host, event)
+        if let Flow::Cancel = springs::right_click_block(host, event) {
+            return Flow::Cancel;
+        }
+        let held = host.acting_player().and_then(|player| host.held_stack(player.uuid));
+        held.map_or(Flow::Continue, |stack| zipline::click(host, &stack.item, Some(event.pos)))
     }
 
     fn player_tick(&self, host: &mut dyn Host, _: &mut crate::compat::PlayerTickEvent) {
         staff::player_tick(host);
+        zipline::player_tick(host);
     }
 
-    /// The Plunger Launcher (`plungers.rs`).
+    /// The Plunger Launcher (`plungers.rs`), and a Wrench at a rope with no block behind it (`zipline.rs`).
     fn use_item(&self, host: &mut dyn Host, event: &mut crate::compat::UseItemEvent<'_>) -> Flow {
-        plungers::use_item(host, event.stack)
+        if let Flow::Cancel = plungers::use_item(host, event.stack) {
+            return Flow::Cancel;
+        }
+        zipline::click(host, &event.stack.item, None)
     }
 
     fn inventory_tick(&self, host: &mut dyn Host, event: &mut crate::compat::InventoryTickEvent) {
@@ -1035,6 +1068,15 @@ impl Hooks for Joints {
     /// A bearing's or winch's speed, and a bearing's value panel (`value_box::decorate` adds its `ScrollValue`).
     fn block_entity_update_tag(&self, event: &mut crate::compat::BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
         (event.entity.id == SWIVEL || event.entity.id == ROPE_WINCH).then(|| kinetic::update_tag(event.entity))
+    }
+
+    /// A comparator reads a Docking Connector's progress (`docking.rs`).
+    fn has_analog_output(&self, level: &dyn LevelHost, event: &mut HasAnalogOutputEvent) {
+        docking::has_analog_output(level, event);
+    }
+
+    fn analog_output(&self, level: &dyn LevelHost, event: &mut AnalogOutputEvent) {
+        docking::analog_output(level, event);
     }
 
     fn block_entity_ticks(&self, _: &dyn Host, event: &mut BlockEntityTicksEvent<'_>) {

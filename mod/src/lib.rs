@@ -821,6 +821,7 @@ impl mod_api::Hooks for Mod {
             solid::server::level_tick(&mut **server, event.level);
             machines::structure_click::level_tick(&mut **server);
             machines::airship::use_block::level_tick(&mut **server);
+            machines::airship::leaving::level_tick(&mut **server);
         }
         compat::events::level_tick_post(host)
     }
@@ -1010,6 +1011,48 @@ impl mod_api::Hooks for Mod {
 
     fn player_tick_pre(&self, host: mod_api::HostSide<'_>, event: &mut mod_api::PlayerTickPreEvent) {
         compat::world::player_tick_pre(host, event)
+    }
+
+    /// A workstation opened on a flying ship's block is closed, or its anvil used (`machines/airship/use_block.rs`).
+    fn station_closing(&self, _: &mut dyn mod_api::ServerHost, event: &mut mod_api::StationClosingEvent<'_>) {
+        machines::airship::use_block::station_closed(event.player, event.window);
+    }
+
+    fn anvil_craft_post(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::AnvilCraftPostEvent<'_>) {
+        machines::airship::use_block::anvil_used(host, event.player);
+    }
+
+    /// What appears in a flying ship's plot comes out at the ship (`machines/airship/leaving.rs`).
+    fn entity_join_level(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityJoinLevelEvent<'_>) -> mod_api::Flow {
+        machines::airship::leaving::joined(host, event);
+        mod_api::Flow::Continue
+    }
+
+    /// What a flying ship's own blocks do is heard at the ship.
+    fn vanilla_game_event(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::VanillaGameEventEvent<'_>) -> mod_api::Flow {
+        machines::airship::leaving::heard(host, event);
+        mod_api::Flow::Continue
+    }
+
+    fn dispenser_acts(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::DispenserActsEvent<'_>) -> Option<mod_api::Dispensed> {
+        machines::airship::leaving::acts(host, event);
+        None
+    }
+
+    fn block_failed_dispense(&self, _: &mut dyn mod_api::ServerHost, event: &mut mod_api::BlockFailedDispenseEvent<'_>) {
+        machines::airship::leaving::failed(event);
+    }
+
+    /// And so do the sounds made there.
+    fn play_level_sound_at_position(
+        &self,
+        host: mod_api::HostSide<'_>,
+        event: &mut mod_api::PlayLevelSoundAtPositionEvent<'_>,
+    ) -> mod_api::Flow {
+        match host {
+            mod_api::HostSide::Server(host) => machines::airship::leaving::sounded(&*host, event),
+            _ => mod_api::Flow::Continue,
+        }
     }
 
     fn entity_tick_listened(&self, host: &mut dyn mod_api::ServerHost, event: &mut mod_api::EntityTickListenedEvent) {

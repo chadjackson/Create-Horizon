@@ -8,10 +8,15 @@
 //! quoted keys and `#` comments. A key that is missing or whose value doesn't read keeps its default; unknown keys are
 //! ignored; nothing panics.
 //!
-//! Every key of the files is written out, also those this port doesn't use yet (marked so in the file): their blocks
-//! aren't ported, or they set a value panel this port doesn't have.
+//! Every key of the files is written out, also those this port doesn't use yet (marked so in the file, with the reason):
+//! what they set isn't ported, or their name alone doesn't say what they do.
+//!
+//! The panel tops (`optical_sensor_max_range`, `laser_pointer_max_range`) are read by the server, which keeps what a
+//! player sets under them, and by the client, which draws the panel: a client of a server with other tops shows its own.
 
 use std::sync::{PoisonError, RwLock};
+
+use crate::rules::portable_engine::COLOURS;
 
 /// One of the three files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -86,7 +91,7 @@ use Value::{Bool as B, Float as F, Int as I};
 
 const IMPACT: &str = "kinetics.stressValues.v2.impact";
 const CAPACITY: &str = "kinetics.stressValues.v2.capacity";
-const ENGINE: &str = "Not used yet: the Portable Engines aren't ported.";
+const ENGINE: &str = "Stress capacity of a Portable Engine of this colour, per RPM.";
 
 /// Every key of the three files, in the order the files list them.
 pub const KEYS: &[Key] = &[
@@ -96,27 +101,27 @@ pub const KEYS: &[Key] = &[
     k(S, IMPACT, "torsion_spring", F(16.0), true, "Stress impact of the Torsion Spring, per RPM."),
     k(S, IMPACT, "auger_cog", F(0.5), true, "Stress impact of the Auger Cogwheel, per RPM."),
     k(S, IMPACT, "swivel_bearing", F(4.0), true, "Stress impact of the Swivel Bearing, per RPM."),
-    k(S, CAPACITY, "light_blue_portable_engine", F(64.0), false, ENGINE),
-    k(S, CAPACITY, "yellow_portable_engine", F(64.0), false, ENGINE),
-    k(S, CAPACITY, "gray_portable_engine", F(64.0), false, ENGINE),
-    k(S, CAPACITY, "black_portable_engine", F(64.0), false, ENGINE),
-    k(S, CAPACITY, "red_portable_engine", F(64.0), false, ENGINE),
-    k(S, CAPACITY, "lime_portable_engine", F(64.0), false, ENGINE),
-    k(S, CAPACITY, "light_gray_portable_engine", F(64.0), false, ENGINE),
-    k(S, CAPACITY, "pink_portable_engine", F(64.0), false, ENGINE),
-    k(S, CAPACITY, "green_portable_engine", F(64.0), false, ENGINE),
-    k(S, CAPACITY, "cyan_portable_engine", F(64.0), false, ENGINE),
+    k(S, CAPACITY, "light_blue_portable_engine", F(64.0), true, ENGINE),
+    k(S, CAPACITY, "yellow_portable_engine", F(64.0), true, ENGINE),
+    k(S, CAPACITY, "gray_portable_engine", F(64.0), true, ENGINE),
+    k(S, CAPACITY, "black_portable_engine", F(64.0), true, ENGINE),
+    k(S, CAPACITY, "red_portable_engine", F(64.0), true, ENGINE),
+    k(S, CAPACITY, "lime_portable_engine", F(64.0), true, ENGINE),
+    k(S, CAPACITY, "light_gray_portable_engine", F(64.0), true, ENGINE),
+    k(S, CAPACITY, "pink_portable_engine", F(64.0), true, ENGINE),
+    k(S, CAPACITY, "green_portable_engine", F(64.0), true, ENGINE),
+    k(S, CAPACITY, "cyan_portable_engine", F(64.0), true, ENGINE),
     k(S, CAPACITY, "torsion_spring", F(8.0), true, "Stress capacity of the Torsion Spring springing back, per RPM."),
-    k(S, CAPACITY, "brown_portable_engine", F(64.0), false, ENGINE),
-    k(S, CAPACITY, "magenta_portable_engine", F(64.0), false, ENGINE),
-    k(S, CAPACITY, "purple_portable_engine", F(64.0), false, ENGINE),
+    k(S, CAPACITY, "brown_portable_engine", F(64.0), true, ENGINE),
+    k(S, CAPACITY, "magenta_portable_engine", F(64.0), true, ENGINE),
+    k(S, CAPACITY, "purple_portable_engine", F(64.0), true, ENGINE),
     k(S, CAPACITY, "steering_wheel", F(16.0), true, "Stress capacity of the Steering Wheel, per RPM."),
-    k(S, CAPACITY, "white_portable_engine", F(64.0), false, ENGINE),
-    k(S, CAPACITY, "blue_portable_engine", F(64.0), false, ENGINE),
-    k(S, CAPACITY, "orange_portable_engine", F(64.0), false, ENGINE),
+    k(S, CAPACITY, "white_portable_engine", F(64.0), true, ENGINE),
+    k(S, CAPACITY, "blue_portable_engine", F(64.0), true, ENGINE),
+    k(S, CAPACITY, "orange_portable_engine", F(64.0), true, ENGINE),
     k(S, "assembly", "maxBlocksMoved", I(128_000), true,
       "The most blocks a Physics Assembler moves. This port stops at 4096 whatever is set here; a lower number lowers it."),
-    k(S, "assembly", "honeyGlueRange", I(48), false, "Not used yet: Honey Glue is selected as Super Glue is, with Create's reach."),
+    k(S, "assembly", "honeyGlueRange", I(48), true, "How far apart the two corners of a Honey Glue selection may be, in blocks (at most 128)."),
     k(S, "assembly", "mergingGlueRange", F(4.0), true, "How far apart two faces Merging Glue joins may be, in blocks."),
     k(S, "assembly", "maxDisassemblyTicks", I(20), false, "Not used yet: this port sets a ship down at once."),
     k(S, "assembly", "disassemblyDegreeTolerance", F(4.0), true, "How far a ship may be tilted and still be set down, in degrees."),
@@ -124,7 +129,7 @@ pub const KEYS: &[Key] = &[
     k(S, "assembly", "disassemblyMaxAngularVelocity", F(std::f64::consts::FRAC_PI_2), true,
       "The fastest a ship may turn and still be set down, in radians a second."),
     k(S, "assembly", "disallowMidAirDisassembly", B(true), true, "Whether a ship must be near the ground to be set down."),
-    k(S, "assembly", "Primary Disassembly", B(false), false, "Not used yet."),
+    k(S, "assembly", "Primary Disassembly", B(false), false, "Not used yet: what it switches isn't known."),
     k(S, "physics", "redstoneMagnetStrength", F(1000.0), true, "A Redstone Magnet's force at one block, in newtons."),
     k(S, "physics", "dockingConnectorStrength", F(1000.0), true, "A Docking Connector's pull, in newtons."),
     k(S, "physics", "redstoneMagnetLinearAccelerationClamping", F(500.0), true,
@@ -137,29 +142,29 @@ pub const KEYS: &[Key] = &[
       "The most a Docking Connector turns a ship faster, in radians a second squared."),
     k(S, "physics", "swivel_stiffness", F(1600.0), true,
       "Stiffness of a Swivel Bearing's and a docked pair's hold (per second squared); read when the joint is made."),
-    k(S, "physics", "swivel_friction", F(0.3), false, "Not used yet: an unlocked Swivel Bearing is always braked by 0.3 of its spin a second."),
+    k(S, "physics", "swivel_friction", F(0.3), true, "How hard an unlocked Swivel Bearing is braked: the share of its spin it loses a second."),
     k(S, "physics", "swivel_damping", F(40.0), true,
       "Damping of a Swivel Bearing's and a docked pair's hold (per second); read when the joint is made."),
     k(S, "physics", "docking_connector_angle", F(20.0), true, "Within this angle (degrees), two Docking Connectors lock."),
     k(S, "physics", "docking_connector_distance", F(0.5), true, "Within this distance (blocks), two Docking Connectors lock."),
-    k(S, "physics", "handleMaxForce", F(120.0), false, "Not used yet: a Handle pulls its player back by a share of the gap."),
-    k(S, "physics", "physics_staff_linear_stiffness", F(2650.0), true, "Stiffness of the Creative Physics Staff's hold."),
-    k(S, "physics", "physics_staff_linear_damping", F(125.0), true, "Damping of the Creative Physics Staff's hold."),
-    k(S, "physics", "physics_staff_angular_stiffness", F(10000.0), false,
-      "Not used yet: the staff's one hold uses the linear numbers."),
-    k(S, "physics", "physics_staff_angular_damping", F(850.0), false, "Not used yet: the staff's one hold uses the linear numbers."),
-    k(S, "blocks", "optical_sensor_max_range", I(15), false,
-      "Not used yet: the top of the Optical Sensor's range panel, which isn't ported (its beam reaches 16 blocks)."),
-    k(S, "blocks", "laser_pointer_max_range", I(100), false,
-      "Not used yet: the top of the Laser Pointer's range panel, which isn't ported (its laser reaches 32 blocks)."),
+    k(S, "physics", "handleMaxForce", F(120.0), false, "Not used yet: a Handle holds its player by a share of the gap, not by a force, and moves no ship."),
+    k(S, "physics", "physics_staff_linear_stiffness", F(2650.0), true, "Stiffness of the Creative Physics Staff's hold on a ship's place."),
+    k(S, "physics", "physics_staff_linear_damping", F(125.0), true, "Damping of the Creative Physics Staff's hold on a ship's place."),
+    k(S, "physics", "physics_staff_angular_stiffness", F(10000.0), true,
+      "Stiffness of the Creative Physics Staff's hold on a ship's turn."),
+    k(S, "physics", "physics_staff_angular_damping", F(850.0), true, "Damping of the Creative Physics Staff's hold on a ship's turn."),
+    k(S, "blocks", "optical_sensor_max_range", I(15), true,
+      "The top of the Optical Sensor's value panel: the farthest its beam can be set to reach, in blocks."),
+    k(S, "blocks", "laser_pointer_max_range", I(100), true,
+      "The top of the Laser Pointer's value panel: the farthest its laser can be set to reach, in blocks."),
     k(S, "blocks", "max_rope_range", F(40.0), true, "The longest rope, in blocks."),
     k(S, "blocks", "max_rope_winch_stretch_allowed", F(25.0), true, "How far past its length a rope stretches before it snaps, in blocks."),
-    k(S, "blocks", "max_rope_zipline_angle", F(85.0), false, "Not used yet: there is no sliding down ropes."),
+    k(S, "blocks", "max_rope_zipline_angle", F(85.0), true, "The steepest rope a player can slide down with a Wrench, in degrees from level."),
     k(S, "blocks", "max_swivel_bearing_speed", F(96.0), true, "The fastest a Swivel Bearing turns its ship, in RPM."),
     k(S, "blocks", "docking_connector_fe_capacity", I(10_000), false, "Not used yet: Docking Connectors pass no energy."),
     k(S, "blocks", "docking_connector_fe_throughput", I(10_000), false, "Not used yet: Docking Connectors pass no energy."),
-    k(S, "equipment", "maxPlungerLauncherShots", I(100), false, "Not used yet: the Plunger Launcher isn't ported."),
-    k(S, "equipment", "maxPlungerLauncherRange", I(64), false, "Not used yet: the Plunger Launcher isn't ported."),
+    k(S, "equipment", "maxPlungerLauncherShots", I(100), true, "How many shots wear a Plunger Launcher out; a full Backtank's air is worth as many."),
+    k(S, "equipment", "maxPlungerLauncherRange", I(64), true, "How far from where it was fired a plunger is lost, in blocks."),
     // --- aeronautics-server.toml ---
     k(A, "physics", "recoil_magnitude", F(0.2), false, "Not used yet: the Mounted Potato Cannon has no recoil here."),
     k(A, "physics", "propellerBearingThrust", F(0.2), true, "Propeller Bearings' thrust, relative to this default."),
@@ -184,12 +189,14 @@ pub const KEYS: &[Key] = &[
     k(A, IMPACT, "andesite_propeller", F(4.0), true, "Stress impact of the Andesite Propeller, per RPM."),
     k(A, IMPACT, "wooden_propeller", F(4.0), true, "Stress impact of the Wooden Propeller, per RPM."),
     // --- offroad-server.toml ---
-    k(O, "blocks", "borehead_bearing_search_radius", F(1.5), false, "Not used yet: the Borehead Bearing keeps its default."),
-    k(O, "blocks", "borehead_bearing_stall_recovery_ticks", I(10), false, "Not used yet: the Borehead Bearing keeps its default."),
-    k(O, "blocks", "borehead_bearing_stalling_enabled", B(true), false, "Not used yet: the Borehead Bearing keeps its default."),
-    k(O, "blocks", "borehead_bearing_rotation_divisor", F(4.0), false, "Not used yet: the Borehead Bearing keeps its default."),
+    k(O, "blocks", "borehead_bearing_search_radius", F(1.5), true, "How far round itself a Rock Cutting Wheel cuts, in blocks (at most 8)."),
+    k(O, "blocks", "borehead_bearing_stall_recovery_ticks", I(10), true,
+      "Ticks with nothing left to cut before a stalled Borehead Bearing turns again."),
+    k(O, "blocks", "borehead_bearing_stalling_enabled", B(true), true, "Whether a Borehead Bearing stands still while its wheels cut."),
+    k(O, "blocks", "borehead_bearing_rotation_divisor", F(4.0), true,
+      "A Borehead Bearing's structure turns at the input speed over this; read when it takes the structure."),
     k(O, IMPACT, "wheel_mount", F(16.0), true, "Stress impact of the Wheel Mount, per RPM."),
-    k(O, IMPACT, "borehead_bearing", F(8.0), false, "Not used yet: the Borehead Bearing keeps its default."),
+    k(O, IMPACT, "borehead_bearing", F(8.0), true, "Stress impact of the Borehead Bearing, per RPM and Rock Cutting Wheel."),
 ];
 
 /// The values this port uses. `DEFAULT` holds the mods' defaults.
@@ -203,7 +210,10 @@ pub struct AirshipConfig {
     pub swivel_bearing_impact: f64,
     pub torsion_spring_capacity: f64,
     pub steering_wheel_capacity: f64,
+    /// In the order of `portable_engine::COLOURS`.
+    pub portable_engine_capacity: [f64; COLOURS.len()],
     pub max_blocks_moved: i64,
+    pub honey_glue_range: i64,
     pub merging_glue_range: f64,
     pub disassembly_degree_tolerance: f64,
     pub disassembly_max_velocity: f64,
@@ -216,14 +226,22 @@ pub struct AirshipConfig {
     pub docking_linear_clamp: f64,
     pub docking_angular_clamp: f64,
     pub swivel_stiffness: f64,
+    pub swivel_friction: f64,
     pub swivel_damping: f64,
     pub docking_connector_angle: f64,
     pub docking_connector_distance: f64,
     pub staff_linear_stiffness: f64,
     pub staff_linear_damping: f64,
+    pub staff_angular_stiffness: f64,
+    pub staff_angular_damping: f64,
+    pub optical_sensor_max: i64,
+    pub laser_pointer_max: i64,
     pub max_rope_range: f64,
     pub max_rope_winch_stretch: f64,
+    pub max_zipline_angle: f64,
     pub max_swivel_bearing_speed: f64,
+    pub plunger_shots: i64,
+    pub plunger_range: i64,
     // Aeronautics.
     pub propeller_bearing_thrust: f64,
     pub propeller_bearing_airflow: f64,
@@ -247,7 +265,12 @@ pub struct AirshipConfig {
     pub andesite_propeller_impact: f64,
     pub wooden_propeller_impact: f64,
     // Offroad.
+    pub borehead_radius: f64,
+    pub borehead_recovery_ticks: i64,
+    pub borehead_stalling: bool,
+    pub borehead_divisor: f64,
     pub wheel_mount_impact: f64,
+    pub borehead_impact: f64,
 }
 
 impl AirshipConfig {
@@ -259,7 +282,9 @@ impl AirshipConfig {
         swivel_bearing_impact: 4.0,
         torsion_spring_capacity: 8.0,
         steering_wheel_capacity: 16.0,
+        portable_engine_capacity: [64.0; COLOURS.len()],
         max_blocks_moved: 128_000,
+        honey_glue_range: 48,
         merging_glue_range: 4.0,
         disassembly_degree_tolerance: 4.0,
         disassembly_max_velocity: 5.0,
@@ -272,14 +297,22 @@ impl AirshipConfig {
         docking_linear_clamp: 500.0,
         docking_angular_clamp: 50.0,
         swivel_stiffness: 1600.0,
+        swivel_friction: 0.3,
         swivel_damping: 40.0,
         docking_connector_angle: 20.0,
         docking_connector_distance: 0.5,
         staff_linear_stiffness: 2650.0,
         staff_linear_damping: 125.0,
+        staff_angular_stiffness: 10000.0,
+        staff_angular_damping: 850.0,
+        optical_sensor_max: 15,
+        laser_pointer_max: 100,
         max_rope_range: 40.0,
         max_rope_winch_stretch: 25.0,
+        max_zipline_angle: 85.0,
         max_swivel_bearing_speed: 96.0,
+        plunger_shots: 100,
+        plunger_range: 64,
         propeller_bearing_thrust: 0.2,
         propeller_bearing_airflow: 0.05,
         wooden_propeller_thrust: 1.0,
@@ -301,7 +334,12 @@ impl AirshipConfig {
         propeller_bearing_impact: 2.0,
         andesite_propeller_impact: 4.0,
         wooden_propeller_impact: 4.0,
+        borehead_radius: 1.5,
+        borehead_recovery_ticks: 10,
+        borehead_stalling: true,
+        borehead_divisor: 4.0,
         wheel_mount_impact: 16.0,
+        borehead_impact: 8.0,
     };
 
     /// The field a used key sets.
@@ -315,7 +353,9 @@ impl AirshipConfig {
             (S, IMPACT, "swivel_bearing") => Sf(&mut self.swivel_bearing_impact),
             (S, CAPACITY, "torsion_spring") => Sf(&mut self.torsion_spring_capacity),
             (S, CAPACITY, "steering_wheel") => Sf(&mut self.steering_wheel_capacity),
+            (S, CAPACITY, name) => Sf(&mut self.portable_engine_capacity[engine_colour(name)?]),
             (S, "assembly", "maxBlocksMoved") => Si(&mut self.max_blocks_moved),
+            (S, "assembly", "honeyGlueRange") => Si(&mut self.honey_glue_range),
             (S, "assembly", "mergingGlueRange") => Sf(&mut self.merging_glue_range),
             (S, "assembly", "disassemblyDegreeTolerance") => Sf(&mut self.disassembly_degree_tolerance),
             (S, "assembly", "disassemblyMaxVelocity") => Sf(&mut self.disassembly_max_velocity),
@@ -328,14 +368,22 @@ impl AirshipConfig {
             (S, "physics", "dockingConnectorLinearAccelerationClamping") => Sf(&mut self.docking_linear_clamp),
             (S, "physics", "dockingConnectorAngularAccelerationClamping") => Sf(&mut self.docking_angular_clamp),
             (S, "physics", "swivel_stiffness") => Sf(&mut self.swivel_stiffness),
+            (S, "physics", "swivel_friction") => Sf(&mut self.swivel_friction),
             (S, "physics", "swivel_damping") => Sf(&mut self.swivel_damping),
             (S, "physics", "docking_connector_angle") => Sf(&mut self.docking_connector_angle),
             (S, "physics", "docking_connector_distance") => Sf(&mut self.docking_connector_distance),
             (S, "physics", "physics_staff_linear_stiffness") => Sf(&mut self.staff_linear_stiffness),
             (S, "physics", "physics_staff_linear_damping") => Sf(&mut self.staff_linear_damping),
+            (S, "physics", "physics_staff_angular_stiffness") => Sf(&mut self.staff_angular_stiffness),
+            (S, "physics", "physics_staff_angular_damping") => Sf(&mut self.staff_angular_damping),
+            (S, "blocks", "optical_sensor_max_range") => Si(&mut self.optical_sensor_max),
+            (S, "blocks", "laser_pointer_max_range") => Si(&mut self.laser_pointer_max),
             (S, "blocks", "max_rope_range") => Sf(&mut self.max_rope_range),
             (S, "blocks", "max_rope_winch_stretch_allowed") => Sf(&mut self.max_rope_winch_stretch),
+            (S, "blocks", "max_rope_zipline_angle") => Sf(&mut self.max_zipline_angle),
             (S, "blocks", "max_swivel_bearing_speed") => Sf(&mut self.max_swivel_bearing_speed),
+            (S, "equipment", "maxPlungerLauncherShots") => Si(&mut self.plunger_shots),
+            (S, "equipment", "maxPlungerLauncherRange") => Si(&mut self.plunger_range),
             (A, "physics", "propellerBearingThrust") => Sf(&mut self.propeller_bearing_thrust),
             (A, "physics", "propellerBearingAirflow") => Sf(&mut self.propeller_bearing_airflow),
             (A, "physics", "woodenPropellerThrust") => Sf(&mut self.wooden_propeller_thrust),
@@ -358,6 +406,11 @@ impl AirshipConfig {
             (A, IMPACT, "andesite_propeller") => Sf(&mut self.andesite_propeller_impact),
             (A, IMPACT, "wooden_propeller") => Sf(&mut self.wooden_propeller_impact),
             (O, IMPACT, "wheel_mount") => Sf(&mut self.wheel_mount_impact),
+            (O, IMPACT, "borehead_bearing") => Sf(&mut self.borehead_impact),
+            (O, "blocks", "borehead_bearing_search_radius") => Sf(&mut self.borehead_radius),
+            (O, "blocks", "borehead_bearing_stall_recovery_ticks") => Si(&mut self.borehead_recovery_ticks),
+            (O, "blocks", "borehead_bearing_stalling_enabled") => Sb(&mut self.borehead_stalling),
+            (O, "blocks", "borehead_bearing_rotation_divisor") => Sf(&mut self.borehead_divisor),
             _ => return None,
         })
     }
@@ -389,10 +442,47 @@ impl AirshipConfig {
         (finite_or(self.swivel_stiffness, 1600.0).max(0.0), finite_or(self.swivel_damping, 40.0).max(0.0))
     }
 
-    /// The Creative Physics Staff's hold: stiffness and damping, never negative.
+    /// The Creative Physics Staff's hold on a ship's place: stiffness and damping, never negative.
     pub fn staff_hold(&self) -> (f64, f64) {
         (finite_or(self.staff_linear_stiffness, 2650.0).max(0.0), finite_or(self.staff_linear_damping, 125.0).max(0.0))
     }
+
+    /// The staff's hold on a ship's turn: stiffness and damping, never negative.
+    pub fn staff_angular_hold(&self) -> (f64, f64) {
+        (finite_or(self.staff_angular_stiffness, 10000.0).max(0.0), finite_or(self.staff_angular_damping, 850.0).max(0.0))
+    }
+
+    /// The stress capacity per RPM of the Portable Engine `block`, never negative; 0 for another block.
+    pub fn engine_capacity(&self, block: &str) -> f32 {
+        let colour = block.strip_prefix("simulated:").and_then(engine_colour);
+        colour.map_or(0.0, |i| self.portable_engine_capacity[i].max(0.0) as f32)
+    }
+
+    /// How far apart Honey Glue's two corners may be, in blocks. `assumed`: never past 128, so one click can't search
+    /// a whole landscape.
+    pub fn honey_range(&self) -> f64 {
+        self.honey_glue_range.clamp(1, 128) as f64
+    }
+
+    /// The tops of the Optical Sensor's and the Laser Pointer's value panels, at least a block.
+    pub fn optical_top(&self) -> i32 {
+        self.optical_sensor_max.clamp(1, 1024) as i32
+    }
+
+    pub fn laser_top(&self) -> i32 {
+        self.laser_pointer_max.clamp(1, 1024) as i32
+    }
+
+    /// The Plunger Launcher's durability, at least one shot.
+    pub fn plunger_max_shots(&self) -> u32 {
+        self.plunger_shots.clamp(1, i64::from(i32::MAX)) as u32
+    }
+}
+
+/// Which of `portable_engine::COLOURS` the engine key or block path `name` (`red_portable_engine`) is.
+fn engine_colour(name: &str) -> Option<usize> {
+    let colour = name.strip_suffix("_portable_engine")?;
+    COLOURS.iter().position(|c| *c == colour)
 }
 
 impl Default for AirshipConfig {
@@ -589,7 +679,7 @@ mod tests {
             }
         }
         // Every field is reached by exactly one key.
-        assert_eq!(fields, 50);
+        assert_eq!(fields, 80);
     }
 
     #[test]
@@ -657,6 +747,24 @@ mod tests {
         assert_eq!(set.with_file(File::Aeronautics, "").hot_air_strength, 1.5);
         // Nothing reads: no panic, all defaults.
         assert_eq!(AirshipConfig::DEFAULT.with_file(File::Simulated, "[[x]]\n= 3\n[\n\"unterminated = 4\n"), AirshipConfig::DEFAULT);
+    }
+
+    #[test]
+    fn each_portable_engine_has_its_own_capacity() {
+        let text = "[kinetics.stressValues.v2.capacity]\nred_portable_engine = 128\nblack_portable_engine = -1\nteal_portable_engine = 5\n";
+        let c = AirshipConfig::DEFAULT.with_file(File::Simulated, text);
+        assert_eq!(c.engine_capacity("simulated:red_portable_engine"), 128.0);
+        assert_eq!(c.engine_capacity("simulated:black_portable_engine"), 0.0);
+        assert_eq!(c.engine_capacity("simulated:light_blue_portable_engine"), 64.0);
+        assert_eq!(c.engine_capacity("simulated:teal_portable_engine"), 0.0);
+        assert_eq!(c.steering_wheel_capacity, 16.0);
+    }
+
+    #[test]
+    fn numbers_out_of_bounds_are_brought_back() {
+        let text = "[assembly]\nhoneyGlueRange = 100000\n[blocks]\noptical_sensor_max_range = 0\n[equipment]\nmaxPlungerLauncherShots = -4\n";
+        let c = AirshipConfig::DEFAULT.with_file(File::Simulated, text);
+        assert_eq!((c.honey_range(), c.optical_top(), c.laser_top(), c.plunger_max_shots()), (128.0, 1, 100, 1));
     }
 
     #[test]

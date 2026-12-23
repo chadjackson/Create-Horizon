@@ -9,11 +9,9 @@
 //!   what it applies to).
 //! - "It can be configured to run in either direction" (`docs`): a Wrench reverses it here (`adapted`: the original's
 //!   setting is not known).
-//! - Its stress capacity is 64 per RPM (`config`: `stressValues.v2.capacity.<colour>_portable_engine` 64); its speed is
-//!   16 RPM, 32 superheated (`assumed`).
+//! - Its stress capacity is its colour's (`config`: `stressValues.v2.capacity.<colour>_portable_engine`, 64 per RPM each:
+//!   `airship_config::AirshipConfig::engine_capacity`); its speed is 16 RPM, 32 superheated (`assumed`).
 
-/// `config`: stress units per RPM it adds to its network.
-pub const CAPACITY: f32 = 64.0;
 /// `assumed`: its speed while it burns.
 pub const RPM: f32 = 16.0;
 /// `assumed`: its speed while superheated.

@@ -47,6 +47,9 @@ pub struct ConstraintSpec {
     pub stiffness: f64,
     /// Velocity damping in 1/s.
     pub damping: f64,
+    /// Stiffness and damping of the rotation rows, when they differ from the
+    /// two above.
+    pub angular: Option<(f64, f64)>,
 }
 
 impl ConstraintSpec {
@@ -136,6 +139,7 @@ impl ConstraintSpec {
             kind,
             stiffness: crate::DEFAULT_STIFFNESS,
             damping: crate::DEFAULT_DAMPING,
+            angular: None,
         }
     }
 
@@ -149,6 +153,19 @@ impl ConstraintSpec {
     pub fn with_damping(mut self, damping: f64) -> Self {
         self.damping = damping;
         self
+    }
+
+    /// Give the rotation rows a stiffness (1/s²) and damping (1/s) of their own.
+    pub fn with_angular(mut self, stiffness: f64, damping: f64) -> Self {
+        self.angular = Some((stiffness, damping));
+        self
+    }
+
+    /// Stiffness and damping of the rotation rows, or of the translation rows.
+    pub fn gains(&self, angular: bool) -> (f64, f64) {
+        self.angular
+            .filter(|_| angular)
+            .unwrap_or((self.stiffness, self.damping))
     }
 
     /// Local axis for hinge and slider constraints, `None` for fixed links.
@@ -183,10 +200,9 @@ impl ConstraintSpec {
         self.body_a != self.body_b
             && self.local_anchor_a.is_finite()
             && self.local_anchor_b.is_finite()
-            && self.stiffness.is_finite()
-            && self.stiffness >= 0.0
-            && self.damping.is_finite()
-            && self.damping >= 0.0
+            && [self.gains(false), self.gains(true)]
+                .iter()
+                .all(|(k, d)| k.is_finite() && *k >= 0.0 && d.is_finite() && *d >= 0.0)
             && self
                 .axis()
                 .map(|axis| axis.is_finite() && axis.length_squared() > 0.0)

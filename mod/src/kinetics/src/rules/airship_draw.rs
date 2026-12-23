@@ -367,8 +367,8 @@ pub fn propeller_parts(cells: &HashMap<Pos, String>, bearing: Pos, facing: Dir) 
     out
 }
 
-/// One turning part of a ship, as the server tells a client: a Propeller Bearing's or Wheel Mount's cell, its speed
-/// (RPM) and, for a mount, its tire ([`tire_code`]) and steering (`-1..=1`).
+/// One turning part of a ship, as the server tells a client: a Propeller Bearing's, Rope Winch's or Wheel Mount's cell,
+/// its speed (RPM) and, for a mount, its tire ([`tire_code`]) and steering (`-1..=1`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShipPart {
     pub local: Pos,

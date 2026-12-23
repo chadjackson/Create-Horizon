@@ -7,9 +7,9 @@
 //!   told by the ship's anchor. The rope is drawn by one block only (its first world end, else its first end's
 //!   anchor), as a parabola hanging by its slack, between where its ends are drawn this frame (a ship's end moves
 //!   with the ship's pose as the client draws the ship).
-//! - **A ship's turning parts** ([`PARTS_CHANNEL`]): the speed of each Propeller Bearing and Wheel Mount on it, and
-//!   each mount's tire and steering, which live in the ship's plot. A ship's structure, which the client draws it
-//!   from, carries no block entity data.
+//! - **A ship's turning parts** ([`PARTS_CHANNEL`]): the speed of each Propeller Bearing, Wheel Mount and Rope Winch on
+//!   it, and each mount's tire and steering, which live in the ship's plot. A ship's structure, which the client draws
+//!   it from, carries no block entity data.
 //!
 //! Each is sent to a player when it changes, and again every 5 s. The Laser Pointer's beam needs nothing more: the
 //! client sees its `powered` state and casts the beam against its own copy of the world, once a tick.
@@ -94,6 +94,9 @@ pub(super) fn note_parts(ship: &Ship, dimension: &str, origin: Pos, now: i64) {
         .collect();
     for r in super::wheels::peek(dimension, origin) {
         parts.push(ShipPart { local: r.local, rpm: r.rpm as f32, tire: super::wheels::tyre_code(r.tyre), steer: r.steer as f32 });
+    }
+    for (local, rpm) in super::joints::winches(dimension, origin, now) {
+        parts.push(ShipPart { local, rpm, tire: 0, steer: 0.0 });
     }
     let mut table = lock(&PARTS);
     if parts.is_empty() {
@@ -265,10 +268,17 @@ struct Fitting {
     along_first: bool,
 }
 
+/// Where a winch turns.
+enum Turning {
+    /// In the world: its speed and its block.
+    World(f32, Pos),
+    /// On a ship: its speed and its cell as the ship is drawn.
+    Ship(f32, wheel_mount::CellFrame),
+}
+
 /// What a Rope Connector or Rope Winch shows besides its block, in its cell's frame: a tied connector's knot, a
-/// winch's shaft and, tied, the rope on its spool. `turning` is the winch's speed and place; a ship's winch (`None`)
-/// is drawn still.
-fn fitting(host: &dyn Host, draw: &mut BlockEntityDraw, f: Fitting, tied: bool, turning: Option<(f32, Pos)>) {
+/// winch's shaft and, tied, the rope on its spool, both turning at the winch's speed.
+fn fitting(host: &dyn Host, draw: &mut BlockEntityDraw, f: Fitting, tied: bool, turning: Turning) {
     let model = |draw: &mut BlockEntityDraw, name: &str, from: Axis, to: Axis| {
         draw.push();
         if let Some((axis, degrees)) = rules::turn_onto(from, to) {
@@ -285,7 +295,7 @@ fn fitting(host: &dyn Host, draw: &mut BlockEntityDraw, f: Fitting, tied: bool, 
     }
     let shaft = shaft_faces(f.facing, f.along_first)[0].axis();
     match turning {
-        Some((rpm, pos)) => {
+        Turning::World(rpm, pos) => {
             kinetic::draw_shaft(host, draw, shaft, rpm, pos);
             if tied {
                 draw.spin(shaft.unit(), [0.5; 3], rpm * 0.3, 0.0);
@@ -293,11 +303,16 @@ fn fitting(host: &dyn Host, draw: &mut BlockEntityDraw, f: Fitting, tied: bool, 
                 draw.still();
             }
         }
-        None => {
+        Turning::Ship(rpm, frame) => {
+            if rpm != 0.0 {
+                let (axis, centre) = frame.turning(shaft.unit(), [0.5; 3]);
+                draw.spin(axis, centre, rules::degrees_per_tick(rpm), 0.0);
+            }
             host.draw_block(draw, "create:shaft", &[("axis", shaft.name())]);
             if tied {
                 model(draw, rules::COIL_MODEL, Axis::X, shaft);
             }
+            draw.still();
         }
     }
 }
@@ -407,9 +422,10 @@ fn groups_of(host: &dyn Host, anchor: Pos, parsed: &Arc<Parsed>) -> Arc<Groups> 
 }
 
 /// Draws a ship's blocks in its own frame: the sails its Propeller Bearings turn, turning at the bearings' speed
-/// about their axes, and a tire on each Wheel Mount the server says has one. `origin` and `rotation` are the ship's
-/// pose from the anchor block's corner: the game turns a spinning part about an axis and pivot given in that block's
-/// frame whatever the pose (`BlockEntityDrawContext::spin`), so they are carried there.
+/// about their axes, the shafts and coils of its Rope Winches, and a tire on each Wheel Mount the server says has one.
+/// `origin` and `rotation` are the ship's pose from the anchor block's corner: the game turns a spinning part about an
+/// axis and pivot given in that block's frame whatever the pose (`BlockEntityDrawContext::spin`), so they are carried
+/// there.
 pub(super) fn ship_blocks(
     host: &dyn Host,
     draw: &mut BlockEntityDraw,
@@ -421,17 +437,19 @@ pub(super) fn ship_blocks(
     let groups = groups_of(host, anchor, parsed);
     let (skip, hidden) = (&groups.skip, &groups.hidden);
     engine::draw_blocks_but(host, draw, parsed, [0.0; 3], None, &|local| skip.contains(&local) || hidden.contains(&local));
-    for &(local, f) in &groups.rope_ends {
-        draw.push();
-        draw.translate(local.map(|v| v as f32));
-        fitting(host, draw, f, tied(RopeEnd::Ship { anchor, local }), None);
-        draw.pop();
-    }
-    if groups.bearings.is_empty() && groups.mounts.is_empty() {
+    if groups.bearings.is_empty() && groups.mounts.is_empty() && groups.rope_ends.is_empty() {
         return;
     }
     let parts = lock(&CLIENT_PARTS).get(&anchor).cloned().unwrap_or_default();
     let speed = |local: Pos| parts.iter().find(|p| p.local == local);
+    for &(local, f) in &groups.rope_ends {
+        let frame = wheel_mount::CellFrame { origin, rotation, local: local.map(|v| v as f32) };
+        let turning = Turning::Ship(speed(local).map_or(0.0, |p| p.rpm), frame);
+        draw.push();
+        draw.translate(local.map(|v| v as f32));
+        fitting(host, draw, f, tied(RopeEnd::Ship { anchor, local }), turning);
+        draw.pop();
+    }
     for b in &groups.bearings {
         let rpm = speed(b.local).map_or(0.0, |p| p.rpm);
         draw.push();
@@ -546,7 +564,7 @@ impl Hooks for Draw {
             if let Some(facing) = property("facing").and_then(Dir::from_name) {
                 let winch = event.block == super::joints::ROPE_WINCH;
                 let f = Fitting { winch, facing, along_first: property("axis_along_first") == Some("true") };
-                let turning = Some((kinetic::speed(event.entity), event.pos));
+                let turning = Turning::World(kinetic::speed(event.entity), event.pos);
                 fitting(host, &mut *event.draw, f, tied(RopeEnd::World(event.pos)), turning);
             }
             ropes(host, &mut *event.draw, event.pos);

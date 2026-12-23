@@ -5,12 +5,14 @@
 //! The bearing takes the block in front of it and what sticks to that (Rock Cutting Wheels stick to everything,
 //! `rules::contraption::can_stick_to`) when it starts turning or an empty hand clicks it, if the structure has an
 //! inventory and at least one wheel (else its two lines, on the goggles and the action bar). Its shaft goes through it
-//! across its facing (`axis_along_first`, as Create's Deployer); the structure turns at a quarter of that, reversed.
-//! Each tick it runs, every wheel cuts the blocks in front of the bearing within 1.5 blocks of its centre, sharing the
-//! cut among them, the drops going into the structure's storage; while anything is in reach the head stands still,
-//! and it turns again 10 ticks after the last block went. With no empty slot in the storage it cuts nothing and says
-//! it "is unable to excavate". The bearing has one output slot that hoppers and funnels take from: it keeps it filled
-//! from the structure's storage (`adapted`: the original lets them pull from the storage through the bearing).
+//! across its facing (`axis_along_first`, as Create's Deployer); the structure turns at a quarter of that, reversed
+//! (`config`: the divisor in force when the bearing took the structure, which its clients are told).
+//! Each tick it runs, every wheel cuts the blocks in front of the bearing within 1.5 blocks of its centre (`config`),
+//! sharing the cut among them, the drops going into the structure's storage; while anything is in reach the head stands
+//! still, and it turns again 10 ticks after the last block went (`config`, stalling can be off). With no empty slot in
+//! the storage it cuts nothing and says it "is unable to excavate". The bearing has one output slot that hoppers and
+//! funnels take from: it keeps it filled from the structure's storage (`adapted`: the original lets them pull from the
+//! storage through the bearing).
 //!
 //! On a flying ship the bearing ticks in its ship's plot; its wheels are then mapped to where they really are in the
 //! world (`airship::ship_frame`), and it cuts the world there, turned with the ship.
@@ -19,11 +21,12 @@
 //! structure is not a solid for players), plus the `assumed` rules of `rules::borehead`. The wheels are drawn as
 //! their placeholder block, not turning on their own.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+use create_kinetics::rules::airship_config::AirshipConfig;
 use create_kinetics::rules::bearing as bearing_rules;
-use create_kinetics::rules::borehead::{self as rules, Cutting, Target};
+use create_kinetics::rules::borehead::{self as rules, Cutting, Settings, Target};
 use create_kinetics::rules::collider::quat_rotate;
 use create_kinetics::rules::contraption::{Fail, Transform, add};
 use create_kinetics::rules::deployer as deployer_rules;
@@ -55,6 +58,8 @@ const ANGLE: &str = "Angle";
 const DISASSEMBLE: &str = "Disassemble";
 /// The number of wheels on the running structure, for the stress impact.
 const WHEELS: &str = "Wheels";
+/// What the running structure's speed is the input's over (`Settings::divisor` when it was taken).
+const DIVISOR: &str = "RotationDivisor";
 /// How often the output slot is filled from the storage, in ticks.
 const REFILL_EVERY: i64 = 10;
 
@@ -115,7 +120,12 @@ fn angle_at(angle: f32, time: i64, spin: f32, now: f64) -> f32 {
 
 /// The structure's speed for the input `rpm`, held at 0 while it stalls.
 fn spin_of(entity: &ModBlockEntity, rpm: f32) -> f32 {
-    psi_motion::moving_rpm(entity, rules::structure_rpm(rpm))
+    psi_motion::moving_rpm(entity, rules::structure_rpm(rpm, divisor(&entity.nbt)))
+}
+
+/// The running structure's divisor; the default for one taken before it was kept.
+fn divisor(nbt: &Compound) -> f32 {
+    util::float(nbt, DIVISOR).filter(|d| *d > 0.0).unwrap_or(AirshipConfig::DEFAULT.borehead_divisor as f32)
 }
 
 /// `(facing, axis_along_first)` of the block at `pos`.
@@ -182,6 +192,7 @@ fn assemble(host: &mut dyn Host, pos: Pos, entity: &mut ModBlockEntity, facing: 
     entity.nbt.insert(CONTRAPTION.into(), Tag::Compound(moving.to_nbt(false)));
     entity.nbt.insert(RUNNING.into(), flag(true));
     entity.nbt.insert(WHEELS.into(), Tag::Int(i32::try_from(wheels).unwrap_or(i32::MAX)));
+    util::set_float(&mut entity.nbt, DIVISOR, Settings::current().divisor);
     util::set_float(&mut entity.nbt, ANGLE, 0.0);
     entity.nbt.insert(SYNC_TIME.into(), Tag::Long(now));
     engine::store_exception(entity, None);
@@ -255,6 +266,8 @@ fn targets(host: &dyn Host, pos: Pos, facing: Dir, moving: &Moving, pose: &psi_m
         Some((at, q)) => (at, quat_rotate(q, n)),
         None => (here, n),
     };
+    let radius = Settings::current().radius;
+    let mut seen: HashSet<Pos> = HashSet::new();
     let mut out: Vec<Target> = Vec::new();
     for wheel in moving.blocks.iter().filter(|b| rules::is_wheel(&b.state)) {
         let c = pose.centre(now as f64, wheel.local);
@@ -265,8 +278,8 @@ fn targets(host: &dyn Host, pos: Pos, facing: Dir, moving: &Moving, pose: &psi_m
             }
             None => c,
         };
-        for cell in rules::reach(c) {
-            if !rules::in_front(origin, normal, cell) || out.iter().any(|t| t.pos == cell) {
+        for cell in rules::reach(c, radius) {
+            if !rules::in_front(origin, normal, cell) || !seen.insert(cell) {
                 continue;
             }
             if let Some(t) = cuttable(host, cell) {
@@ -291,7 +304,7 @@ fn cut(host: &mut dyn Host, pos: Pos, facing: Dir, entity: &mut ModBlockEntity, 
     }
     let mut cutting = take_cutting(&dimension, pos);
     let step = cutting.tick(&found, rpm, full);
-    let stalled = cutting.stalled();
+    let stalled = cutting.stalled(&Settings::current());
     put_cutting(&dimension, pos, cutting);
     for (cell, stage) in &step.cracks {
         host.set_break_progress(drill_rules::breaker_id(*cell), *cell, *stage);
@@ -367,7 +380,7 @@ impl Hooks for Borehead {
         let Some((facing, along_first)) = state_of(&*host, pos) else { return };
         let wheels = usize::try_from(util::int(&event.entity.nbt, WHEELS)).unwrap_or(0);
         let node = Node {
-            impact: rules::impact(wheels),
+            impact: rules::impact(wheels, Settings::current().impact),
             ..Node::passive(Kind::shafts(&rules::shaft_faces(facing, along_first)))
         };
         let previous = kinetic::speed(event.entity);
@@ -457,6 +470,7 @@ impl Hooks for Borehead {
         let mut tag = kinetic::update_tag(entity);
         tag.insert(RUNNING.into(), flag(state.running));
         util::set_float(&mut tag, ANGLE, state.angle);
+        util::set_float(&mut tag, DIVISOR, divisor(&entity.nbt));
         tag.insert(SYNC_TIME.into(), Tag::Long(state.time));
         let line = match util::get(&entity.nbt, LAST_EXCEPTION) {
             Some(Tag::String(s)) => s.to_string_lossy(),
@@ -640,8 +654,12 @@ mod tests {
     #[test]
     fn the_structure_turns_a_quarter_reversed_from_its_snapshot() {
         // 64 RPM in: the structure at -16 RPM, -4.8 degrees a tick.
-        let spin = rules::structure_rpm(64.0);
+        let spin = rules::structure_rpm(64.0, divisor(&new_entity()));
         assert!((angle_at(0.0, 0, spin, 10.0) + 48.0).abs() < 1e-4);
         assert!((angle_at(90.0, 100, spin, 100.0) - 90.0).abs() < 1e-6);
+        // The divisor it was taken with is kept.
+        let mut nbt = new_entity();
+        util::set_float(&mut nbt, DIVISOR, 2.0);
+        assert_eq!(rules::structure_rpm(64.0, divisor(&nbt)), -32.0);
     }
 }

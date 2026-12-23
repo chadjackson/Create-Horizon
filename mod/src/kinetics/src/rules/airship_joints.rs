@@ -521,8 +521,8 @@ fn clamp_pull_to(force: [f64; 3], torque: [f64; 3], mass: f64, inertia: f64, lin
 
 pub const STAFF: &str = "simulated:creative_physics_staff";
 /// `config`: `physics.physics_staff_linear_stiffness` (s⁻²) and `_linear_damping` (s⁻¹): the hold of a dragged or
-/// locked ship. (`physics_staff_angular_stiffness` 10000 and `_angular_damping` 850 are not used apart: one constraint
-/// holds both, at the linear numbers; at a 20 Hz step both are as stiff as the step allows.)
+/// locked ship's place. Its turn has its own numbers, `physics_staff_angular_stiffness` 10000 and `_angular_damping` 850
+/// (`AirshipConfig::staff_angular_hold`).
 pub const STAFF_STIFFNESS: f64 = 2650.0;
 pub const STAFF_DAMPING: f64 = 125.0;
 /// `assumed`: the nearest and furthest a dragged ship is held, in blocks.

@@ -10,6 +10,8 @@
 //! screens (`SequencedGearshiftScreen`, `DisplayLinkScreen`, `ThresholdSwitchScreen`), not value boxes: only the
 //! Stockpile Switch's filter slot is one. Those screens keep their stand-ins (see the README).
 
+use std::sync::{PoisonError, RwLock};
+
 use super::value_box::{Props, Sides, Slot, Vec3};
 use super::sim_panels as panels;
 use super::value_box_board::Behaviour;
@@ -372,20 +374,25 @@ static GIMBAL_SENSOR: [BoxDef; 2] = [
         Behaviour::Options { options: &panels::GIMBAL_WAYS },
     ),
 ];
-static OPTICAL_SENSOR: [BoxDef; 1] = [value(
-    0,
-    Slot::Centered(Sides::Back),
-    SCROLL,
-    panels::OPTICAL_LABEL,
-    scroll(panels::OPTICAL_MIN, panels::OPTICAL_MAX, panels::OPTICAL_DEFAULT),
-)];
-static LASER_POINTER: [BoxDef; 1] = [value(
-    0,
-    Slot::Centered(Sides::Back),
-    SCROLL,
-    panels::LASER_LABEL,
-    scroll(panels::LASER_MIN, panels::LASER_MAX, panels::LASER_DEFAULT),
-)];
+/// The panel for a beam's reach on a sensor's back, up to `top` blocks, which the config sets. Each panel made is kept for
+/// good (a box is `'static`): one for every top the config has had.
+fn beam_panel(label: &'static str, min: i32, top: i32, default: i32) -> &'static [BoxDef] {
+    type Made = Vec<((&'static str, i32), &'static [BoxDef])>;
+    static MADE: RwLock<Made> = RwLock::new(Vec::new());
+    let find = |made: &Made| made.iter().find(|(key, _)| *key == (label, top)).map(|(_, boxes)| *boxes);
+    if let Some(boxes) = find(&MADE.read().unwrap_or_else(PoisonError::into_inner)) {
+        return boxes;
+    }
+    let mut made = MADE.write().unwrap_or_else(PoisonError::into_inner);
+    if let Some(boxes) = find(&made) {
+        return boxes;
+    }
+    let boxes: &'static [BoxDef] =
+        Box::leak(Box::new([value(0, Slot::Centered(Sides::Back), SCROLL, label, scroll(min, top, default.min(top)))]));
+    made.push(((label, top), boxes));
+    boxes
+}
+
 // The tablet's front is 3 pixels out; its frequency slots run down its middle.
 static MODULATING_RECEIVER: [BoxDef; 2] = [
     value(
@@ -431,8 +438,12 @@ pub fn boxes(block: &str) -> &'static [BoxDef] {
         super::sensors::ALTITUDE => &ALTITUDE_SENSOR,
         super::sensors::VELOCITY => &VELOCITY_SENSOR,
         super::sensors::GIMBAL => &GIMBAL_SENSOR,
-        super::sensors::OPTICAL => &OPTICAL_SENSOR,
-        super::sensors::LASER_POINTER => &LASER_POINTER,
+        super::sensors::OPTICAL => {
+            beam_panel(panels::OPTICAL_LABEL, panels::OPTICAL_MIN, super::airship_config::current().optical_top(), panels::OPTICAL_DEFAULT)
+        }
+        super::sensors::LASER_POINTER => {
+            beam_panel(panels::LASER_LABEL, panels::LASER_MIN, super::airship_config::current().laser_top(), panels::LASER_DEFAULT)
+        }
         panels::MODULATING_RECEIVER => &MODULATING_RECEIVER,
         _ => &[],
     }
@@ -508,6 +519,20 @@ mod tests {
         }
         assert!(!has_boxes("create:andesite_funnel"));
         assert!(!has_boxes("create:shaft"));
+    }
+
+    #[test]
+    fn a_beams_panel_ends_where_the_config_says() {
+        let ends = |boxes: &'static [BoxDef]| match boxes {
+            [BoxDef { kind: Kind::Value { behaviour: Behaviour::Scroll { min, max, default }, .. }, .. }] => (*min, *max, *default),
+            _ => panic!("one scrolled value"),
+        };
+        assert_eq!(ends(boxes("simulated:optical_sensor")), (1, 15, 15));
+        assert_eq!(ends(boxes("simulated:laser_pointer")), (1, 100, 32));
+        // A lower top lowers what it starts at; the same panel comes back for the same top.
+        let low = beam_panel(panels::LASER_LABEL, panels::LASER_MIN, 8, panels::LASER_DEFAULT);
+        assert_eq!(ends(low), (1, 8, 8));
+        assert!(std::ptr::eq(low, beam_panel(panels::LASER_LABEL, panels::LASER_MIN, 8, panels::LASER_DEFAULT)));
     }
 
     #[test]

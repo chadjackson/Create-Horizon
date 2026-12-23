@@ -21,10 +21,14 @@
 //! - **A use the game refuses as busy** (a player's own packet turn is running: a guest's click) waits for the level
 //!   tick, and runs then if the player still holds the same stack.
 //!
-//! `adapted`, for the README: a block with a menu but no block entity (a crafting table, an anvil, a stonecutter, a
-//! loom, a grindstone, a smithing or cartography table, an enchanting table's is one) opens nothing; a sign's editor
-//! doesn't open (a dye or glow ink on a sign works); an adventure player uses blocks with an empty hand (no item use);
-//! the use's sounds and particles are made in the plot, where nobody hears them.
+//! - **A workstation** (a crafting table, an anvil, a stonecutter, a loom, a grindstone, a smithing or cartography
+//!   table) has no block entity: the game's blockless one opens for the player ([`open_station`]) and is closed once
+//!   they are too far from the block; an anvil on the ship wears as it is used ([`anvil_used`]).
+//!
+//! `adapted`, for the README: an enchanting table opens nothing, and a station closes when the player's inventory is
+//! empty (the game keeps a blockless one open only while they hold something); a sign's editor doesn't open (a dye or
+//! glow ink on a sign works); an adventure player uses blocks with an empty hand (no item use). The use's sounds come
+//! out at the ship (`leaving.rs`).
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -46,6 +50,8 @@ const ADVENTURE: i32 = 2;
 /// The most uses waiting for the level tick, and the most players kept near a ship's block.
 const MAX_WAITING: usize = 64;
 const MAX_NEAR: usize = 256;
+/// `SoundSource.BLOCKS`.
+const BLOCKS: usize = 4;
 
 /// One use of a ship's block, in its plot.
 #[derive(Clone, Debug)]
@@ -79,6 +85,8 @@ struct Near {
     cell: Pos,
     reach: f64,
     distance: f64,
+    /// The window of the workstation they have open there, to close when they walk away.
+    station: Option<i32>,
 }
 
 static WAITING: Mutex<Vec<Use>> = Mutex::new(Vec::new());
@@ -203,7 +211,7 @@ fn perform(host: &mut dyn Host, made: &Use) -> Done {
     hand_back(host, made, held, other);
     // A menu the game didn't open for the player (a player without a connection) is refused: from the click, the
     // storage route in `structure_click.rs` opens its own view of the plot's block entity instead.
-    if menu && !open_menu(host, made) {
+    if menu && !open_station(host, made) && !open_menu(host, made) {
         return Done::Refused;
     }
     Done::Made
@@ -274,7 +282,7 @@ fn open_menu(host: &mut dyn Host, made: &Use) -> bool {
         if near.len() >= MAX_NEAR && !near.contains_key(&made.who) {
             return false;
         }
-        let entry = Near { dimension: made.dimension.clone(), plot, cell: made.cell, reach: made.reach, distance: made.distance };
+        let entry = Near { dimension: made.dimension.clone(), plot, cell: made.cell, reach: made.reach, distance: made.distance, station: None };
         near.insert(made.who, entry);
     }
     let server = host.new_server();
@@ -288,6 +296,79 @@ fn open_menu(host: &mut dyn Host, made: &Use) -> bool {
         NEAR.lock().unwrap_or_else(PoisonError::into_inner).remove(&made.who);
     }
     opened
+}
+
+/// Opens the workstation in the plot cell for the player, if the block is one the game opens without a block.
+fn open_station(host: &mut dyn Host, made: &Use) -> bool {
+    let block = host.block(made.cell);
+    let (Some(menu), Some(plot)) = (rules::station_menu(&block), plots::plot_of(made.cell)) else { return false };
+    let server = host.new_server();
+    let Some(player) = server.player(made.who) else { return false };
+    let Some(menu) = server.menu_keys().into_iter().find(|key| key.id(&*server) == menu) else { return false };
+    // Any item in the inventory keeps it open: walking away closes it (`level_tick`).
+    let any = server.item_keys();
+    let Ok(Some(window)) = player.open_station(server, menu, Vec::new(), any) else { return false };
+    let mut near = NEAR.lock().unwrap_or_else(PoisonError::into_inner);
+    if near.len() < MAX_NEAR || near.contains_key(&made.who) {
+        let dimension = made.dimension.clone();
+        near.insert(made.who, Near { dimension, plot, cell: made.cell, reach: made.reach, distance: made.distance, station: Some(window) });
+    }
+    true
+}
+
+/// Closes the workstation the player has open. The API's `close_menu` closes only a menu that a mod made itself, and
+/// `container_menu` knows no workstation, so an empty menu takes its place first, as `ServerPlayer.openMenu` does (the
+/// station gives its items back), and is closed at once. False when another mod refused that menu.
+fn close_station(host: &mut dyn mod_api::ServerHost, who: u128) -> bool {
+    let opened = host.open_menu(who, 1, mod_api::Text::literal(String::new()), Vec::new(), mod_api::MenuReplace::CloseFirst);
+    if !matches!(opened, Ok(Some(_))) {
+        return false;
+    }
+    host.close_menu(who);
+    true
+}
+
+/// The `station_closing` hook: the player's workstation on a ship is closed.
+pub fn station_closed(who: u128, window: i32) {
+    let mut near = NEAR.lock().unwrap_or_else(PoisonError::into_inner);
+    if near.get(&who).is_some_and(|n| n.station == Some(window)) {
+        near.remove(&who);
+    }
+}
+
+/// The `anvil_craft_post` hook: an anvil on a ship wears as `AnvilMenu.onTake` wears one in the world.
+pub fn anvil_used(host: &mut dyn mod_api::ServerHost, who: u128) {
+    let entry = NEAR.lock().unwrap_or_else(PoisonError::into_inner).get(&who).filter(|n| n.station.is_some()).cloned();
+    let Some(entry) = entry else { return };
+    let mut adapter = Adapter::Server(&mut *host);
+    let block = Host::block(&adapter, entry.cell);
+    let creative = Host::server_players(&adapter).iter().any(|p| p.uuid == who && p.game_mode == util::CREATIVE);
+    if rules::station_menu(&block) != Some("minecraft:anvil") || Host::dimension(&adapter) != entry.dimension {
+        return;
+    }
+    let at = super::ship_frame(&entry.dimension, entry.cell).map_or(util::centre(entry.cell), |f| f.position);
+    if creative || util::random_unit() >= rules::ANVIL_WEAR {
+        Host::play_sound(&mut adapter, "minecraft:block.anvil.use", at, BLOCKS, 1.0, 1.0);
+        return;
+    }
+    let facing = util::facing(&adapter, entry.cell, "facing");
+    match rules::worn_anvil(&block).and_then(|worn| Host::default_state(&adapter, worn)) {
+        Some(state) => {
+            Host::set_block(&mut adapter, &entry.dimension, entry.cell, state, 2);
+            if let Some(facing) = facing {
+                Host::set_block_property(&mut adapter, entry.cell, "facing", facing.name());
+            }
+            Host::play_sound(&mut adapter, "minecraft:block.anvil.use", at, BLOCKS, 1.0, 1.0);
+        }
+        None => {
+            super::leaving::breaking(Host::new_server(&mut adapter), entry.cell);
+            if let Some(air) = Host::default_state(&adapter, "minecraft:air") {
+                Host::set_block(&mut adapter, &entry.dimension, entry.cell, air, 3);
+            }
+            Host::play_sound(&mut adapter, "minecraft:block.anvil.destroy", at, BLOCKS, 1.0, 1.0);
+            // Its window closes at the end of the level's tick: the game refuses it in the player's own turn.
+        }
+    }
 }
 
 /// `Host::open_menu_with_input` for the stand-in, during a use it makes for a player: the player's view instead (a
@@ -360,13 +441,19 @@ pub fn level_tick(host: &mut dyn mod_api::ServerHost) {
             }
             _ => f64::INFINITY,
         };
+        // `stillValid` of a workstation asks for its block, too.
+        let there = entry.station.is_none() || rules::station_menu(&Host::block(&adapter, entry.cell)).is_some();
         let mut near = NEAR.lock().unwrap_or_else(PoisonError::into_inner);
-        if rules::within(distance, entry.reach, rules::CONTAINER_BUFFER) {
+        if there && rules::within(distance, entry.reach, rules::CONTAINER_BUFFER) {
             if let Some(n) = near.get_mut(&who) {
                 n.distance = distance;
             }
         } else {
-            near.remove(&who);
+            drop(near);
+            // A refused one stays in the table for the next tick.
+            if entry.station.is_none() || close_station(Host::new_server(&mut adapter), who) {
+                NEAR.lock().unwrap_or_else(PoisonError::into_inner).remove(&who);
+            }
         }
     }
 }

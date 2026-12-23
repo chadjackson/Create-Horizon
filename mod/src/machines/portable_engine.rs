@@ -140,7 +140,7 @@ fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     }
     let node = Node {
         generated: engine.speed(),
-        capacity: rules::CAPACITY,
+        capacity: create_kinetics::rules::airship_config::current().engine_capacity(&event.entity.id),
         ..Node::passive(Kind::shafts(&[facing.opposite()]))
     };
     let Some((_, changed)) = kinetic::tick(host, pos, event.entity, node) else { return };

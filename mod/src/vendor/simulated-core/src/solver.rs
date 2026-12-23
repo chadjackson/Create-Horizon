@@ -414,7 +414,6 @@ impl ConstraintSolver {
                 dt,
                 slop,
                 max_velocity,
-                warm_decay: warm_start_decay(spec, dt),
             };
             let before = rows.len();
             match spec.kind {
@@ -805,9 +804,8 @@ impl RowSlot {
 /// pole inside the unit circle; it grows with `dt²·k` so stiffer constraints
 /// forget faster. Underdamped constraints and pure dampers stay cold because
 /// they have no phase margin for a second integrator.
-fn warm_start_decay(spec: &ConstraintSpec, dt: f64) -> f64 {
-    let stiffness = spec.stiffness;
-    if stiffness <= 0.0 || spec.damping + 1e-9 < 2.0 * stiffness.sqrt() {
+fn warm_start_decay(stiffness: f64, damping: f64, dt: f64) -> f64 {
+    if stiffness <= 0.0 || damping + 1e-9 < 2.0 * stiffness.sqrt() {
         return 0.0;
     }
     let gain = WARM_START_LEAK_GAIN * dt * dt * stiffness;
@@ -856,7 +854,6 @@ struct RowBuilder<'a> {
     dt: f64,
     slop: f64,
     max_velocity: f64,
-    warm_decay: f64,
 }
 
 impl RowBuilder<'_> {
@@ -894,8 +891,7 @@ impl RowBuilder<'_> {
             return;
         };
         let velocity = self.velocity(axis, angular);
-        let stiffness = self.spec.stiffness;
-        let damping = self.spec.damping;
+        let (stiffness, damping) = self.spec.gains(angular);
         // Backward Euler on `a = -(k·C + d·v)`:
         //   v_new = (v - dt·k·C) / (1 + dt·d + dt²·k)
         // The damping lives in the denominator; it damps the *new* velocity,
@@ -910,7 +906,7 @@ impl RowBuilder<'_> {
             a: self.a,
             b: self.b,
             slot,
-            warm_decay: self.warm_decay,
+            warm_decay: warm_start_decay(stiffness, damping, self.dt),
             axis,
             angular,
             arm_a_cross_axis: self.arm_a.cross(axis),
@@ -1083,6 +1079,27 @@ mod tests {
                 "{kind:?} side must take the whole constraint force"
             );
         }
+    }
+
+    #[test]
+    fn rotation_rows_can_have_gains_of_their_own() {
+        let solve = |spec: ConstraintSpec| {
+            let mut turned = body_state(DVec3::new(0.0, -0.5, 0.0), 1.0);
+            turned.rotation = DQuat::from_rotation_y(0.2);
+            let mut sink = cogtopia_physics_api::RecordingSink::default()
+                .with_body(BodyId(0), body_state(DVec3::ZERO, 0.0))
+                .with_kind(BodyId(0), BodyKind::Static)
+                .with_body(BodyId(1), turned);
+            ConstraintSolver::new().solve(&[spec], &mut sink, cogtopia_physics_api::DEFAULT_DT);
+            (sink.force(BodyId(1)).length(), sink.torque(BodyId(1)).length())
+        };
+        let spec = ConstraintSpec::fixed(ConstraintId(1), BodyId(0), BodyId(1)).with_stiffness(50.0).with_damping(20.0);
+        let (force, torque) = solve(spec);
+        let (same_force, stiffer) = solve(spec.with_angular(500.0, 20.0));
+        assert!((force - same_force).abs() < 1e-9 && stiffer > torque * 2.0, "{force} {same_force} {torque} {stiffer}");
+        let (_, free) = solve(spec.with_angular(0.0, 0.0));
+        assert!(free < 1e-9, "{free}");
+        assert!(!spec.with_angular(f64::NAN, 1.0).is_valid());
     }
 
     #[test]

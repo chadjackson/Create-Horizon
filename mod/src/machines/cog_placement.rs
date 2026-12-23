@@ -178,7 +178,7 @@ fn place_on_server(
     click: &mod_api::BlockClick<'_>,
     stack: &mod_api::ItemStack,
 ) -> bool {
-    let Some(player) = host.player(click.player) else { return false };
+    let Some(player) = crate::compat::player_or_stand_in(&*host, click.player) else { return false };
     // `player.mayBuild()` (`ShaftBlock.useItemOn`): an adventure or spectator player builds nothing.
     if matches!(player.game_mode(&*host), Some(mod_api::GameMode::Adventure | mod_api::GameMode::Spectator)) {
         return false;

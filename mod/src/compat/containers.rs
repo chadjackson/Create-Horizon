@@ -12,8 +12,14 @@
 //!   before each insertion, and `container_gives` (its twin, the port's own) before each extraction: a slot refused
 //!   by face, or by the block's state, as NeoForge's side-aware `IItemHandler.extractItem` refuses it;
 //! * a block that serves fluids from code gets a `FLUIDS` provider (`CustomFluids`) whose handler calls the old hooks.
+//!
+//! A Docking Connector has neither slots nor tanks: its `ITEMS` and `FLUIDS` are those of the block it leads to
+//! (`Through`; `machines/airship/joints/docking.rs` says which).
 use super::events::stack_old;
 use super::*;
+use crate::machines::airship::joints::{DOCKING, docking};
+use crate::util;
+use create_kinetics::Dir;
 
 fn create() -> &'static dyn Hooks {
     crate::create()
@@ -80,6 +86,75 @@ pub fn register_entity(r: &mut dyn Registrar, block: &'static str, kind: &BlockE
     }
     if let Some(tanks) = tanks_of(block) {
         r.block_fluids(&key, tanks);
+    }
+    if block == DOCKING {
+        lead_through(r, &key, &ITEMS);
+        lead_through(r, &key, &FLUIDS);
+    }
+}
+
+/// The connector offers `key` on every side but its front, locked or not, so pipes join it before it docks.
+fn lead_through<R: 'static>(r: &mut dyn Registrar, block: &BlockKey, key: &'static CapabilityKey<dyn ResourceHandler<R>>) {
+    r.block_capability(key, block, move |level, _, side, state, _, offer| {
+        let front = level.state_property(state, "facing").and_then(Dir::from_name);
+        if side.is_none() || side.map(util::dir) != front {
+            offer.offer(move |_, at| Box::new(Through { key, at }));
+        }
+    });
+}
+
+// --- the Docking Connector ------------------------------------------------------------------------------------------
+
+/// The handler of the block a Docking Connector leads to, looked up again for every call: a pair that unlocked, or an
+/// inventory that went, has nothing in it. The caller's transaction goes along, so a move happens at both ends or not
+/// at all.
+struct Through<R: 'static> {
+    key: &'static CapabilityKey<dyn ResourceHandler<R>>,
+    at: BlockSide,
+}
+
+impl<R: 'static> Through<R> {
+    fn end(&self, host: &mut dyn ServerHost) -> Option<Capability<dyn ResourceHandler<R>>> {
+        let (pos, side) = docking::reach(&Adapter::Base(&*host), self.at.pos, self.at.side.map(util::dir))?;
+        self.at.level.capability(host, self.key, pos, side.map(util::direction))
+    }
+}
+
+impl<R: 'static> ResourceHandler<R> for Through<R> {
+    fn set_max_stack_size(&self, host: &mut dyn ServerHost, tx: &Transaction, limit: u32) -> bool {
+        self.end(host).is_some_and(|end| end.set_max_stack_size(host, tx, limit))
+    }
+
+    fn backing(&self, host: &mut dyn ServerHost, index: usize) -> Option<StorageSlot> {
+        self.end(host)?.backing(host, index)
+    }
+
+    fn size(&self, host: &mut dyn ServerHost) -> usize {
+        self.end(host).map_or(0, |end| end.size(host))
+    }
+
+    fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<R> {
+        self.end(host)?.resource(host, index)
+    }
+
+    fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
+        self.end(host).map_or(0, |end| end.amount(host, index))
+    }
+
+    fn capacity(&self, host: &mut dyn ServerHost, index: usize, resource: &R) -> u32 {
+        self.end(host).map_or(0, |end| end.capacity(host, index, resource))
+    }
+
+    fn is_valid(&self, host: &mut dyn ServerHost, index: usize, resource: &R) -> bool {
+        self.end(host).is_some_and(|end| end.is_valid(host, index, resource))
+    }
+
+    fn insert(&self, host: &mut dyn ServerHost, tx: &Transaction, index: usize, resource: &R, amount: u32) -> u32 {
+        self.end(host).map_or(0, |end| end.insert(host, tx, index, resource, amount))
+    }
+
+    fn extract(&self, host: &mut dyn ServerHost, tx: &Transaction, index: usize, resource: &R, amount: u32) -> u32 {
+        self.end(host).map_or(0, |end| end.extract(host, tx, index, resource, amount))
     }
 }
 

@@ -15,7 +15,7 @@
 //! heights (its sides, left and right) and which way its signal rises (its top), which the original sets in a screen
 //! (`adapted`); the Velocity Sensor's speed of full signal and its output side (round its axis); the Gimbal Sensor's
 //! angle of full signal (its sides) and its direction (its top); the Optical Sensor's reach (its back); the Laser
-//! Pointer's reach (its back).
+//! Pointer's reach (its back). The two reaches go up to what the config allows; one set higher before counts as that.
 //!
 //! Differences, for the README: the filters aren't ported; the goggle readout of the Altitude Sensor is given on the
 //! action bar when it's clicked with a Wrench; a laser from the world doesn't reach a sensor on a flying ship (the
@@ -25,6 +25,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
+use create_kinetics::rules::airship_config;
 use create_kinetics::rules::analog_lever::connected_direction;
 use create_kinetics::rules::sensors::{self as rules, Frame};
 use create_kinetics::{Axis, Dir, Pos, looking};
@@ -49,7 +50,12 @@ fn panel(nbt: &Compound, key: &str, min: i32, max: i32, default: i32) -> i32 {
 
 /// The longest a Laser Pointer with block entity `nbt` casts its beam (its panel on its back).
 pub fn laser_range(nbt: &Compound) -> f64 {
-    f64::from(panel(nbt, panels::SCROLL, panels::LASER_MIN, panels::LASER_MAX, panels::LASER_DEFAULT))
+    f64::from(panel(nbt, panels::SCROLL, panels::LASER_MIN, airship_config::current().laser_top(), panels::LASER_DEFAULT))
+}
+
+/// How far an Optical Sensor with block entity `nbt` sees (its panel on its back).
+pub fn optical_range(nbt: &Compound) -> f64 {
+    f64::from(panel(nbt, panels::SCROLL, panels::OPTICAL_MIN, airship_config::current().optical_top(), panels::OPTICAL_DEFAULT))
 }
 
 /// Ticks a sensor may miss before its entry counts as gone; a laser's hit lasts as long.
@@ -204,7 +210,7 @@ fn tick(host: &mut dyn Host, pos: Pos, id: &str, nbt: &Compound) {
         rules::OPTICAL => {
             let Some(look) = look_of(&*host, pos) else { return };
             let (frame, on_ship) = frame_of(&*host, pos);
-            let range = f64::from(panel(nbt, panels::SCROLL, panels::OPTICAL_MIN, panels::OPTICAL_MAX, panels::OPTICAL_DEFAULT));
+            let range = optical_range(nbt);
             let hit = beam(host, pos, &frame, on_ship, look, range);
             let level = rules::optical_signal_in(hit.map(|(_, d)| d), range);
             set_property(host, pos, "powered", if level > 0 { "true" } else { "false" });

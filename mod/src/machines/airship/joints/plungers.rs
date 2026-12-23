@@ -113,6 +113,8 @@ static WEAR_COUNT: AtomicUsize = AtomicUsize::new(0);
 /// `assumed`: a rope whose ship has been missing this long (not brought back after a restart) goes (10 s).
 const MISSING_TICKS: u32 = 200;
 
+const MAX_DAMAGE: &str = "minecraft:max_damage";
+
 /// The level's plungers (`simulated:plungers`), saved with the level.
 static SAVED: AttachmentType<Compound> = AttachmentType {
     namespace: "simulated",
@@ -290,7 +292,7 @@ fn launch(host: &mut dyn Host, who: u128) -> Option<(u32, DVec3)> {
     let kind = Identifier::parse(LAUNCHED_PLUNGER).ok()?;
     let id = {
         let server = host.new_server();
-        let entity = server.player(who)?.entity();
+        let entity = crate::compat::player_or_stand_in(&*server, who)?.entity();
         let living = server.living(entity)?;
         let shot = server.spawn_projectile_from_rotation(living, &kind, &stack, 0.0, rules::LAUNCH_SPEED, rules::SPREAD)?;
         shot.entity().id()
@@ -333,7 +335,7 @@ pub(super) fn use_item(host: &mut dyn Host, stack: &ItemStack) -> Flow {
         FLYING_COUNT.store(flying.len(), Ordering::Relaxed);
     }
     *lock(&LAST_SHOT) = format!("last shot: fired at {now} from ({:.2}, {:.2}, {:.2}), flying", start.x, start.y, start.z);
-    if player.game_mode != util::CREATIVE && !diving::owe_air(who, rules::backtank_cost(tank::AIR_IN_BACKTANK)) {
+    if player.game_mode != util::CREATIVE && !diving::owe_air(who, rules::backtank_cost(tank::AIR_IN_BACKTANK, rules::max_shots())) {
         let mut wear = lock(&WEAR);
         *wear.entry(who).or_insert(0) += 1;
         WEAR_COUNT.store(wear.len(), Ordering::Relaxed);
@@ -426,7 +428,7 @@ pub(super) fn impact(host: &mut dyn Host, event: &mut ProjectileImpactEvent<'_>)
     let length = step.length();
     let (ship, line) = if length > 1e-6 { ship_hit(host, flight.last, step / length, length) } else { (None, String::new()) };
     let world = Plunger { at: Parent::World(event.block), offset: at - DVec3::from_array(util::centre(event.block)) };
-    let plunger = match rules::nearer(Some(length), ship.as_ref().map(|s| s.1)) {
+    let plunger = match rules::nearer(Some(length), ship.as_ref().map(|s| s.1), rules::range()) {
         Some(Hit::Ship) => ship.map_or(world, |s| s.0),
         _ => world,
     };
@@ -472,7 +474,7 @@ fn fly(host: &mut dyn Host, dimension: &str, now: i64) {
                 continue;
             }
         }
-        if rules::lost(flight.from.to_array(), at.to_array(), now - flight.fired) {
+        if rules::lost(flight.from.to_array(), at.to_array(), now - flight.fired, rules::range()) {
             lock(&FLYING).remove(&id);
             lose(host, id, &flight, now, "out of range");
             continue;
@@ -711,7 +713,14 @@ pub(super) fn inventory_tick(host: &mut dyn Host, event: &mut InventoryTickEvent
     if &*stack.item != PLUNGER_LAUNCHER {
         return;
     }
-    match rules::wear(stack.damage, shots) {
+    let max = rules::max_shots();
+    // The item is made for `ITEM_SHOTS`; another number goes on the launcher itself, so its bar and its wear agree.
+    let own = (max != rules::ITEM_SHOTS).then_some(Tag::Int(max as i32));
+    if own.is_some() || stack.data().is_some_and(|data| data.other(MAX_DAMAGE).is_some()) {
+        stack.data_mut().set_other(MAX_DAMAGE, own);
+        stack.tidy();
+    }
+    match rules::wear(stack.damage, shots, max) {
         Wear::Damaged(damage) => stack.damage = damage,
         Wear::Broken => stack.count = 0,
     }
@@ -848,7 +857,7 @@ mod tests {
         // As in the scene: 7.5 blocks west of the assembler, aimed at the plank east of it.
         let eye = DVec3::new(831.5, 101.62, 4401.5);
         let look = (DVec3::new(840.5, 100.5, 4401.5) - eye).normalize();
-        let (cell, t, offset) = hit_in_frame(eye, look, rules::RANGE, p, q, &solid).expect("the raft is hit");
+        let (cell, t, offset) = hit_in_frame(eye, look, 64.0, p, q, &solid).expect("the raft is hit");
         assert_eq!(cell, [0, 0, 0]);
         // The point hit is on the assembler's west face, where `world_point` puts it back.
         let back = p + q * (DVec3::new(0.5, 0.5, 0.5) + offset);
@@ -857,9 +866,9 @@ mod tests {
         // Turned a quarter about the vertical, the same raft is met from the north instead.
         let turned = DQuat::from_rotation_y(std::f64::consts::FRAC_PI_2);
         let from_north = DVec3::new(840.5, 100.5, 4392.5);
-        assert!(hit_in_frame(from_north, DVec3::Z, rules::RANGE, p, turned, &solid).is_some());
+        assert!(hit_in_frame(from_north, DVec3::Z, 64.0, p, turned, &solid).is_some());
         // Aimed past it, nothing.
-        assert!(hit_in_frame(eye, DVec3::new(0.0, 1.0, 0.0), rules::RANGE, p, q, &solid).is_none());
+        assert!(hit_in_frame(eye, DVec3::new(0.0, 1.0, 0.0), 64.0, p, q, &solid).is_none());
     }
 
     #[test]

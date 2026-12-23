@@ -92,7 +92,8 @@ Physics is not Sable's: Sable is PolyForm Shield and none of its code is used. I
   between terrain blocks (`TerrainSeams`). The MIT terms are those of this package's LICENSE, with that copyright line.
 - **simulated-core** (`src/vendor/simulated-core`), from the same repository and commit, under the same licence and
   copyright line: the soft constraint solver that joins ships (the Swivel Bearing's hinge). Changed: explicit dependency
-  versions, and its JSON round-trip tests and `tests/` folder are left out (they need crates the package doesn't pin).
+  versions, a joint's rotation can have a stiffness and damping of its own (`ConstraintSpec::with_angular`), and its JSON
+  round-trip tests and `tests/` folder are left out (they need crates the package doesn't pin).
 - **offroad-core** (`src/vendor/offroad-core`), from the same repository and commit, same licence and copyright: the
   wheels of Offroad (suspension, tyres, brakes and steering, with the Java lab's measured laws). Changed: explicit
   dependency versions, and its tests and their test world are left out.

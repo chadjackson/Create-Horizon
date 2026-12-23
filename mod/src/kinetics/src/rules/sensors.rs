@@ -188,8 +188,8 @@ pub fn placed_look(clicked: Dir, looking: Dir) -> (&'static str, Dir) {
 }
 
 /// `docs`: "Optical Sensors can detect blocks which obstruct its laser pointer"; "The maximum distance can be
-/// configured using the value panel". `assumed`: 16 blocks (its value panel isn't ported).
-pub const OPTICAL_RANGE: f64 = 16.0;
+/// configured using the value panel". `assumed`: it starts at 15 blocks, the panel's top (`config`).
+pub const OPTICAL_RANGE: f64 = 15.0;
 
 /// `docs`: "The Optical Sensor's signal strength is relative to its detected block's distance". `distance` is how far
 /// from the sensor's face the beam was stopped (0 for a block right against it), `None` when nothing stopped it within
@@ -211,7 +211,7 @@ pub fn optical_signal_in(distance: Option<f64>, range: f64) -> i32 {
 }
 
 /// `docs`: "Laser pointers emit a laser when powered", "The max casting distance can be adjusted on the back".
-/// `assumed`: 32 blocks (its value panel isn't ported).
+/// `assumed`: it starts at 32 blocks.
 pub const LASER_RANGE: f64 = 32.0;
 
 /// A Laser Pointer's power from the redstone it gets: the level itself, or once a wrench has inverted it, 15 less it

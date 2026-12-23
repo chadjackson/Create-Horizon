@@ -9,11 +9,11 @@
 //! can miss: past the range from where it was fired, or on hitting a mob, it is lost.
 //!
 //! `config` (Simulated's `equipment`, as the Cogtopia lab captured it): `maxPlungerLauncherShots` 100 (its durability),
-//! `maxPlungerLauncherRange` 64. `assumed`: the launch speed (3 blocks a tick, a full bow's arrow, with no spread), that
-//! a plunger flying farther than the range from where it was fired (or longer than 10 s) is lost, that one hitting a
-//! mob is lost, how fast two connected plungers reel together (2 blocks a second, never more than a quarter block ahead
-//! of where the ends are), that they stop a block apart, and that a full backtank's air is worth as many shots as the
-//! durability.
+//! `maxPlungerLauncherRange` 64; the functions here take the numbers in force ([`max_shots`], [`range`]). `assumed`: the
+//! launch speed (3 blocks a tick, a full bow's arrow, with no spread), that a plunger flying farther than the range from
+//! where it was fired (or longer than 10 s) is lost, that one hitting a mob is lost, how fast two connected plungers
+//! reel together (2 blocks a second, never more than a quarter block ahead of where the ends are), that they stop a
+//! block apart, and that a full backtank's air is worth as many shots as the durability.
 
 use crate::rules::airship_joints::ROPE_MIN;
 
@@ -30,19 +30,27 @@ pub const MAX_FLIGHT_TICKS: i64 = 200;
 /// gravity takes this off its upward speed.
 pub const DRAG: f64 = 0.99;
 pub const GRAVITY: f64 = 0.03;
-/// `equipment.maxPlungerLauncherShots` (config): the launcher's durability.
-pub const MAX_SHOTS: u32 = 100;
-/// `equipment.maxPlungerLauncherRange` (config), blocks.
-pub const RANGE: f64 = 64.0;
+/// `data`: the launcher item's own `minecraft:max_damage`, the default of `equipment.maxPlungerLauncherShots`.
+pub const ITEM_SHOTS: u32 = 100;
 /// `assumed`: the rope between two plungers shortens this much a tick (2 blocks a second)...
 pub const REEL_PER_TICK: f64 = 0.1;
 /// `assumed`: ...but never more than this far shorter than the ends are apart, so it pulls without snapping.
 pub const REEL_LEAD: f64 = 0.25;
 
+/// `equipment.maxPlungerLauncherShots` in force (config): the launcher's durability, [`ITEM_SHOTS`] by default.
+pub fn max_shots() -> u32 {
+    super::airship_config::current().plunger_max_shots()
+}
+
+/// `equipment.maxPlungerLauncherRange` in force (config), blocks: 64 by default, at least 1.
+pub fn range() -> f64 {
+    super::airship_config::current().plunger_range.max(1) as f64
+}
+
 /// The air a shot drains from a worn backtank holding `max_air` when full (`assumed`: a full tank is worth the
-/// launcher's durability).
-pub fn backtank_cost(max_air: i32) -> i32 {
-    (max_air / MAX_SHOTS as i32).max(1)
+/// launcher's durability, `shots`).
+pub fn backtank_cost(max_air: i32, shots: u32) -> i32 {
+    (i64::from(max_air) / i64::from(shots.max(1))).max(1) as i32
 }
 
 /// The rope's length after a tick of reeling, its ends `distance` apart.
@@ -51,12 +59,12 @@ pub fn reel(length: f64, distance: f64) -> f64 {
     if next.is_finite() { next } else { length }
 }
 
-/// Whether a plunger fired at `from` and now at `at`, `ticks` after it was fired, is lost: the rope runs out past the
-/// range, or it flew too long.
-pub fn lost(from: [f64; 3], at: [f64; 3], ticks: i64) -> bool {
+/// Whether a plunger fired at `from` and now at `at`, `ticks` after it was fired, is lost: the rope runs out past
+/// `range`, or it flew too long.
+pub fn lost(from: [f64; 3], at: [f64; 3], ticks: i64, range: f64) -> bool {
     let d = [0, 1, 2].map(|i| at[i] - from[i]);
     let far = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-    !(far <= RANGE) || ticks > MAX_FLIGHT_TICKS
+    !(far <= range) || ticks > MAX_FLIGHT_TICKS
 }
 
 /// Whether the world block named `block` (`minecraft:stone`, properties allowed) still holds a plunger: not once it is
@@ -99,15 +107,15 @@ pub fn shoot<A>(waiting: Option<A>, new: A) -> Shot<A> {
 }
 
 /// Which hit a plunger takes in one tick's move: the nearer of the world's and a ship's (distances along the move),
-/// each within range.
+/// each within `range`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     World,
     Ship,
 }
 
-pub fn nearer(world: Option<f64>, ship: Option<f64>) -> Option<Hit> {
-    let ok = |d: Option<f64>| d.filter(|d| d.is_finite() && *d <= RANGE);
+pub fn nearer(world: Option<f64>, ship: Option<f64>, range: f64) -> Option<Hit> {
+    let ok = |d: Option<f64>| d.filter(|d| d.is_finite() && *d <= range);
     match (ok(world), ok(ship)) {
         (Some(w), Some(s)) => Some(if s < w { Hit::Ship } else { Hit::World }),
         (Some(_), None) => Some(Hit::World),
@@ -151,16 +159,16 @@ pub fn first_cell(origin: [f64; 3], dir: [f64; 3], max: f64, solid: &dyn Fn([i32
     None
 }
 
-/// What the shots so far do to the launcher.
+/// What the shots so far do to a launcher good for `max` of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wear {
     Damaged(u32),
     Broken,
 }
 
-pub fn wear(damage: u32, shots: u32) -> Wear {
+pub fn wear(damage: u32, shots: u32, max: u32) -> Wear {
     let total = damage.saturating_add(shots);
-    if total >= MAX_SHOTS { Wear::Broken } else { Wear::Damaged(total) }
+    if total >= max { Wear::Broken } else { Wear::Damaged(total) }
 }
 
 #[cfg(test)]
@@ -185,11 +193,11 @@ mod tests {
 
     #[test]
     fn the_nearer_hit_within_range_wins() {
-        assert_eq!(nearer(Some(10.0), Some(5.0)), Some(Hit::Ship));
-        assert_eq!(nearer(Some(4.0), Some(5.0)), Some(Hit::World));
-        assert_eq!(nearer(Some(70.0), None), None);
-        assert_eq!(nearer(None, Some(64.0)), Some(Hit::Ship));
-        assert_eq!(nearer(None, None), None);
+        assert_eq!(nearer(Some(10.0), Some(5.0), 64.0), Some(Hit::Ship));
+        assert_eq!(nearer(Some(4.0), Some(5.0), 64.0), Some(Hit::World));
+        assert_eq!(nearer(Some(70.0), None, 64.0), None);
+        assert_eq!(nearer(None, Some(64.0), 64.0), Some(Hit::Ship));
+        assert_eq!(nearer(None, None, 64.0), None);
     }
 
     #[test]
@@ -212,7 +220,7 @@ mod tests {
         // The in-game scene: the eye 7.5 blocks west of the ship's origin (its assembler) and 1.62 above, aimed at
         // the middle of the plank east of the assembler; the raft is local x 0..3 (the assembler at x 0), z -1..1.
         let raft = |c: [i32; 3]| c[1] == 0 && (0..=3).contains(&c[0]) && (-1..=1).contains(&c[2]);
-        let (cell, t) = first_cell([-7.5, 1.62, 0.5], [9.0, -1.12, 6e-17], RANGE, &raft).unwrap();
+        let (cell, t) = first_cell([-7.5, 1.62, 0.5], [9.0, -1.12, 6e-17], 64.0, &raft).unwrap();
         assert_eq!(cell, [0, 0, 0]);
         assert!((t - 7.5 / (9.0f64 / 9.0f64.hypot(1.12))).abs() < 1e-6, "{t}");
     }
@@ -229,7 +237,7 @@ mod tests {
         // stick in the air.
         let path = flight([0.0, 1.5, 0.0], [f64::from(LAUNCH_SPEED), 0.0, 0.0], 40);
         let lands = path.iter().position(|p| p[1] <= 0.0).expect("it falls") + 1;
-        assert!(lands > 5 && !lost([0.0, 1.5, 0.0], path[lands - 1], lands as i64), "{lands} {:?}", path[lands - 1]);
+        assert!(lands > 5 && !lost([0.0, 1.5, 0.0], path[lands - 1], lands as i64, 64.0), "{lands} {:?}", path[lands - 1]);
     }
 
     #[test]
@@ -243,10 +251,11 @@ mod tests {
 
     #[test]
     fn a_plunger_is_lost_past_the_range_or_after_ten_seconds() {
-        assert!(!lost([0.0; 3], [63.9, 0.0, 0.0], 30));
-        assert!(lost([0.0; 3], [0.0, 64.1, 0.0], 30));
-        assert!(lost([0.0; 3], [1.0, 0.0, 0.0], MAX_FLIGHT_TICKS + 1));
-        assert!(lost([0.0; 3], [f64::NAN, 0.0, 0.0], 1));
+        assert!(!lost([0.0; 3], [63.9, 0.0, 0.0], 30, 64.0));
+        assert!(lost([0.0; 3], [0.0, 64.1, 0.0], 30, 64.0));
+        assert!(lost([0.0; 3], [10.0, 0.0, 0.0], 3, 8.0), "a shorter range");
+        assert!(lost([0.0; 3], [1.0, 0.0, 0.0], MAX_FLIGHT_TICKS + 1, 64.0));
+        assert!(lost([0.0; 3], [f64::NAN, 0.0, 0.0], 1, 64.0));
     }
 
     #[test]
@@ -260,9 +269,12 @@ mod tests {
 
     #[test]
     fn a_hundred_shots_break_it_and_a_tank_pays_instead() {
-        assert_eq!(wear(98, 1), Wear::Damaged(99));
-        assert_eq!(wear(99, 1), Wear::Broken);
-        assert_eq!(backtank_cost(1500), 15);
-        assert_eq!(backtank_cost(50), 1);
+        assert_eq!(wear(98, 1, ITEM_SHOTS), Wear::Damaged(99));
+        assert_eq!(wear(99, 1, ITEM_SHOTS), Wear::Broken);
+        assert_eq!(backtank_cost(1500, ITEM_SHOTS), 15);
+        assert_eq!(backtank_cost(50, ITEM_SHOTS), 1);
+        // As many as the config says.
+        assert_eq!((wear(98, 1, 200), wear(9, 1, 10)), (Wear::Damaged(99), Wear::Broken));
+        assert_eq!((backtank_cost(900, 10), backtank_cost(900, 0)), (90, 900));
     }
 }

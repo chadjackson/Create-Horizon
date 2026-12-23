@@ -23,6 +23,7 @@ include!("types_names.rs");
 pub mod adapter;
 mod host_services;
 pub use host_services::{add_client_particle, register_particles};
+pub(crate) use host_services::player_or_stand_in;
 pub mod events;
 pub mod items;
 pub mod client;

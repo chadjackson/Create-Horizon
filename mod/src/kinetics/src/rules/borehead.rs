@@ -9,8 +9,9 @@
 //!   into the structure's storage; with the storage full it can't break blocks, and items can be taken out of the
 //!   bearing itself. "The more blocks a Borehead Bearing attempts to break, the slower it will operate"; the wheels
 //!   "break blocks in a range around themselves". Its two assembly lines and its "unable to excavate" line.
-//! - `config` (`offroad-server.toml` defaults, as the Cogtopia lab captured them): search radius 1.5, stall recovery
-//!   10 ticks, stalling enabled, rotation divisor 4, stress impact 8.
+//! - `config` (`offroad-server.toml`, `rules::airship_config`; the defaults as the Cogtopia lab captured them): search
+//!   radius 1.5, stall recovery 10 ticks, stalling enabled, rotation divisor 4, stress impact 8. Each drives its rule
+//!   here ([`Settings`]).
 //! - `data`: `offroad:borehead_effective` (`#c:ores`) and `offroad:borehead_super_effective` (ancient debris); the
 //!   block states (`facing`, `axis_along_first`, as Create's Deployer has them).
 //!
@@ -22,39 +23,69 @@
 //! again after the recovery ticks, the impact of 8 per wheel (its stress tooltip is headed "Rock Cutting Wheels"), and
 //! "full" meaning no empty slot.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
+use crate::rules::airship_config::AirshipConfig;
 use crate::rules::contraption::{Fail, State};
 use crate::{Axis, Dir, Pos};
 
 pub const BEARING: &str = "offroad:borehead_bearing";
 pub const WHEEL: &str = "offroad:rockcutting_wheel";
 
-/// `kinetics.stressValues.v2.impact.borehead_bearing` (config), taken per Rock Cutting Wheel (`assumed`: the
-/// stress tooltip line is "Rock Cutting Wheels"); a bearing with no structure counts one.
-pub const IMPACT_PER_WHEEL: f32 = 8.0;
-/// `blocks.borehead_bearing_search_radius` (config): how far round itself a wheel cuts, in blocks.
-pub const SEARCH_RADIUS: f64 = 1.5;
-/// `blocks.borehead_bearing_rotation_divisor` (config): the structure turns at the input over this, reversed (docs).
-pub const ROTATION_DIVISOR: f32 = 4.0;
-/// `blocks.borehead_bearing_stall_recovery_ticks` (config): the ticks with nothing in reach before it turns again.
-pub const STALL_RECOVERY_TICKS: u32 = 10;
-/// `blocks.borehead_bearing_stalling_enabled` (config).
-pub const STALLING: bool = true;
+/// `assumed`: the farthest a wheel's search is let reach, whatever the config says, in blocks.
+pub const MAX_RADIUS: f64 = 8.0;
+
+/// The bearing's numbers (`config`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings {
+    /// `kinetics.stressValues.v2.impact.borehead_bearing`, taken per Rock Cutting Wheel (`assumed`: the stress tooltip
+    /// line is "Rock Cutting Wheels"); a bearing with no structure counts one.
+    pub impact: f32,
+    /// `blocks.borehead_bearing_search_radius`: how far round itself a wheel cuts, in blocks.
+    pub radius: f64,
+    /// `blocks.borehead_bearing_rotation_divisor`: the structure turns at the input over this, reversed (docs).
+    pub divisor: f32,
+    /// `blocks.borehead_bearing_stall_recovery_ticks`: the ticks with nothing in reach before it turns again.
+    pub recovery: u32,
+    /// `blocks.borehead_bearing_stalling_enabled`: whether the head stands still while it cuts.
+    pub stalling: bool,
+}
+
+impl Settings {
+    /// The numbers `config` sets, each kept to what the bearing can work with (a divisor must be above 0).
+    pub fn of(config: &AirshipConfig) -> Settings {
+        let d = AirshipConfig::DEFAULT;
+        let divisor = if config.borehead_divisor > 0.0 { config.borehead_divisor } else { d.borehead_divisor };
+        Settings {
+            impact: config.borehead_impact.max(0.0) as f32,
+            radius: config.borehead_radius.clamp(0.0, MAX_RADIUS),
+            divisor: divisor as f32,
+            recovery: config.borehead_recovery_ticks.clamp(0, i64::from(u32::MAX)) as u32,
+            stalling: config.borehead_stalling,
+        }
+    }
+
+    /// Those in force.
+    pub fn current() -> Settings {
+        Settings::of(&super::airship_config::current())
+    }
+}
+
 /// The effective tags (data) and how much faster they cut (`assumed`).
 pub const EFFECTIVE_TAG: &str = "offroad:borehead_effective";
 pub const SUPER_EFFECTIVE_TAG: &str = "offroad:borehead_super_effective";
 pub const EFFECTIVE: f64 = 2.0;
 pub const SUPER_EFFECTIVE: f64 = 4.0;
 
-/// The structure's speed for an input of `rpm`: reversed, a quarter (docs, config).
-pub fn structure_rpm(rpm: f32) -> f32 {
-    -rpm / ROTATION_DIVISOR
+/// The structure's speed for an input of `rpm`: reversed, over `divisor` (a quarter by default; docs, config), no faster
+/// than anything turns.
+pub fn structure_rpm(rpm: f32, divisor: f32) -> f32 {
+    (-rpm / divisor).clamp(-256.0, 256.0)
 }
 
-/// The stress impact with `wheels` Rock Cutting Wheels on its structure.
-pub fn impact(wheels: usize) -> f32 {
-    IMPACT_PER_WHEEL * wheels.max(1) as f32
+/// The stress impact with `wheels` Rock Cutting Wheels on its structure, `each` for one.
+pub fn impact(wheels: usize, each: f32) -> f32 {
+    each * wheels.max(1) as f32
 }
 
 /// The block's shaft axis: across its facing, as `axis_along_first` picks it (`DirectionalAxisKineticBlock`).
@@ -89,10 +120,9 @@ pub fn check<'a>(states: impl IntoIterator<Item = &'a State>, is_storage: &dyn F
     Ok(wheels)
 }
 
-/// The cells a wheel whose centre is at `centre` reaches: those whose centre lies within [`SEARCH_RADIUS`]
-/// (`assumed`: centre to centre). At rest on the grid that is its six neighbours and twelve edge neighbours.
-pub fn reach(centre: [f64; 3]) -> Vec<Pos> {
-    let r = SEARCH_RADIUS;
+/// The cells a wheel whose centre is at `centre` reaches: those whose centre lies within `r` blocks (`assumed`: centre
+/// to centre). At rest on the grid, at the default 1.5, that is its six neighbours and twelve edge neighbours.
+pub fn reach(centre: [f64; 3], r: f64) -> Vec<Pos> {
     let lo = centre.map(|c| (c - r - 0.5).floor() as i32);
     let hi = centre.map(|c| (c + r - 0.5).ceil() as i32);
     let mut out = Vec::new();
@@ -176,8 +206,8 @@ impl Cutting {
     /// reached are cleared.
     pub fn tick(&mut self, targets: &[Target], rpm: f32, blocked: bool) -> Cut {
         let mut cut = Cut::default();
-        let reached: Vec<Pos> = targets.iter().map(|t| t.pos).collect();
-        let gone: Vec<Pos> = self.progress.keys().filter(|p| !reached.contains(p)).copied().collect();
+        let reached: HashSet<Pos> = targets.iter().map(|t| t.pos).collect();
+        let gone: Vec<Pos> = self.progress.keys().filter(|p| !reached.contains(*p)).copied().collect();
         for p in gone {
             self.progress.remove(&p);
             cut.cracks.push((p, -1));
@@ -212,9 +242,10 @@ impl Cutting {
         cut
     }
 
-    /// Whether the head is held still: while anything is in reach, and for the recovery ticks after (config).
-    pub fn stalled(&self) -> bool {
-        STALLING && self.clear < STALL_RECOVERY_TICKS
+    /// Whether the head is held still: while anything is in reach, and for the recovery ticks after; never with
+    /// stalling off (config).
+    pub fn stalled(&self, s: &Settings) -> bool {
+        s.stalling && self.clear < s.recovery.max(1)
     }
 }
 
@@ -229,10 +260,22 @@ mod tests {
 
     #[test]
     fn it_turns_a_quarter_the_other_way() {
-        assert_eq!(structure_rpm(64.0), -16.0);
-        assert_eq!(structure_rpm(-32.0), 8.0);
-        assert_eq!(impact(0), 8.0);
-        assert_eq!(impact(3), 24.0);
+        let s = Settings::of(&AirshipConfig::DEFAULT);
+        assert_eq!(structure_rpm(64.0, s.divisor), -16.0);
+        assert_eq!(structure_rpm(-32.0, s.divisor), 8.0);
+        assert_eq!(structure_rpm(64.0, 0.01), -256.0);
+        assert_eq!(impact(0, s.impact), 8.0);
+        assert_eq!(impact(3, s.impact), 24.0);
+    }
+
+    #[test]
+    fn the_config_sets_its_numbers_within_what_works() {
+        let c = AirshipConfig { borehead_radius: 100.0, borehead_divisor: 0.0, borehead_recovery_ticks: -3, borehead_impact: 2.0, ..AirshipConfig::DEFAULT };
+        assert_eq!(Settings::of(&c), Settings { impact: 2.0, radius: MAX_RADIUS, divisor: 4.0, recovery: 0, stalling: true });
+        assert_eq!(
+            Settings::of(&AirshipConfig::DEFAULT),
+            Settings { impact: 8.0, radius: 1.5, divisor: 4.0, recovery: 10, stalling: true }
+        );
     }
 
     #[test]
@@ -261,14 +304,18 @@ mod tests {
 
     #[test]
     fn a_wheel_reaches_its_faces_and_edges_not_its_corners() {
-        let cells = reach([0.5, 0.5, 0.5]);
+        let cells = reach([0.5, 0.5, 0.5], 1.5);
         // Itself, 6 faces, 12 edges.
         assert_eq!(cells.len(), 19);
         assert!(cells.contains(&[1, 0, 0]) && cells.contains(&[1, 1, 0]));
         assert!(!cells.contains(&[1, 1, 1]) && !cells.contains(&[2, 0, 0]));
         // Half a block off the grid it reaches two blocks along that way.
-        let off = reach([1.0, 0.5, 0.5]);
+        let off = reach([1.0, 0.5, 0.5], 1.5);
         assert!(off.contains(&[2, 0, 0]) && off.contains(&[-1, 0, 0]));
+        // A larger radius reaches the corners and further; none, its own cell alone.
+        let far = reach([0.5, 0.5, 0.5], 2.0);
+        assert!(far.contains(&[1, 1, 1]) && far.contains(&[2, 0, 0]) && !far.contains(&[2, 1, 0]));
+        assert_eq!(reach([0.5, 0.5, 0.5], 0.0), vec![[0, 0, 0]]);
     }
 
     #[test]
@@ -296,13 +343,15 @@ mod tests {
 
     #[test]
     fn the_head_stands_while_it_cuts_and_turns_after_the_recovery() {
+        let s = Settings::of(&AirshipConfig::DEFAULT);
         let mut c = Cutting::default();
         let t = |x| Target { pos: [x, 0, 0], hardness: 1.5, effectiveness: 1.0 };
         let mut ticks = 0;
         loop {
             let cut = c.tick(&[t(0), t(1)], 64.0, false);
             ticks += 1;
-            assert!(c.stalled());
+            assert!(c.stalled(&s));
+            assert!(!c.stalled(&Settings { stalling: false, ..s }));
             if !cut.broken.is_empty() {
                 assert_eq!(cut.broken.len(), 2);
                 break;
@@ -310,12 +359,13 @@ mod tests {
             assert!(ticks < 100);
         }
         assert_eq!(ticks, 47);
-        for _ in 0..STALL_RECOVERY_TICKS - 1 {
+        assert!(c.stalled(&Settings { recovery: 0, ..s }), "still while it cuts, with no recovery too");
+        for _ in 0..s.recovery - 1 {
             c.tick(&[], 64.0, false);
-            assert!(c.stalled());
+            assert!(c.stalled(&s));
         }
         c.tick(&[], 64.0, false);
-        assert!(!c.stalled());
+        assert!(!c.stalled(&s));
     }
 
     #[test]
@@ -325,7 +375,7 @@ mod tests {
         for _ in 0..50 {
             assert!(c.tick(&[t], 64.0, true).broken.is_empty());
         }
-        assert!(c.stalled() && full(0) && !full(1));
+        assert!(c.stalled(&Settings::of(&AirshipConfig::DEFAULT)) && full(0) && !full(1));
         c.tick(&[t], 64.0, false);
         let cut = c.tick(&[], 64.0, false);
         assert_eq!(cut.cracks, vec![([0, 0, 0], -1)]);

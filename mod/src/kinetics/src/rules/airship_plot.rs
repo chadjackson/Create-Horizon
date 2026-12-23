@@ -44,6 +44,35 @@ pub fn of_the_weather(block: &str) -> bool {
     matches!(block, "minecraft:snow" | "minecraft:ice")
 }
 
+/// Whether an entity that appears in a plot leaves it for its ship: all but players and what hangs on a block.
+pub fn leaves(kind: &str) -> bool {
+    !matches!(
+        kind,
+        "minecraft:player" | "minecraft:item_frame" | "minecraft:glow_item_frame" | "minecraft:painting" | "minecraft:leash_knot"
+    )
+}
+
+/// `assumed`: the ticks an item over a block that takes items in has to go in before it leaves the plot (a Hopper takes
+/// one stack every 8 ticks).
+pub const CATCH_TICKS: u32 = 40;
+/// How many blocks an item may be over such a block.
+pub const CATCH_DEPTH: i32 = 2;
+
+/// Whether a block takes in items that lie in it or on it.
+pub fn takes_items(block: &str) -> bool {
+    let Some(name) = block.strip_prefix("create:") else { return block == "minecraft:hopper" };
+    matches!(
+        name,
+        "belt" | "depot" | "weighted_ejector" | "chute" | "smart_chute" | "basin" | "millstone" | "crushing_wheel"
+            | "crushing_wheel_controller" | "mechanical_saw" | "item_drain"
+    ) || name.ends_with("_funnel")
+}
+
+/// Whether an item this far from the middle of a block that takes items in (the block's own frame) lies in it or on it.
+pub fn lies_on(from_middle: [f64; 3]) -> bool {
+    from_middle[0].abs() <= 0.5 && from_middle[2].abs() <= 0.5 && (-0.5..=1.0).contains(&from_middle[1])
+}
+
 /// The cells that come into the room kept clear round a ship (one block each way) when its box grows from `old` to
 /// `new` (local cells, lowest and highest): those within one block of `new` that weren't within one of `old`.
 pub fn new_room(old: (Pos, Pos), new: (Pos, Pos)) -> Vec<Pos> {
@@ -173,6 +202,19 @@ pub fn holds_its_ship(held: usize, blocks: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_ships_blocks_throw_out_leaves_the_plot_but_what_hangs_there_stays() {
+        assert!(["minecraft:item", "minecraft:experience_orb", "minecraft:arrow", "minecraft:falling_block"].iter().all(|k| leaves(k)));
+        assert!(["minecraft:player", "minecraft:painting", "minecraft:item_frame"].iter().all(|k| !leaves(k)));
+    }
+
+    #[test]
+    fn hoppers_belts_and_funnels_take_items_in() {
+        assert!(["minecraft:hopper", "create:belt", "create:depot", "create:brass_funnel", "create:andesite_belt_funnel"].iter().all(|b| takes_items(b)));
+        assert!(lies_on([0.4, 0.6, -0.4]) && !lies_on([0.7, 0.6, 0.0]) && !lies_on([0.0, 1.4, 0.0]));
+        assert!(["minecraft:oak_planks", "minecraft:chest", "create:shaft", "create:fluid_tank"].iter().all(|b| !takes_items(b)));
+    }
 
     #[test]
     fn data_marked_for_writing_is_due_at_any_time() {

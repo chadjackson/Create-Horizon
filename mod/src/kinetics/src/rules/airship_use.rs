@@ -12,6 +12,33 @@
 /// `assumed`: how far back from the point clicked the stand-in's eye is, along the look (inside any reach).
 pub const EYE_BACK: f64 = 1.5;
 
+/// The workstation menu of a block that has a menu but no block entity, for the ones the game opens without a block.
+/// (An enchanting table isn't one: its menu reads the bookshelves round it.)
+pub fn station_menu(block: &str) -> Option<&'static str> {
+    Some(match block {
+        "minecraft:crafting_table" => "minecraft:crafting",
+        "minecraft:loom" => "minecraft:loom",
+        "minecraft:grindstone" => "minecraft:grindstone",
+        "minecraft:cartography_table" => "minecraft:cartography_table",
+        "minecraft:stonecutter" => "minecraft:stonecutter",
+        "minecraft:smithing_table" => "minecraft:smithing",
+        "minecraft:anvil" | "minecraft:chipped_anvil" | "minecraft:damaged_anvil" => "minecraft:anvil",
+        _ => return None,
+    })
+}
+
+/// `AnvilMenu.onTake`: the chance that a use wears an anvil.
+pub const ANVIL_WEAR: f32 = 0.12;
+
+/// `AnvilBlock.damage`: what a worn anvil becomes; `None` when it breaks.
+pub fn worn_anvil(block: &str) -> Option<&'static str> {
+    match block {
+        "minecraft:anvil" => Some("minecraft:chipped_anvil"),
+        "minecraft:chipped_anvil" => Some("minecraft:damaged_anvil"),
+        _ => None,
+    }
+}
+
 /// `Player.isWithinBlockInteractionRange`'s buffer for an open container's still-valid check.
 pub const CONTAINER_BUFFER: f64 = 4.0;
 
@@ -65,6 +92,16 @@ mod tests {
 
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-4
+    }
+
+    #[test]
+    fn stations_without_a_block_entity_have_a_menu_and_anvils_wear_in_two_steps() {
+        assert_eq!(station_menu("minecraft:crafting_table"), Some("minecraft:crafting"));
+        assert_eq!(station_menu("minecraft:damaged_anvil"), Some("minecraft:anvil"));
+        assert_eq!(station_menu("minecraft:enchanting_table"), None);
+        assert_eq!(station_menu("minecraft:chest"), None);
+        assert_eq!(worn_anvil("minecraft:anvil"), Some("minecraft:chipped_anvil"));
+        assert_eq!(worn_anvil("minecraft:chipped_anvil").and_then(worn_anvil), None);
     }
 
     #[test]

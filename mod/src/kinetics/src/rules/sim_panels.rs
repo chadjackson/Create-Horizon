@@ -46,17 +46,15 @@ pub fn swivel_locked(mode: i32, powered: bool) -> bool {
     }
 }
 
-/// `config`: `swivel_friction` 0.3. `assumed`: what it means: an unlocked swivel's ship, turning about the bearing's
-/// axis against its parent, is braked by 0.3 of that spin each second.
-pub const SWIVEL_FRICTION: f64 = 0.3;
-
 /// The torque about the axis that brakes an unlocked swivel turning at `spin` rad/s against its parent, for a body of
-/// `inertia` about that axis; never more than stops it in one step of `dt` seconds.
-pub fn swivel_friction_torque(inertia: f64, spin: f64, dt: f64) -> f64 {
-    if !(inertia.is_finite() && spin.is_finite() && inertia > 0.0) {
+/// `inertia` about that axis; never more than stops it in one step of `dt` seconds. `friction` is `config`'s
+/// `physics.swivel_friction`, 0.3 by default; `assumed`: what it means, the share of that spin it is braked by a second.
+pub fn swivel_friction_torque(friction: f64, inertia: f64, spin: f64, dt: f64) -> f64 {
+    if !(friction.is_finite() && inertia.is_finite() && spin.is_finite() && inertia > 0.0) {
         return 0.0;
     }
-    let rate = SWIVEL_FRICTION.min(if dt > 0.0 { 1.0 / dt } else { SWIVEL_FRICTION });
+    let friction = friction.max(0.0);
+    let rate = if dt > 0.0 { friction.min(1.0 / dt) } else { friction };
     -rate * inertia * spin
 }
 
@@ -138,16 +136,16 @@ pub const GIMBAL_WAY_LABEL: &str = "simulated.gimbal_sensor.direction";
 pub const GIMBAL_WAYS: [&str; 2] = ["simulated.gimbal_sensor.downhill", "simulated.gimbal_sensor.uphill"];
 pub const GIMBAL_INVERTED: &str = "Inverted";
 
-/// `docs`: "Max Detection Distance"; `assumed`: 1 to 64 blocks, 16 to start (`rules::sensors::OPTICAL_RANGE`).
+/// `docs`: "Max Detection Distance"; `config`: up to `blocks.optical_sensor_max_range` (`AirshipConfig::optical_top`, 15 by
+/// default); `assumed`: from 1 block, 15 to start (`rules::sensors::OPTICAL_RANGE`), or the top when that is lower.
 pub const OPTICAL_LABEL: &str = "simulated.optical_sensor.max_length";
 pub const OPTICAL_MIN: i32 = 1;
-pub const OPTICAL_MAX: i32 = 64;
-pub const OPTICAL_DEFAULT: i32 = 16;
+pub const OPTICAL_DEFAULT: i32 = 15;
 
-/// `docs`: "Max Casting Distance", on the back; `assumed`: 1 to 64 blocks, 32 to start (`rules::sensors::LASER_RANGE`).
+/// `docs`: "Max Casting Distance", on the back; `config`: up to `blocks.laser_pointer_max_range` (`AirshipConfig::laser_top`,
+/// 100 by default); `assumed`: from 1 block, 32 to start (`rules::sensors::LASER_RANGE`), or the top when that is lower.
 pub const LASER_LABEL: &str = "simulated.laser_pointer.max_length";
 pub const LASER_MIN: i32 = 1;
-pub const LASER_MAX: i32 = 64;
 pub const LASER_DEFAULT: i32 = 32;
 
 // --- the Modulating Linked Receiver ------------------------------------------------------------------------------------------
@@ -177,15 +175,18 @@ mod tests {
 
     #[test]
     fn swivel_friction_brakes_the_spin_and_never_past_stopping() {
-        let t = swivel_friction_torque(10.0, 2.0, 0.05);
+        let t = swivel_friction_torque(0.3, 10.0, 2.0, 0.05);
         assert!((t + 0.3 * 10.0 * 2.0).abs() < 1e-12);
-        assert_eq!(swivel_friction_torque(10.0, 0.0, 0.05), 0.0);
-        assert_eq!(swivel_friction_torque(0.0, 3.0, 0.05), 0.0);
-        assert_eq!(swivel_friction_torque(f64::NAN, 3.0, 0.05), 0.0);
+        assert_eq!(swivel_friction_torque(0.3, 10.0, 0.0, 0.05), 0.0);
+        assert_eq!(swivel_friction_torque(0.3, 0.0, 3.0, 0.05), 0.0);
+        assert_eq!(swivel_friction_torque(0.3, f64::NAN, 3.0, 0.05), 0.0);
+        // None at all, and more than a step can carry: it stops, no further.
+        assert_eq!(swivel_friction_torque(0.0, 10.0, 2.0, 0.05), 0.0);
+        assert!((swivel_friction_torque(500.0, 10.0, 2.0, 0.05) + 10.0 * 2.0 / 0.05).abs() < 1e-9);
         // Its spin after a second of it alone: e^-0.3 of it.
         let (mut spin, inertia) = (1.0f64, 4.0);
         for _ in 0..20 {
-            spin += swivel_friction_torque(inertia, spin, 0.05) / inertia * 0.05;
+            spin += swivel_friction_torque(0.3, inertia, spin, 0.05) / inertia * 0.05;
         }
         assert!((spin - (-0.3f64).exp()).abs() < 0.01, "{spin}");
     }

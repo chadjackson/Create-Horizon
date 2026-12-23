@@ -94,6 +94,14 @@ pub enum Kind {
     Honey,
 }
 
+/// How far apart a glue's two corners may be: Create's for Super Glue, the config's `honeyGlueRange` for Honey Glue.
+fn reach(kind: Kind) -> f64 {
+    match kind {
+        Kind::Super => rules::MAX_DISTANCE,
+        Kind::Honey => create_kinetics::rules::airship_config::current().honey_range(),
+    }
+}
+
 fn attachment(kind: Kind) -> &'static AttachmentType<Compound> {
     match kind {
         Kind::Super => &GLUE,
@@ -370,7 +378,7 @@ impl Hooks for Glue {
                 return Flow::Cancel;
             };
             let group = |a: Pos, b: Pos| search_group(&world, &set, a, b, false);
-            rules::click(first, pos, player.sneaking, &group, creative || has_charge(damage))
+            rules::click(first, pos, player.sneaking, &group, creative || has_charge(damage), reach(kind))
         };
         match outcome {
             Click::Ignore => {}
@@ -469,7 +477,7 @@ impl Hooks for Glue {
         if let Some(first) = first {
             let marker = GlueBox::span(first, first);
             // Out of reach of the next click: the colour of a failure.
-            let colour = if closer_than(first, [player.position[0] as i32, player.position[1] as i32, player.position[2] as i32], rules::MAX_DISTANCE) {
+            let colour = if closer_than(first, [player.position[0] as i32, player.position[1] as i32, player.position[2] as i32], reach(kind)) {
                 HIGHLIGHT
             } else {
                 FAIL

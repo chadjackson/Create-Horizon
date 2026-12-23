@@ -95,6 +95,7 @@ pub fn hit(host: &mut dyn Host, anchor: Pos, local: Pos, who: u128) -> bool {
     BREAKING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&who);
     let creative = player.game_mode == util::CREATIVE;
     let tool = host.held_stack(who);
+    super::leaving::breaking(host.new_server(), cell);
     let drops = host.destroy_block(cell, tool.as_ref(), !creative).unwrap_or_default();
     for stack in drops {
         let _ = host.give_stack(who, stack);

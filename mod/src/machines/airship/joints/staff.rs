@@ -5,8 +5,8 @@
 //!   clicked is held where the player looks, as far away as it was clicked, and the ship keeps the turn it had.
 //! - A sneaking click locks the ship in place, or unlocks it ("The _Targeted Contraption_ will become _locked in
 //!   place_", `adapted`: the original does this with a left click, which this port can't aim at a ship yet).
-//! - Both are a fixed joint to the world in the soft solver, held at the staff's configured stiffness 2650 s⁻² and
-//!   damping 125 s⁻¹ (`config`); see `rules::STAFF_STIFFNESS` for the angular numbers.
+//! - Both are a fixed joint to the world in the soft solver: the place is held at the staff's configured stiffness
+//!   2650 s⁻² and damping 125 s⁻¹, the turn at 10000 s⁻² and 850 s⁻¹ (`config`).
 //! - Not ported: turning the ship with Tab and changing the distance with the scroll wheel (client input this port
 //!   doesn't read yet). Dragging ends when the player stops holding the staff or leaves.
 
@@ -23,7 +23,7 @@ use crate::compat::{Host, Text};
 use crate::util;
 
 use super::super::{LEVELS, SHIPS, Ship, lock};
-use super::{dvec, ground_body, hold};
+use super::{dvec, ground_body, hold_with};
 
 /// A ship held by the staff: dragged by a player, or locked where it was.
 struct Held {
@@ -142,8 +142,9 @@ pub(super) fn step(world: &mut SableWorld, ships: &HashMap<u64, Ship>, dimension
             h.target = DVec3::from_array(rules::staff_point(l.eye, l.yaw, l.pitch, distance));
         }
         let Some(ship) = ships.get(&h.ship) else { continue };
-        let (stiffness, damping) = create_kinetics::rules::airship_config::current().staff_hold();
-        hold(world, &mut h.solver, ground, h.target, ship.body, h.local, h.turn, stiffness, damping);
+        let config = create_kinetics::rules::airship_config::current();
+        let (place, turn) = (config.staff_hold(), config.staff_angular_hold());
+        hold_with(world, &mut h.solver, ground, h.target, ship.body, h.local, h.turn, place, turn);
     }
     staff.looks = looks;
 }

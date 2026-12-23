@@ -11,9 +11,21 @@ PlayerActionSetup::new(stack, eye, yaw, pitch, sneaking))` on a fake player (`ho
 ship's plot with the player's stack and hands back what it holds (`ScopedActionResult`); a menu it can't open
 (`ActionOutcome::EffectBlocked(FakeEffect::Menu)`) is opened for the player with `PlayerRef::open_menu(host,
 host.block_entity(level, pos))`; and the `block_interaction_range` hook keeps the menu valid while the player is near
-the ship. The port uses them in `machines/airship/use_block.rs`. Still without a call: opening a blockless menu (a
-crafting table, an anvil, a stonecutter) at a position for a player, and a sign's editor; this is all the draft below
-would still ask for.
+the ship. The port uses them in `machines/airship/use_block.rs`. A workstation without a
+block entity (a crafting table, an anvil, a stonecutter, a loom...) opens with `PlayerRef::open_station`. Still without a
+call: a sign's editor and an enchanting table at a position; this is all the draft below would still ask for.
+
+**Four more notes from the ships' plots:** `host.player(uuid)` never finds a fake player, though `acting_player` is the
+fake during its action, so a hook that looks its clicker up by id gets nothing (the port asks `acting_player` then:
+`compat/host_services.rs`). The game's own level events (`Level.levelEvent`: a record in a jukebox, a composter, a
+brewing stand) have no hook, so the ones made in a plot can't be shown at the ship.
+`play_level_sound_at_position` says it is asked for every server sound not bound to an entity, but isn't for the ones
+the game's own blocks make (a door, a piston, a note block): `Hub::prepare_captured_sounds` sends every captured sound
+that comes before the first one bound to a new entity, without asking the mods, and `lan_broadcast_effects`, which
+asks, then finds none left. Seen in the game: a trace in the hook shows a mod's sounds and never a block's. The port
+tells those sounds from the game events instead (`rules/ship_sounds.rs`). And `PlayerRef::container_menu` answers
+`None` for a station that `open_station` opened, so there is no `MenuRef` to call `close_container` on; the port opens
+an empty menu in its place and closes that (`machines/airship/use_block.rs`).
 
 **A note for the docs, not a request:** `host.fake_player` answers `None` while a player's own packet is being
 handled (a click's hook, with that player's state swapped in), which its documentation doesn't say; the port makes

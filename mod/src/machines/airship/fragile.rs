@@ -32,6 +32,7 @@ pub(super) fn flush(host: &mut dyn Host, dimension: &str) {
         mine
     };
     for (_, cell, at) in mine {
+        super::leaving::breaking(host.new_server(), cell);
         let drops = host.destroy_block(cell, None, true).unwrap_or_default();
         for stack in drops {
             let _ = util::spawn_item(host, at, &stack, [0.0; 3], 10);

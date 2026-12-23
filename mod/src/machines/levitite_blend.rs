@@ -182,7 +182,7 @@ pub fn click(host: &mut dyn mod_api::ServerHost, who: u128, hand: mod_api::Hand,
         let mut reactions = lock(&REACTIONS);
         start(&mut reactions, &dimension, hit.block, crystal, now);
     }
-    let living = host.player(who).and_then(|player| host.living(player.entity()));
+    let living = crate::compat::player_or_stand_in(&*host, who).and_then(|player| host.living(player.entity()));
     let creative = game_mode == util::CREATIVE;
     // A creative player's item is neither worn nor used up (`Player.hasInfiniteMaterials`).
     match (spend, living) {

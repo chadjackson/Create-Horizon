@@ -26,6 +26,7 @@ pub mod joints;
 pub mod diagram;
 mod fragile;
 pub mod build;
+pub mod leaving;
 pub mod panels;
 pub mod plot;
 pub mod use_block;
@@ -442,19 +443,37 @@ fn level_key(dimension: &str) -> u8 {
 /// The ship a block of a live plot belongs to, seen from that block at `plot_pos` (sensors read their ship's real
 /// pose through this). `None` for a block that isn't on a flying ship.
 pub fn ship_frame(dimension: &str, plot_pos: Pos) -> Option<ShipFrame> {
-    if !plots::in_plot_strip(plot_pos) {
+    frame_at(dimension, plot_pos.map(|c| f64::from(c) + 0.5))
+}
+
+/// [`ship_frame`] of any point of a live plot.
+pub fn frame_at(dimension: &str, point: [f64; 3]) -> Option<ShipFrame> {
+    let cell = point.map(|c| c.floor() as i32);
+    if !plots::in_plot_strip(cell) {
         return None;
     }
-    let index = plots::plot_of(plot_pos)?;
+    let index = plots::plot_of(cell)?;
     let (origin, pose, com) = *lock(&FRAMES).get(&(level_key(dimension), index))?;
-    let local = plots::from_plot(origin, plot_pos)?;
+    let local = plots::from_plot(origin, cell)?;
     let rotation = to_dquat(pose.rotation);
     let base = DVec3::from_array(pose.position);
-    let middle = DVec3::new(f64::from(local[0]) + 0.5, f64::from(local[1]) + 0.5, f64::from(local[2]) + 0.5);
-    let at = base + rotation * middle;
+    let at = base + rotation * (DVec3::from_array(point) - DVec3::from_array(origin.map(f64::from)));
     let spin = DVec3::from_array(pose.spin);
     let velocity = DVec3::from_array(pose.velocity) + spin.cross(at - (base + rotation * com));
     Some(ShipFrame { position: at.to_array(), rotation: pose.rotation, velocity: velocity.to_array(), spin: pose.spin, local })
+}
+
+/// The plot cells of a level's flying ships whose block `pick` picks. Empty while the ships' table is busy.
+pub fn cells_where(dimension: &str, pick: fn(&str) -> bool) -> Vec<Pos> {
+    let Ok(ships) = SHIPS.try_lock() else { return Vec::new() };
+    ships
+        .values()
+        .filter(|ship| ship.dimension == dimension)
+        .filter_map(|ship| Some((ship, ship.plot.as_ref().filter(|p| p.live)?.origin)))
+        .flat_map(|(ship, origin)| {
+            ship.cells.iter().filter(|(_, name)| pick(name)).map(move |(local, _)| plots::to_plot(origin, *local))
+        })
+        .collect()
 }
 
 /// Breaks the block at `pos`, which drops where it is seen: on a flying ship that is where the ship is, not its plot.

@@ -20,6 +20,7 @@ use create_kinetics::rules::chute::{self as rules, Amount, Mode, Plan, Slot};
 use create_kinetics::{Dir, Pos};
 use crate::compat::{Compound, Hooks, Host, ItemStack, Tag, Text};
 
+use super::airship::joints::docking;
 use crate::{int, util};
 
 /// A module of shared code: no hooks of its own.
@@ -123,6 +124,12 @@ fn is_chest(name: &str) -> bool {
     name.contains("chest") && !name.contains("ender")
 }
 
+/// The block that is reached through the side `face` of the one at `pos`, and the side it is reached through: itself,
+/// but for a Docking Connector (`airship/joints/docking.rs`). `None` where a connector leads nowhere.
+pub(crate) fn through(host: &dyn Host, pos: Pos, face: Dir) -> Option<(Pos, Dir)> {
+    docking::reach(host, pos, Some(face)).map(|(pos, side)| (pos, side.unwrap_or(face)))
+}
+
 /// The blocks whose items make up the container at `pos`, with the slot each one's list starts
 /// at: a double chest is its right half then its left (`HopperBlockEntity.getBlockContainer`).
 pub(crate) fn parts(host: &dyn Host, pos: Pos) -> Vec<(Pos, usize)> {
@@ -166,6 +173,8 @@ pub(crate) fn parts(host: &dyn Host, pos: Pos) -> Vec<(Pos, usize)> {
 /// The items of the container at `pos`: their slots and stacks, from the saved data (`Items`:
 /// `Slot`, `id`, `count`, `components`). `None` where there is no such list.
 pub(crate) fn items_of(host: &mut dyn Host, pos: Pos) -> Option<Vec<(usize, ItemStack)>> {
+    // A locked Docking Connector is the inventory behind the one it is locked with.
+    let (pos, _) = docking::reach(&*host, pos, None)?;
     // A Portable Storage Interface is the whole structure's inventory while it is linked.
     if host.block(pos) == super::portable_interface::ITEMS {
         return super::portable_interface::items_view(&*host, pos);
@@ -252,6 +261,7 @@ pub(crate) fn vault_parts(host: &dyn Host, pos: Pos) -> Option<Vec<(Pos, usize)>
 /// them from: a container with an `Items` list, one of Create's own, a belt or a depot. (Chutes
 /// are not: they are asked for separately.)
 pub fn is_inventory(host: &mut dyn Host, pos: Pos) -> bool {
+    let Some((pos, _)) = docking::reach(&*host, pos, None) else { return false };
     match host.block(pos).as_str() {
         crate::belt::ID | crate::depot::ID => true,
         block if CONTAINERS.contains(&block) || super::postbox::is_postbox(block) => true,
@@ -310,6 +320,7 @@ pub fn plan(
 /// side that touches whoever takes). A slot that gives something else than was planned (another
 /// numbering than Horizon's) has its stack put back. The stack taken.
 pub fn take(host: &mut dyn Host, pos: Pos, face: Dir, plan: &Plan<ItemStack>) -> Option<ItemStack> {
+    let (pos, face) = through(&*host, pos, face)?;
     let dimension = host.dimension();
     let mut taken: Option<ItemStack> = None;
     let interface = host.block(pos) == super::portable_interface::ITEMS;
@@ -384,6 +395,7 @@ pub fn insert(
     stack: &ItemStack,
     simulate: bool,
 ) -> Option<ItemStack> {
+    let (pos, face) = through(&*host, pos, face)?;
     if let Some(rest) = crate::belt::handler_insert(host, pos, stack, simulate) {
         return Some(rest);
     }

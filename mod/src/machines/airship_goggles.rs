@@ -28,7 +28,7 @@ use create_kinetics::rules::offroad;
 use create_kinetics::rules::sensors::{self as sensor_rules, Frame};
 use create_kinetics::{Dir, Pos};
 
-use crate::compat::{EquipmentSlot, Hooks, Host};
+use crate::compat::{Compound, EquipmentSlot, Hooks, Host};
 use crate::util;
 
 use super::airship::{self, ShipBlock};
@@ -245,7 +245,8 @@ fn world_facts(host: &dyn Host, pos: Pos) -> Option<Facts> {
     let beam = if block == sensor_rules::OPTICAL {
         let target = prop("target").unwrap_or_else(|| "wall".into());
         let look = sensor_rules::look_of(&target, facing.unwrap_or(Dir::North));
-        sensor_rules::beam_cells(pos, look, sensor_rules::OPTICAL_RANGE)
+        let range = super::sensors::optical_range(entity.as_ref().map_or(&Compound::new(), |e| &e.nbt));
+        sensor_rules::beam_cells(pos, look, range)
             .find(|(at, _)| blocks_beam(host, *at))
             .map(|(at, d)| (host.block(at), d))
     } else {
@@ -334,7 +335,7 @@ fn ship_facts(host: &dyn Host, b: &ShipBlock, local: Pos) -> Option<Facts> {
 /// An Optical Sensor's beam on a ship: through the ship's own cells along its look, and in the world from where it
 /// really is, turned with the ship (`assumed`: sampled every quarter block); the nearer hit.
 fn ship_beam(host: &dyn Host, b: &ShipBlock, local: Pos, look: Dir) -> Option<(String, f64)> {
-    let range = sensor_rules::OPTICAL_RANGE;
+    let range = super::sensors::optical_range(b.data.as_ref().unwrap_or(&Compound::new()));
     let own = sensor_rules::beam_cells(local, look, range)
         .find_map(|(at, d)| b.cells.get(&at).filter(|n| !is_air(n)).map(|n| (n.clone(), d)));
     let d = airship::rotate(b.rotation, unit(look));

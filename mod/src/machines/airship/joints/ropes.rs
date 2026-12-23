@@ -13,15 +13,17 @@
 //! The client draws each rope from what [`lines`] tells it (`airship/draw.rs`): a strand hanging by its slack, a
 //! knot on a tied connector and a coil on a tied winch's spool.
 //!
-//! Not ported: sliding down it with a wrench (the zipline).
+//! A Wrench slides along it (`zipline.rs`, over [`spans`]). A winch on a ship reports its speed ([`winches`]), for the
+//! client to draw it turning.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
 use cogtopia_physics_api::{BodyId, BodyKind, ForceSink};
 use create_kinetics::rules::airship_joints::{self as rules, ROPE_CONNECTOR, ROPE_COUPLING, ROPE_WINCH};
+use create_kinetics::rules::airship_plot as plots;
 use create_kinetics::rules::fluid_valve::shaft_faces;
-use create_kinetics::{Kind, Node};
+use create_kinetics::{Kind, Node, Pos};
 use glam::DVec3;
 use sable_core::SableWorld;
 
@@ -68,6 +70,9 @@ struct Pick {
 }
 
 static PICKS: LazyLock<Mutex<HashMap<u128, Pick>>> = LazyLock::new(Mutex::default);
+
+/// The Rope Winches on ships, by dimension and cell of the plot: their speed (RPM) and when they last ticked.
+static WINCHES: LazyLock<Mutex<HashMap<(String, Pos), (f32, i64)>>> = LazyLock::new(Mutex::default);
 
 /// Ticks after which a rope neither of whose ends reports is dropped from the table.
 const FORGET: i64 = 200;
@@ -188,6 +193,61 @@ pub(in crate::machines::airship) fn lines(dimension: &str, now: i64) -> Vec<crea
     out
 }
 
+/// A rope as it hangs now: where each end is and how fast it moves (blocks a second), and its length.
+pub(super) struct Span {
+    pub id: u64,
+    pub ends: [(DVec3, DVec3); 2],
+    pub length: f64,
+}
+
+/// The ropes of `dimension` whose two ends ticked lately, or only rope `id`.
+pub(super) fn spans(dimension: &str, now: i64, id: Option<u64>) -> Vec<Span> {
+    let live: Vec<(u64, f64, [Parent; 2])> = {
+        let ropes = lock(&ROPES);
+        let fresh = |e: &End| e.dimension == dimension && now - e.seen <= 2;
+        ropes
+            .ends
+            .iter()
+            .filter(|(rope, _)| id.is_none_or(|id| id == **rope))
+            .filter_map(|(rope, ends)| {
+                let (Some(a), Some(b)) = (&ends[0], &ends[1]) else { return None };
+                (fresh(a) && fresh(b)).then(|| (*rope, length_of(ends).unwrap_or(a.length), [a.at, b.at]))
+            })
+            .collect()
+    };
+    if live.is_empty() {
+        return Vec::new();
+    }
+    let levels = lock(&super::super::LEVELS);
+    let ships = lock(&SHIPS);
+    let world = levels.get(dimension).and_then(|l| l.world.as_ref());
+    let point = |at| world_point(at, DVec3::ZERO, &ships, world);
+    live.into_iter().filter_map(|(id, length, [a, b])| Some(Span { id, ends: [point(a)?, point(b)?], length })).collect()
+}
+
+/// A ship's winch at `pos` turned at `rpm` this tick (0 for one standing still, which the client has to hear of too).
+fn note_winch(dimension: &str, pos: Pos, rpm: f32, now: i64) {
+    lock(&WINCHES).insert((dimension.to_owned(), pos), (rpm, now));
+}
+
+/// The winches of the ship whose plot is at `origin`, by their cell of it, with their speed: for the client's drawing
+/// (`airship/draw.rs`).
+pub(in crate::machines::airship) fn winches(dimension: &str, origin: Pos, now: i64) -> Vec<(Pos, f32)> {
+    let mut winches = lock(&WINCHES);
+    if winches.is_empty() {
+        return Vec::new();
+    }
+    // One that is gone, or not loaded, no longer ticks.
+    winches.retain(|(d, _), (_, seen)| d != dimension || now - *seen <= 2);
+    let mut out: Vec<(Pos, f32)> = winches
+        .iter()
+        .filter(|((d, _), _)| d == dimension)
+        .filter_map(|((_, pos), (rpm, _))| Some((plots::from_plot(origin, *pos)?, *rpm)))
+        .collect();
+    out.sort_by_key(|(local, _)| *local);
+    out
+}
+
 /// For `/shipjoints`: the ropes with an end that reports, and whether the other one does.
 pub(super) fn describe(dimension: &str, now: i64) -> Vec<String> {
     let ropes = lock(&ROPES);
@@ -274,14 +334,20 @@ pub(super) fn tick(host: &mut dyn Host, event: &mut BlockEntityTickEvent<'_>) {
     if host.window() {
         return;
     }
+    let dimension = host.dimension().to_owned();
+    let now = util::game_time(&*host);
     let id = util::long(&event.entity.nbt, ID) as u64;
+    if id == 0 && !winch {
+        return;
+    }
+    let Some(at) = locate(&dimension, pos) else { return };
+    if winch && matches!(at, Parent::Ship(..)) {
+        note_winch(&dimension, pos, rpm, now);
+    }
     if id == 0 {
         return;
     }
     let end = usize::from(matches!(util::get(&event.entity.nbt, END), Some(Tag::Int(1))));
-    let dimension = host.dimension().to_owned();
-    let Some(at) = locate(&dimension, pos) else { return };
-    let now = util::game_time(&*host);
     let mut length = double(&event.entity.nbt, LENGTH).clamp(rules::ROPE_MIN, rules::rope_range());
     if winch && rpm != 0.0 {
         length = rules::winch_reel(length, f64::from(rpm));
@@ -455,6 +521,20 @@ pub(super) fn right_click_block(host: &mut dyn Host, event: &mut RightClickBlock
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ships_winches_are_told_by_their_cell_with_their_speed() {
+        let (dimension, origin) = ("test:winches", [30_000_000, 100, 0]);
+        let cell = |x: i32| [origin[0] + x, origin[1] + 1, origin[2]];
+        note_winch(dimension, cell(2), 32.0, 10);
+        note_winch(dimension, cell(1), -16.0, 10);
+        note_winch(dimension, [0, 64, 0], 8.0, 10);
+        assert_eq!(winches(dimension, origin, 11), vec![([1, 1, 0], -16.0), ([2, 1, 0], 32.0)]);
+        note_winch(dimension, cell(2), 0.0, 12);
+        note_winch(dimension, cell(1), -16.0, 12);
+        assert_eq!(winches(dimension, origin, 12), vec![([1, 1, 0], -16.0), ([2, 1, 0], 0.0)]);
+        assert!(winches(dimension, origin, 20).is_empty(), "not heard from since");
+    }
 
     #[test]
     fn an_ends_place_is_saved_and_read_back() {

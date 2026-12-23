@@ -297,13 +297,15 @@ pub fn closer_than(a: Pos, b: Pos, distance: f64) -> bool {
 }
 
 /// The click sequence: `first` is the corner picked so far, `pos` the block clicked now. `group`
-/// answers `searchGlueGroup`, `can_afford` whether a charge is at hand.
+/// answers `searchGlueGroup`, `can_afford` whether a charge is at hand, `max_distance` how far apart the corners may be
+/// ([`MAX_DISTANCE`] for Super Glue, the config's for Honey Glue).
 pub fn click(
     first: Option<Pos>,
     pos: Pos,
     sneaking: bool,
     group: &dyn Fn(Pos, Pos) -> Option<HashSet<Pos>>,
     can_afford: bool,
+    max_distance: f64,
 ) -> Click {
     if sneaking {
         return if first.is_some() { Click::Discard } else { Click::Ignore };
@@ -311,7 +313,7 @@ pub fn click(
     let Some(first) = first else {
         return Click::FirstCorner(pos);
     };
-    if !closer_than(first, pos, MAX_DISTANCE) {
+    if !closer_than(first, pos, max_distance) {
         return Click::TooFar;
     }
     // A cluster of a single block doesn't exist: the click starts again from here.
@@ -400,7 +402,7 @@ mod tests {
         let set = GlueSet::default();
         let group = search_group(&grid, &set, [0, 0, 0], [0, 2, 0], false).expect("a group");
         assert_eq!(group.len(), 3, "{group:?}");
-        let click = click(Some([0, 0, 0]), [0, 2, 0], false, &|a, b| search_group(&grid, &set, a, b, false), true);
+        let click = click(Some([0, 0, 0]), [0, 2, 0], false, &|a, b| search_group(&grid, &set, a, b, false), true, MAX_DISTANCE);
         assert!(matches!(click, Click::Glue(_)), "{click:?}");
     }
 
@@ -487,21 +489,26 @@ mod tests {
             Some(s)
         };
         // First corner, then the second makes the glue.
-        assert_eq!(click(None, [0, 0, 0], false, &all, true), Click::FirstCorner([0, 0, 0]));
+        assert_eq!(click(None, [0, 0, 0], false, &all, true, 25.0), Click::FirstCorner([0, 0, 0]));
         assert_eq!(
-            click(Some([0, 0, 0]), [2, 1, 0], false, &all, true),
+            click(Some([0, 0, 0]), [2, 1, 0], false, &all, true, 25.0),
             Click::Glue(GlueBox::span([0, 0, 0], [2, 1, 0]))
         );
-        assert_eq!(click(Some([0, 0, 0]), [2, 1, 0], false, &all, false), Click::NotEnough);
+        assert_eq!(click(Some([0, 0, 0]), [2, 1, 0], false, &all, false, 25.0), Click::NotEnough);
         // Sneaking discards a selection, and does nothing without one.
-        assert_eq!(click(Some([0, 0, 0]), [2, 1, 0], true, &all, true), Click::Discard);
-        assert_eq!(click(None, [2, 1, 0], true, &all, true), Click::Ignore);
+        assert_eq!(click(Some([0, 0, 0]), [2, 1, 0], true, &all, true, 25.0), Click::Discard);
+        assert_eq!(click(None, [2, 1, 0], true, &all, true, 25.0), Click::Ignore);
         // Too far, unreachable, and a lone block starting again.
-        assert_eq!(click(Some([0, 0, 0]), [30, 0, 0], false, &all, true), Click::TooFar);
+        assert_eq!(click(Some([0, 0, 0]), [30, 0, 0], false, &all, true, 25.0), Click::TooFar);
+        assert_eq!(
+            click(Some([0, 0, 0]), [30, 0, 0], false, &all, true, 48.0),
+            Click::Glue(GlueBox::span([0, 0, 0], [30, 0, 0])),
+            "Honey Glue reaches further"
+        );
         let apart = |a: Pos, _: Pos| Some(HashSet::from([a]));
-        assert_eq!(click(Some([0, 0, 0]), [2, 0, 0], false, &apart, true), Click::CannotReach);
+        assert_eq!(click(Some([0, 0, 0]), [2, 0, 0], false, &apart, true, 25.0), Click::CannotReach);
         let none = |_: Pos, _: Pos| None;
-        assert_eq!(click(Some([0, 0, 0]), [2, 0, 0], false, &none, true), Click::FirstCorner([2, 0, 0]));
+        assert_eq!(click(Some([0, 0, 0]), [2, 0, 0], false, &none, true, 25.0), Click::FirstCorner([2, 0, 0]));
         // The reach is a distance under 25, not a box.
         assert!(closer_than([0, 0, 0], [24, 0, 0], 25.0) && !closer_than([0, 0, 0], [25, 0, 0], 25.0));
     }

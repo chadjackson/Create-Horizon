@@ -96,7 +96,7 @@ fn place_on_server(
 ) -> Option<mod_api::InteractionResult> {
     let (item, outcome) = decide(&*host, event.stack, event.pos, event.face)?;
     let Outcome::Lifted(at) = outcome else { return Some(mod_api::InteractionResult::Fail) };
-    let player = host.player(event.player)?;
+    let player = crate::compat::player_or_stand_in(&*host, event.player)?;
     // `Player.mayBuild`: an adventure or spectator player builds nothing.
     if matches!(player.game_mode(&*host), Some(mod_api::GameMode::Adventure | mod_api::GameMode::Spectator)) {
         return Some(mod_api::InteractionResult::Fail);

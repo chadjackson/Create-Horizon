@@ -21,6 +21,8 @@ use crate::compat::{
     NativeFluidStack,
 };
 
+use super::airship::joints::DOCKING;
+
 pub type Pos = [i32; 3];
 
 pub const FLUID_TANK: &str = "create:fluid_tank";
@@ -146,8 +148,9 @@ pub fn classify_for(host: &mut dyn Host, pos: Pos, fluid: Option<&str>) -> Cell 
         // `FluidPipeBlockEntity.PipeFluidTransferBehaviour` for the encased pipe: the same six
         // states as a pipe.
         ENCASED_FLUID_PIPE => transport_faces(host, pos).map_or(Cell::Nothing, Cell::Pipe),
-        // `registerCapabilities`: the Spout's tank is closed below, the drain's above.
-        SPOUT | ITEM_DRAIN => Cell::Handler,
+        // `registerCapabilities`: the Spout's tank is closed below, the drain's above. (Simulated's Docking Connector is
+        // closed at its front.)
+        SPOUT | ITEM_DRAIN | DOCKING => Cell::Handler,
         FLUID_PIPE => {
             let open: Vec<Dir> = Dir::ALL
                 .into_iter()
