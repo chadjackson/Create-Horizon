@@ -146,6 +146,61 @@ fn read(host: &mut dyn Host, pos: Pos) -> Option<Rims> {
     Some(rims)
 }
 
+/// A block of a Ponder scene: its name and properties.
+pub type SceneBlock<'a> = (&'a str, &'a [(String, String)]);
+
+/// [`read`] for a pipe in a Ponder scene, whose blocks are in no level: what its block entity would hold under [`KEY`].
+/// `next` is what the scene has on a side.
+pub fn scene_rims<'a>((name, properties): SceneBlock<'_>, next: impl Fn(Dir) -> Option<SceneBlock<'a>>) -> Option<Tag> {
+    fn property(properties: &[(String, String)], key: &str) -> Option<String> {
+        properties.iter().find(|(known, _)| known == key).map(|(_, value)| value.clone())
+    }
+    let open = |properties: &[(String, String)]| Dir::ALL.map(|d| property(properties, d.name()).as_deref() == Some("true"));
+    let facing = |properties: &[(String, String)]| property(properties, "facing").as_deref().and_then(Dir::from_name);
+    let axis = |name: &str, properties: &[(String, String)]| fluids::axis_of(name, |key| property(properties, key));
+    let own = match name {
+        FLUID_PIPE => Block::Pipe(open(properties)),
+        ENCASED_FLUID_PIPE => Block::Encased(open(properties)),
+        GLASS_FLUID_PIPE => Block::Glass(axis(name, properties)?),
+        FLUID_VALVE => Block::Valve(axis(name, properties)?),
+        SMART_FLUID_PIPE => Block::Smart(axis(name, properties)?),
+        MECHANICAL_PUMP => Block::Pump(facing(properties)?),
+        _ => return None,
+    };
+    let mut rims = Rims::NONE;
+    for side in Dir::ALL {
+        let Some((block, properties)) = next(side) else {
+            rims.attachments[side as usize] = rules::attachment(&own, side, Beside::Other, false);
+            continue;
+        };
+        let around = match block {
+            FLUID_PIPE => Beside::Pipe { bracket: false, straight: straight_axis(&open(properties)) },
+            ENCASED_FLUID_PIPE => Beside::Encased { open_toward_us: open(properties)[side.opposite() as usize] },
+            GLASS_FLUID_PIPE => axis(block, properties).map_or(Beside::Other, Beside::Glass),
+            FLUID_VALVE => axis(block, properties).map_or(Beside::Other, Beside::Valve),
+            SMART_FLUID_PIPE => axis(block, properties).map_or(Beside::Other, Beside::Smart),
+            MECHANICAL_PUMP => facing(properties).map_or(Beside::Other, Beside::Pump),
+            _ => Beside::Other,
+        };
+        rims.attachments[side as usize] = rules::attachment(&own, side, around, scene_capability(block, side.opposite()));
+    }
+    if let Block::Pipe(sides) = own {
+        rims.casing = rules::draws_casing(&sides);
+    }
+    Some(Tag::ByteArray(rules::encode(&rims)))
+}
+
+/// [`has_capability`] by the block's name: Create's blocks that hold a fluid and stand beside pipes in its scenes.
+fn scene_capability(block: &str, face: Dir) -> bool {
+    match block {
+        SPOUT => face != Dir::Down,
+        ITEM_DRAIN => face != Dir::Up,
+        fluids::FLUID_TANK | fluids::CREATIVE_FLUID_TANK | "create:basin" | "create:hose_pulley"
+        | "create:portable_fluid_interface" => true,
+        _ => false,
+    }
+}
+
 /// Draws a block's `Rims`, if its NBT holds them: the partial models, kept.
 fn draw(host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
     let Some(Tag::ByteArray(bytes)) = util::get(&event.entity.nbt, KEY) else {
@@ -220,5 +275,38 @@ impl Hooks for Attachments {
         if is_ours(event.block) {
             draw(host, event);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pipe(open: &[Dir]) -> Vec<(String, String)> {
+        Dir::ALL.iter().map(|d| (d.name().to_owned(), open.contains(d).to_string())).collect()
+    }
+
+    fn rims(own: SceneBlock<'_>, east: Option<SceneBlock<'static>>) -> Rims {
+        let Some(Tag::ByteArray(bytes)) = scene_rims(own, |side| east.filter(|_| side == Dir::East)) else {
+            panic!("a pipe has rims");
+        };
+        rules::decode(&bytes).unwrap()
+    }
+
+    #[test]
+    fn a_scenes_pipe_reaches_out_of_its_open_sides_only() {
+        let properties = pipe(&[Dir::East, Dir::West]);
+        let found = rims((FLUID_PIPE, &properties), Some((fluids::FLUID_TANK, &[])));
+        let closed = rims((FLUID_PIPE, &pipe(&[])), None).attachments[Dir::Up as usize];
+        assert_ne!(found.attachments[Dir::East as usize], closed);
+        assert_ne!(found.attachments[Dir::West as usize], closed);
+        assert_eq!(found.attachments[Dir::Up as usize], closed);
+    }
+
+    #[test]
+    fn only_pipes_have_rims() {
+        assert!(scene_rims((SPOUT, &[]), |_| None).is_none());
+        assert!(!scene_capability(SPOUT, Dir::Down) && scene_capability(SPOUT, Dir::East));
+        assert!(!scene_capability("minecraft:stone", Dir::East));
     }
 }

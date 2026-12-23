@@ -360,6 +360,7 @@ at once, so the game's terrain reads cost more than these.) What changed:
   only a click the game refuses falls back to this port's own placement (the default state, block items only).
   Breaking is this port's and ignores the tool: a survival player breaks a block in two left clicks a unit of its
   hardness.
+- **Item Vaults** on a ship are drawn one by one, not joined into one big vault as in the world; they still store as one.
 - **A Propeller Bearing's sails turn as drawn only:** on a ship they are drawn turning, but they collide and weigh where
   they were assembled; in the world a bearing doesn't turn them. Symmetric Sails don't yet give the drag they give in
   flight.

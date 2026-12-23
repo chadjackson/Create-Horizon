@@ -424,10 +424,20 @@ impl Hooks for Core {
         if matches!(block, Block::Shaft | Block::Cogwheel | Block::LargeCogwheel) {
             util::copy_bracket(&mut tag, &event.entity.nbt);
         }
+        // The wood a Water Wheel is made of (`WaterWheelBlockEntity.write`).
+        if block == Block::WaterWheel
+            && let Some(material) = util::get(&event.entity.nbt, machines::large_water_wheel::MATERIAL)
+        {
+            tag.insert(machines::large_water_wheel::MATERIAL.into(), material.clone());
+        }
         Some(tag)
     }
 
     fn block_entity_submit(&self, host: &dyn Host, event: &mut BlockEntitySubmitEvent<'_>) {
+        // A Ponder scene's stand-in is a belt by its state only: `ponder` draws what it stands for.
+        if ponder::is_stand_in(&event.entity.nbt) {
+            return;
+        }
         Self::draw_entity(host, event.draw, event.block, event.pos, event.state, event.entity);
     }
 
@@ -832,6 +842,7 @@ impl mod_api::Hooks for Mod {
         machines::soundscape::client_tick(&*host);
         machines::train_sounds::client_tick(&*host);
         machines::minecart_view::client_tick(&*host);
+        machines::schematic_view::client_tick(&*host);
         compat::events::client_tick_post(host)
     }
 
@@ -851,6 +862,9 @@ impl mod_api::Hooks for Mod {
             && machines::levitite_blend::click(&mut **server, event.click.player, event.click.hand, stack)
         {
             *event.cancellation_result = mod_api::InteractionResult::SuccessServer;
+            return mod_api::Flow::Cancel;
+        }
+        if let mod_api::Flow::Cancel = machines::click_client::right_click_block(&host, event) {
             return mod_api::Flow::Cancel;
         }
         let flow = compat::events::right_click_block(host, event);

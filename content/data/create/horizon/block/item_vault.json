@@ -6,7 +6,9 @@
     "explosion_resistance": 1200.0,
     "requires_tool": true,
     "map_color": 47,
-    "sounds": "minecraft:netherite_block"
+    "sounds": "minecraft:netherite_block",
+    "render_shape": "ENTITYBLOCK_ANIMATED",
+    "occludes": false
   },
   "state_properties": {
     "axis": {

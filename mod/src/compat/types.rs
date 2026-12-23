@@ -202,6 +202,11 @@ pub struct BlockEntityDraw {
     pub(crate) ctx: std::ptr::NonNull<dyn BlockEntityDrawContext>,
     /// A part turns in this draw (`spin` was called), so `still` stops it with a zero-rate spin.
     spun: bool,
+    /// Drawn in a Ponder scene. The game puts a scene on the GUI's atlas, but its terrain models and fluid boxes name a
+    /// layer of the world's block textures: there they would show whatever the atlas holds at those numbers.
+    pub in_scene: bool,
+    /// Where the scene moved the block (`ponder::submit`), which a spin's pivot has to follow.
+    pub scene_pose: Option<create_kinetics::rules::ponder_pose::Pose>,
 }
 
 impl BlockEntityDraw {
@@ -211,7 +216,7 @@ impl BlockEntityDraw {
         let (partial, game_time, light) = (ctx.partial(), ctx.game_time(), ctx.light());
         // SAFETY: only the trait object's lifetime bound is erased; the caller keeps the borrow alive.
         let ctx: &mut (dyn BlockEntityDrawContext + 'static) = unsafe { std::mem::transmute(ctx) };
-        Self { partial, game_time, light, ctx: std::ptr::NonNull::from(ctx), spun: false }
+        Self { partial, game_time, light, ctx: std::ptr::NonNull::from(ctx), spun: false, in_scene: false, scene_pose: None }
     }
     pub(crate) fn ctx(&mut self) -> &mut dyn BlockEntityDrawContext {
         // SAFETY: see `new`.
@@ -250,6 +255,8 @@ impl BlockEntityDraw {
     }
     pub fn spin(&mut self, axis: [f32; 3], pivot: [f32; 3], degrees_per_tick: f32, phase: f32) {
         self.spun = true;
+        // The game turns the finished geometry, whatever pose it was drawn under.
+        let (axis, pivot) = self.scene_pose.map_or((axis, pivot), |pose| (pose.direction(axis), pose.point(pivot)));
         self.ctx().spin(axis, pivot, degrees_per_tick, phase);
     }
     pub fn set_light(&mut self, light: u32) {
